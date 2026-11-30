@@ -7,10 +7,11 @@
 
 ### Milestone 1.1: Project Initialization
 
-- [ ] Scaffold Tauri v2 + Vite + React + TypeScript app
-- [ ] Configure Tailwind CSS v4
-- [ ] Initialize `shadcn/ui` with `"rtl": true` in `components.json`
-- [ ] Install `@quran.ws/engine` package
+- [x] Scaffold Tauri v2 + Vite + React + TypeScript app
+- [x] Configure Tailwind CSS v4
+- [x] Initialize `shadcn/ui` with `"rtl": true` in `components.json`
+- [x] Install `@quran.ws/engine` package
+  - note: (https://quran.ws/docs/reference/quran-engine)
 
 ### Milestone 1.2: Offline RTL & Dark Theme Setup
 
