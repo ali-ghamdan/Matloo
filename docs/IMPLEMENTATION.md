@@ -26,11 +26,11 @@
 
 ### Milestone 1.3: Custom Tauri Window Configuration
 
-- [ ] Set `decorations: false` on main window in `src-tauri/tauri.conf.json`
-- [ ] Grant `core:window:allow-minimize` in `src-tauri/capabilities/default.json`
-- [ ] Grant `core:window:allow-toggle-maximize` in `src-tauri/capabilities/default.json`
-- [ ] Grant `core:window:allow-close` in `src-tauri/capabilities/default.json`
-- [ ] Grant `core:window:allow-start-dragging` in `src-tauri/capabilities/default.json`
+- [x] Set `decorations: false` on main window in `src-tauri/tauri.conf.json`
+- [x] Grant `core:window:allow-minimize` in `src-tauri/capabilities/default.json`
+- [x] Grant `core:window:allow-toggle-maximize` in `src-tauri/capabilities/default.json`
+- [x] Grant `core:window:allow-close` in `src-tauri/capabilities/default.json`
+- [x] Grant `core:window:allow-start-dragging` in `src-tauri/capabilities/default.json`
 
 ## Phase 2: Local SQLite & Rust Backend
 
