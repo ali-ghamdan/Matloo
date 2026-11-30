@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Operating rules for agents working on **Matloo (متلو)** (`ali-ghamdan/Matloo`). Read `docs/PRD.md` for MVP scope/schema.
+Operating rules for agents working on **Matloo (متلو)** (`ali-ghamdan/Matloo`). Read `docs/PRD.md` for MVP scope/schema, `docs/IMPLEMENTATION.md` for current tasks/progress.
 
 ## Stack
 
