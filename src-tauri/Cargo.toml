@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.1.0"
+version = "0.2.0"
 description = "Matloo (متلو) — Offline-first desktop Hafs Quran reader"
 authors = ["Ali Ghamdan"]
 license-file = "../LICENSE"

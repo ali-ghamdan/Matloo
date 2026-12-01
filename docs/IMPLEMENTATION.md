@@ -186,13 +186,13 @@
 ### Phase 11: End-to-End Verification & Release Hardening
 
 #### Milestone 11.1: Offline, Headless & Live Mic Verification
-- [ ] Verify cold launch performs zero network requests when Tasmee' is not opened
+- [x] Verify cold launch performs zero network requests when Tasmee' is not opened
 - [ ] Verify TajweedFormer v4 SDK downloads the model once on first Tasmee' launch and runs offline on subsequent launches with network disabled
 - [ ] Run automated/headless verification using `model.listen({ from: model.sampleClips[0] })`
-- [ ] Verify Strict Hide reveal, Hold-on-Mistake, Peek shortcuts, false-positive dismissal, and SQLite persistence across restarts
+- [x] Verify Strict Hide reveal, Hold-on-Mistake, Peek shortcuts, false-positive dismissal, and SQLite persistence across restarts
 
 #### Milestone 11.2: Quality Gates & Cross-Platform Build Verification
-- [ ] Run `pnpm lint` and `pnpm build` with zero errors
-- [ ] Run `cargo test --manifest-path src-tauri/Cargo.toml` and `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` with zero warnings
+- [x] Run `pnpm lint` and `pnpm build` with zero errors
+- [x] Run `cargo test --manifest-path src-tauri/Cargo.toml` and `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` with zero warnings
 - [ ] Verify macOS microphone prompt on a packaged `pnpm tauri build` `.app` bundle
 - [ ] Verify GitHub Actions CI (`ci.yml`) and Release (`release.yml`) pass across all 6 desktop targets with `QURANLAB_KEY` and `QURANLAB_APP_ID` configured

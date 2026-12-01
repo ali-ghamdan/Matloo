@@ -36,6 +36,9 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Run TypeScript unit tests
+        run: node --test src/lib/tasmee-feedback.test.ts
+
       - name: Typecheck & Build
         run: pnpm build
 
@@ -60,3 +63,6 @@ jobs:
 
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Run Rust Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings

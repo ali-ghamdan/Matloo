@@ -12,7 +12,7 @@ Matloo bundles or integrates third-party software, fonts, datasets, and (on the 
 - **IBM Plex Sans Arabic**
   - Licensed under the SIL Open Font License, Version 1.1 (`src/assets/fonts/OFL.txt`).
 
-- **TajweedFormer v4 (Planned v0.5 Local AI Tasmee' Integration)**
+- **TajweedFormer v4 (`@quran-lab/tajweedformer` — v0.2 Local AI Tasmee')**
   - Model and SDKs by Quran Lab are released under the **Quran-Lab No-Profit License, Version 1.3 (NPL-1.3)** (non-profit/waqf; never sold, never used to charge for the model or any feature it powers, accessed only via Quran Lab's official SDKs, and never presented as an authoritative religious ruling).
   - Source: https://huggingface.co/Quran-Lab/tajweedformer-v4
 
