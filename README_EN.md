@@ -34,7 +34,7 @@ Pre-built desktop installers are published automatically on [GitHub Releases](ht
 
 | Platform | Architectures | Packages |
 | :--- | :--- | :--- |
-| **Windows** | `x86_64`, `ARM64` | `.msi`, `.exe` (NSIS) |
+| **Windows** | `x86_64`, `ARM64` | `.exe` (NSIS) |
 | **macOS** | Apple Silicon (`aarch64`), Intel (`x86_64`) | `.dmg` |
 | **Linux** | `x86_64`, `ARM64` | `.deb`, `.rpm`, `.AppImage` |
 

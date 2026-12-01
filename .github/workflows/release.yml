@@ -59,7 +59,7 @@ jobs:
             echo "### Downloads"
             echo "| Platform | Architecture | Installer |"
             echo "| :--- | :--- | :--- |"
-            echo "| **Windows** | x86_64 | \`.msi\` / \`.exe\` (NSIS) |"
+            echo "| **Windows** | x86_64 | \`.exe\` (NSIS) |"
             echo "| **Windows** | ARM64 | \`.exe\` (NSIS) |"
             echo "| **macOS** | Apple Silicon (ARM64) | \`.dmg\` (\`aarch64\`) |"
             echo "| **macOS** | Intel (x86_64) | \`.dmg\` (\`x64\`) |"
@@ -100,7 +100,7 @@ jobs:
           - label: Windows x86_64
             platform: windows-latest
             rust_target: x86_64-pc-windows-msvc
-            args: --target x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc --bundles nsis
           - label: Windows ARM64
             platform: windows-11-arm
             rust_target: aarch64-pc-windows-msvc
