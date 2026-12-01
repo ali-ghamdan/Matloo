@@ -14,6 +14,7 @@ import {
   withHexAlpha,
   type SelectedAyah,
 } from "@/hooks/useAyahSelection";
+import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import {
   acquireMushafPage,
@@ -27,6 +28,8 @@ export interface MushafPageCanvasProps {
   width: number;
   height: number;
   highlightedAyahKey?: string | null;
+  tasmeeOverlay?: TasmeeCanvasOverlay | null;
+  onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -53,12 +56,18 @@ const PAGE_PAD_BOTTOM = 12;
 const PAGE_PAD_INLINE = 16;
 const SEARCH_HIGHLIGHT_BAND = "#3D997833";
 const SELECTION_HIGHLIGHT_BAND = "#3D997840";
+const TASMEE_CURSOR_BAND = "#3D997855";
+const TASMEE_RED_BAND = "#E0525245";
+const TASMEE_AMBER_BAND = "#D4955345";
+const TASMEE_MASK_BLOCK_COLOR = "#2A2622";
 
 export function MushafPageCanvas({
   pageNumber,
   width,
   height,
   highlightedAyahKey = null,
+  tasmeeOverlay = null,
+  onInspectTasmeeFlag,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -163,6 +172,7 @@ export function MushafPageCanvas({
     viewRef.current = view;
 
     page.clearHighlights();
+    page.unmask();
 
     // Layer 0: Subtle translucent tint (16.9% alpha) for bookmarked ayahs.
     for (const bookmarkHighlight of pageBookmarkHighlights) {
@@ -196,6 +206,58 @@ export function MushafPageCanvas({
       }
     }
 
+    // Tasmee' word masking & live cursor / mistake overlays (Layers 3 & 4).
+    if (tasmeeOverlay?.active) {
+      if (tasmeeOverlay.maskStyle !== "none") {
+        const maskedWordIndices: number[] = [];
+        for (const word of tasmeeOverlay.rangeWords) {
+          const ayahKey = `${word.surah}:${word.ayah}`;
+          if (
+            tasmeeOverlay.revealedWordKeySet.has(word.wordKey) ||
+            tasmeeOverlay.tempUnmaskedAyahKey === ayahKey
+          ) {
+            continue;
+          }
+          const idx = page.findWord(word.surah, word.ayah, word.wordNumber);
+          if (idx >= 0) {
+            maskedWordIndices.push(idx);
+          }
+        }
+        if (maskedWordIndices.length > 0) {
+          page.maskOptions({
+            blockColor: TASMEE_MASK_BLOCK_COLOR,
+            radius: 4,
+          });
+          page.mask(maskedWordIndices, tasmeeOverlay.maskStyle);
+        }
+      }
+
+      if (tasmeeOverlay.activeWordKey) {
+        const parts = tasmeeOverlay.activeWordKey.split(":").map(Number);
+        if (parts.length === 3) {
+          const activeIdx = page.findWord(parts[0], parts[1], parts[2]);
+          if (activeIdx >= 0) {
+            page.highlight([activeIdx], {
+              mode: "band",
+              band: TASMEE_CURSOR_BAND,
+              layer: 3,
+            });
+          }
+        }
+      }
+
+      for (const flag of tasmeeOverlay.flaggedWords.values()) {
+        const idx = page.findWord(flag.surah, flag.ayah, flag.wordNumber);
+        if (idx >= 0) {
+          page.highlight([idx], {
+            mode: "band",
+            band: flag.severity === "red" ? TASMEE_RED_BAND : TASMEE_AMBER_BAND,
+            layer: 4,
+          });
+        }
+      }
+    }
+
     rendererRef.current.draw(page, view, dpr);
   }, [
     status,
@@ -203,6 +265,7 @@ export function MushafPageCanvas({
     width,
     height,
     highlightedAyahKey,
+    tasmeeOverlay,
     pageBookmarkHighlights,
     selectedAyahs,
     selectedAyahKeySet,
@@ -247,6 +310,24 @@ export function MushafPageCanvas({
   const handleCanvasClick = useCallback(
     (event: MouseEvent<HTMLCanvasElement>) => {
       event.stopPropagation();
+      if (tasmeeOverlay?.active && onInspectTasmeeFlag) {
+        const canvas = canvasRef.current;
+        const page = pageRef.current;
+        const view = viewRef.current;
+        if (canvas && page && view) {
+          const rect = canvas.getBoundingClientRect();
+          const { x, y } = page.viewToLayout(
+            view,
+            event.clientX - rect.left,
+            event.clientY - rect.top,
+          );
+          const hit = page.hitTestExactView(x, y);
+          if (hit && hit.wordKey && tasmeeOverlay.flaggedWords.has(hit.wordKey)) {
+            onInspectTasmeeFlag(hit.wordKey);
+            return;
+          }
+        }
+      }
       const hitAyah = resolveAyahAtClientPoint(event.clientX, event.clientY);
       if (!hitAyah) {
         onClearSelection();
@@ -260,6 +341,8 @@ export function MushafPageCanvas({
       }
     },
     [
+      tasmeeOverlay,
+      onInspectTasmeeFlag,
       resolveAyahAtClientPoint,
       onClearSelection,
       onToggleMultiSelectAyah,

@@ -12,6 +12,7 @@ import {
   SINGLE_PAGE_HEIGHT,
   SINGLE_PAGE_WIDTH,
 } from "@/hooks/useReadingMode";
+import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import {
   clampMushafPage,
@@ -29,6 +30,8 @@ export interface MushafSinglePageViewProps {
   currentPage: number;
   jumpToken: number;
   highlightedAyah?: HighlightedAyahTarget | null;
+  tasmeeOverlay?: TasmeeCanvasOverlay | null;
+  onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -64,6 +67,8 @@ export function MushafSinglePageView({
   currentPage,
   jumpToken,
   highlightedAyah = null,
+  tasmeeOverlay = null,
+  onInspectTasmeeFlag,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -271,6 +276,8 @@ export function MushafSinglePageView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              tasmeeOverlay={tasmeeOverlay}
+              onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}

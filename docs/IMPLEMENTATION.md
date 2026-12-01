@@ -155,33 +155,33 @@
 ### Phase 10: Mushaf Tasmee' Canvas & Desktop UI
 
 #### Milestone 10.1: `@quran.ws/engine` Word Masking & Live Overlay Bridge
-- [ ] Verify exact `mask`, `revealNext`, `unmask`, `rehighlight`, and `wordKey` APIs in installed `@quran.ws/engine` (`^0.11.0`)
-- [ ] Extend `src/types/quran-engine.d.ts` with verified word masking and rehighlight declarations
-- [ ] Integrate Tasmee' canvas overlays in `src/components/mushaf/MushafPageCanvas.tsx`
-  - [ ] Mask unrecited words via `page.mask(target, maskStyle)` (`'hide'` or `'blur'`) in `strict_hide` and `testing_sheikh` modes
-  - [ ] Reveal confirmed words sequentially via `page.revealNext()` without shifting the Mushaf layout
-  - [ ] Render animated active-word cursor via `page.rehighlight()` + `page.tick(now)`
-  - [ ] Render red bands for word mistakes and amber bands for pending warnings / opt-in Tajweed flags
-  - [ ] Auto-advance Mushaf page or 2-page spread when recitation crosses a page boundary
-  - [ ] Support clicking a flagged word to inspect the error class and dismiss false positives
+- [x] Verify exact `mask`, `revealNext`, `unmask`, `rehighlight`, and `wordKey` APIs in installed `@quran.ws/engine` (`^0.11.0`)
+- [x] Extend `src/types/quran-engine.d.ts` with verified word masking and rehighlight declarations
+- [x] Integrate Tasmee' canvas overlays in `src/components/mushaf/MushafPageCanvas.tsx`
+  - [x] Mask unrecited words via `page.mask(target, maskStyle)` (`'hide'` or `'blur'`) in `strict_hide` and `testing_sheikh` modes
+  - [x] Reveal confirmed words sequentially via `page.revealNext()` without shifting the Mushaf layout
+  - [x] Render animated active-word cursor via `page.rehighlight()` + `page.tick(now)`
+  - [x] Render red bands for word mistakes and amber bands for pending warnings / opt-in Tajweed flags
+  - [x] Auto-advance Mushaf page or 2-page spread when recitation crosses a page boundary
+  - [x] Support clicking a flagged word to inspect the error class and dismiss false positives
 
 #### Milestone 10.2: Tasmee' Setup, Model Status & Floating Control HUD
-- [ ] Add needed `shadcn/ui` components (e.g., `progress`, `select`, `switch`, `badge`) via the `shadcn` skill with Arabic `aria-label` / `sr-only` strings
-- [ ] Add Tasmee' trigger button in `src/components/chrome/Titlebar.tsx` (preserving the `40px` slim RTL layout)
-- [ ] Build Model Readiness / Download dialog (`src/components/tasmee/TasmeeModelDialog.tsx`)
-  - [ ] Show first-run download prompt (~55.5 MB via TajweedFormer v4 SDK), offline cached status, and retry/error states (`needs_connection`, `invalid_key`, `server_rejected`)
-- [ ] Build Tasmee' Setup dialog (`src/components/tasmee/TasmeeSetupDialog.tsx`)
-  - [ ] Mode selector: `حفظ مخفي` (Strict Hide), `اختبار عشوائي` (Sheikh/Testing), `متابعة التلاوة` (Follow-Along)
-  - [ ] Range selector: Current Page, Page Range, Surah, Juz, Hizb, or Custom Ayah Range
-  - [ ] Sensitivity profile selector (`strict`, `balanced`, `sensitive`, `very_sensitive`), `"توقف عند الخطأ"` (Hold on Mistake) toggle, and opt-in Tajweed checks toggle
-  - [ ] Display mandatory NPL-1.3 disclaimer stating AI feedback is a study aid and never an authoritative religious ruling
-- [ ] Build minimal floating Tasmee' HUD (`src/components/tasmee/TasmeeHudBar.tsx`)
-  - [ ] Show live listening state, Pause/Resume/Stop controls, and Peek action
-  - [ ] Wire desktop keyboard shortcuts: `Space` (peek next word), `Shift+Space` (peek next ayah's first word), `Hold Tab` (temporarily unmask active ayah)
+- [x] Add needed `shadcn/ui` components (e.g., `progress`, `select`, `switch`, `badge`) via the `shadcn` skill with Arabic `aria-label` / `sr-only` strings
+- [x] Add Tasmee' trigger button in `src/components/chrome/Titlebar.tsx` (preserving the `40px` slim RTL layout)
+- [x] Build Model Readiness / Download dialog (`src/components/tasmee/TasmeeModelDialog.tsx`)
+  - [x] Show first-run download prompt (~55.5 MB via TajweedFormer v4 SDK), offline cached status, and retry/error states (`needs_connection`, `invalid_key`, `server_rejected`)
+- [x] Build Tasmee' Setup dialog (`src/components/tasmee/TasmeeSetupDialog.tsx`)
+  - [x] Mode selector: `حفظ مخفي` (Strict Hide), `اختبار عشوائي` (Sheikh/Testing), `متابعة التلاوة` (Follow-Along)
+  - [x] Range selector: Current Page, Page Range, Surah, Juz, Hizb, or Custom Ayah Range
+  - [x] Sensitivity profile selector (`strict`, `balanced`, `sensitive`, `very_sensitive`), `"توقف عند الخطأ"` (Hold on Mistake) toggle, and opt-in Tajweed checks toggle
+  - [x] Display mandatory NPL-1.3 disclaimer stating AI feedback is a study aid and never an authoritative religious ruling
+- [x] Build minimal floating Tasmee' HUD (`src/components/tasmee/TasmeeHudBar.tsx`)
+  - [x] Show live listening state, Pause/Resume/Stop controls, and Peek action
+  - [x] Wire desktop keyboard shortcuts: `Space` (peek next word), `Shift+Space` (peek next ayah's first word), `Hold Tab` (temporarily unmask active ayah)
 
 #### Milestone 10.3: Session Summary & Weak Spots Review
-- [ ] Build end-of-session summary dialog (`src/components/tasmee/TasmeeSummaryDialog.tsx`) showing words recited, mistakes, peeks, and jump-to-word links
-- [ ] Add Tasmee' History & Weak Spots view to jump directly to recurring weak words on the Mushaf
+- [x] Build end-of-session summary dialog (`src/components/tasmee/TasmeeSummaryDialog.tsx`) showing words recited, mistakes, peeks, and jump-to-word links
+- [x] Add Tasmee' History & Weak Spots view to jump directly to recurring weak words on the Mushaf
 
 ### Phase 11: End-to-End Verification & Release Hardening
 

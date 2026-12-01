@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   BookmarkIcon,
   CopyIcon,
+  MicIcon,
   MinusIcon,
   PanelRightIcon,
   SquareIcon,
@@ -23,8 +24,10 @@ import { cn } from "@/lib/utils";
 export interface TitlebarProps {
   isSidebarOpen: boolean;
   isBookmarksActive: boolean;
+  isTasmeeActive?: boolean;
   onToggleSidebar: () => void;
   onOpenBookmarks: () => void;
+  onOpenTasmee: () => void;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
@@ -34,8 +37,10 @@ export interface TitlebarProps {
 export function Titlebar({
   isSidebarOpen,
   isBookmarksActive,
+  isTasmeeActive = false,
   onToggleSidebar,
   onOpenBookmarks,
+  onOpenTasmee,
   searchQuery = "",
   onSearchQueryChange,
   onSelectSearchVerse,
@@ -217,8 +222,30 @@ export function Titlebar({
         />
       </div>
 
-      {/* Left corner (End in RTL): Quick Bookmark trigger */}
+      {/* Left corner (End in RTL): Tasmee' & Quick Bookmark triggers */}
       <div className="flex shrink-0 items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onOpenTasmee}
+                aria-label="التسميع الذكي المحلي"
+                aria-pressed={isTasmeeActive}
+                className={cn(
+                  "text-muted-foreground hover:text-foreground",
+                  isTasmeeActive && "bg-primary/20 text-primary",
+                )}
+              />
+            }
+          >
+            <MicIcon />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">التسميع الذكي</TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger
             render={

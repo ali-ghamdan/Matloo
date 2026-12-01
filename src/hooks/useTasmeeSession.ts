@@ -1,0 +1,740 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import type { TajweedSession } from "@quran-lab/tajweedformer";
+import { SURAHS } from "@/data/quran-metadata";
+import {
+  createTasmeeSession,
+  dismissTasmeeMistake,
+  finishTasmeeSession,
+  listTasmeeSessions,
+  listWeakSpots,
+  recordTasmeeEvent,
+  updateTasmeeSessionProgress,
+  type TasmeeMaskStyle,
+  type TasmeeMode,
+  type TasmeeRangeType,
+  type TasmeeSensitivity,
+  type TasmeeSessionRecord,
+  type WeakSpotRecord,
+} from "@/lib/ipc";
+import {
+  getTajweedModel,
+  getTajweedStorage,
+  isTajweedFormerConfigured,
+  mapTajweedErrorToArabic,
+  prefetchTajweedModel,
+  removeTajweedModels,
+  type TajweedDownloadProgress,
+  type TajweedStorageSummary,
+  type TajweedUserError,
+} from "@/lib/tajweedformer";
+import {
+  TasmeeStreamTracker,
+  evaluateTakeWithCalibration,
+  type CalibratedFlag,
+  type StreamCursorSnapshot,
+} from "@/lib/tasmee-feedback";
+import {
+  loadTasmeeReferenceSlice,
+  type ReferenceWord,
+  type TasmeeReferenceSlice,
+} from "@/lib/tasmee-reference";
+
+export interface TasmeeFlagItem {
+  readonly eventId: number | null;
+  readonly wordKey: string;
+  readonly surah: number;
+  readonly ayah: number;
+  readonly wordNumber: number;
+  readonly ruleClass: string;
+  readonly severity: "red" | "amber";
+  readonly score: number;
+  readonly threshold: number;
+}
+
+export interface TasmeeCanvasOverlay {
+  readonly active: boolean;
+  readonly maskStyle: TasmeeMaskStyle;
+  readonly rangeWords: readonly ReferenceWord[];
+  readonly revealedWordKeySet: ReadonlySet<string>;
+  readonly activeWordKey: string | null;
+  readonly pendingWarningWordKey: string | null;
+  readonly tempUnmaskedAyahKey: string | null;
+  readonly flaggedWords: ReadonlyMap<string, TasmeeFlagItem>;
+}
+
+export interface TasmeeStartConfig {
+  readonly mode: TasmeeMode;
+  readonly rangeType: TasmeeRangeType;
+  readonly startPage: number | null;
+  readonly endPage: number | null;
+  readonly startSurah: number;
+  readonly startAyah: number;
+  readonly endSurah: number;
+  readonly endAyah: number;
+  readonly maskStyle: TasmeeMaskStyle;
+  readonly sensitivity: TasmeeSensitivity;
+  readonly holdOnMistake: boolean;
+  readonly detectTajweed: boolean;
+}
+
+export interface TasmeeSessionSummary {
+  readonly sessionId: number | null;
+  readonly wordsRecited: number;
+  readonly totalWords: number;
+  readonly mistakesCount: number;
+  readonly peeksCount: number;
+  readonly flags: readonly TasmeeFlagItem[];
+}
+
+export type ModelStatus = "idle" | "checking" | "downloading" | "ready" | "error";
+
+const RULE_LABELS_AR: Readonly<Record<string, string>> = {
+  cons_sub: "إبدال حرف",
+  cons_del: "حذف حرف",
+  vowel_sub: "تبديل حركة",
+  short_to_long: "إشباع حركة (مد زائد)",
+  long_to_short: "قصر مد",
+  vowel_del: "حذف حركة",
+  vowel_ins: "زيادة حركة",
+  qalqalah: "قلقلة ناقصة (تجريبي)",
+  word: "خطأ في الكلمة",
+  pending: "تنبيه أثناء التلاوة",
+};
+
+export function getRuleLabelAr(ruleClass: string): string {
+  return RULE_LABELS_AR[ruleClass] ?? ruleClass;
+}
+
+export function useTasmeeSession(onJumpToPage: (page: number) => void) {
+  const [modelStatus, setModelStatus] = useState<ModelStatus>("idle");
+  const [downloadProgress, setDownloadProgress] =
+    useState<TajweedDownloadProgress | null>(null);
+  const [storageSummary, setStorageSummary] =
+    useState<TajweedStorageSummary | null>(null);
+  const [modelError, setModelError] = useState<TajweedUserError | null>(null);
+
+  const [isActive, setIsActive] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [activeConfig, setActiveConfig] = useState<TasmeeStartConfig | null>(
+    null,
+  );
+  const [slice, setSlice] = useState<TasmeeReferenceSlice | null>(null);
+  const [cursorSnapshot, setCursorSnapshot] =
+    useState<StreamCursorSnapshot | null>(null);
+  const [tempUnmaskedAyahKey, setTempUnmaskedAyahKey] = useState<string | null>(
+    null,
+  );
+  const [flags, setFlags] = useState<TasmeeFlagItem[]>([]);
+  const [inspectedFlagKey, setInspectedFlagKey] = useState<string | null>(null);
+  const [summary, setSummary] = useState<TasmeeSessionSummary | null>(null);
+  const [sessionError, setSessionError] = useState<TajweedUserError | null>(
+    null,
+  );
+
+  const [recentSessions, setRecentSessions] = useState<TasmeeSessionRecord[]>(
+    [],
+  );
+  const [weakSpots, setWeakSpots] = useState<WeakSpotRecord[]>([]);
+
+  const sessionRecordIdRef = useRef<number | null>(null);
+  const sdkSessionRef = useRef<TajweedSession | null>(null);
+  const trackerRef = useRef<TasmeeStreamTracker | null>(null);
+  const peeksCountRef = useRef<number>(0);
+  const abortTakeRef = useRef<boolean>(false);
+
+  const refreshHistory = useCallback(async () => {
+    if (!isTauri()) {
+      return;
+    }
+    try {
+      const [sessions, spots] = await Promise.all([
+        listTasmeeSessions(20),
+        listWeakSpots(50),
+      ]);
+      setRecentSessions(sessions);
+      setWeakSpots(spots);
+    } catch {
+      // Ignore history load errors when outside Tauri runtime.
+    }
+  }, []);
+
+  const checkModelStatus = useCallback(async () => {
+    if (!isTajweedFormerConfigured()) {
+      setModelStatus("error");
+      setModelError(mapTajweedErrorToArabic(new Error("Missing QURANLAB_KEY")));
+      return;
+    }
+
+    setModelStatus("checking");
+    setModelError(null);
+    try {
+      const storage = await getTajweedStorage();
+      setStorageSummary(storage);
+      setModelStatus(storage.hasCachedModel ? "ready" : "idle");
+    } catch (error: unknown) {
+      setModelStatus("error");
+      setModelError(mapTajweedErrorToArabic(error));
+    }
+  }, []);
+
+  const downloadModel = useCallback(async () => {
+    setModelStatus("downloading");
+    setModelError(null);
+    setDownloadProgress({ bytesDone: 0, bytesTotal: 0, percent: 0 });
+    try {
+      await prefetchTajweedModel((progress) => {
+        setDownloadProgress(progress);
+      });
+      await getTajweedModel();
+      const storage = await getTajweedStorage();
+      setStorageSummary(storage);
+      setModelStatus("ready");
+    } catch (error: unknown) {
+      setModelStatus("error");
+      setModelError(mapTajweedErrorToArabic(error));
+    }
+  }, []);
+
+  const clearCachedModel = useCallback(async () => {
+    setModelError(null);
+    try {
+      await removeTajweedModels();
+      const storage = await getTajweedStorage();
+      setStorageSummary(storage);
+      setModelStatus("idle");
+      setDownloadProgress(null);
+    } catch (error: unknown) {
+      setModelStatus("error");
+      setModelError(mapTajweedErrorToArabic(error));
+    }
+  }, []);
+
+  const startListeningTake = useCallback(
+    async (
+      currentSlice: TasmeeReferenceSlice,
+      config: TasmeeStartConfig,
+    ): Promise<void> => {
+      const model = await getTajweedModel();
+      const contextName = model.defaultContext;
+      const tracker =
+        trackerRef.current ??
+        new TasmeeStreamTracker(currentSlice, {
+          holdOnMistake: config.holdOnMistake,
+        });
+      trackerRef.current = tracker;
+      abortTakeRef.current = false;
+
+      const take = await model.listen({
+        context: contextName,
+        heads: [
+          "log_probs",
+          "inter1_log_probs",
+          "timing_log_probs",
+          "attr_qalqalah",
+          "gem",
+        ],
+        endOnSilenceMs: 2500,
+      });
+      sdkSessionRef.current = take;
+      setIsListening(true);
+      setIsPaused(false);
+
+      try {
+        for await (const chunk of take.chunks) {
+          if (abortTakeRef.current) {
+            break;
+          }
+          const snap = tracker.pushChunk(chunk);
+          setCursorSnapshot(snap);
+        }
+
+        if (abortTakeRef.current) {
+          return;
+        }
+
+        const heads = await take.finish();
+        sdkSessionRef.current = null;
+        setIsListening(false);
+
+        const evaluation = evaluateTakeWithCalibration(
+          heads,
+          model.calibration,
+          currentSlice,
+          {
+            contextName,
+            preset: config.sensitivity,
+            enabledOptInChecks: config.detectTajweed ? ["qalqalah"] : [],
+          },
+        );
+
+        const newFlags: TasmeeFlagItem[] = [];
+        for (const f of evaluation.flags) {
+          const item = await persistCalibratedFlag(
+            sessionRecordIdRef.current,
+            f,
+            config.startPage,
+          );
+          newFlags.push(item);
+        }
+
+        if (newFlags.length > 0) {
+          setFlags((prev) => {
+            const merged = new Map(prev.map((x) => [x.wordKey, x]));
+            for (const item of newFlags) {
+              merged.set(item.wordKey, item);
+            }
+            return Array.from(merged.values());
+          });
+        }
+
+        const finalSnap = tracker.snapshot();
+        setCursorSnapshot(finalSnap);
+        if (isTauri() && sessionRecordIdRef.current !== null) {
+          updateTasmeeSessionProgress({
+            sessionId: sessionRecordIdRef.current,
+            lastWordKey: finalSnap.activeWordKey,
+            wordsRecited: finalSnap.cursorWordIndex,
+            status: "paused",
+          }).catch(() => {});
+        }
+        setIsPaused(true);
+      } catch (error: unknown) {
+        sdkSessionRef.current = null;
+        setIsListening(false);
+        if (!abortTakeRef.current) {
+          setSessionError(mapTajweedErrorToArabic(error));
+          setIsPaused(true);
+        }
+      }
+    },
+    [],
+  );
+
+  const startSession = useCallback(
+    async (config: TasmeeStartConfig) => {
+      setSessionError(null);
+      setSummary(null);
+      setFlags([]);
+      setInspectedFlagKey(null);
+      peeksCountRef.current = 0;
+
+      try {
+        const model = await getTajweedModel();
+        setModelStatus("ready");
+        if (!model.reference) {
+          throw new Error(
+            "مرجع الآيات غير متوفر في هذا الإصدار من نموذج TajweedFormer.",
+          );
+        }
+
+        const loadedSlice = await loadTasmeeReferenceSlice(model.reference, {
+          startSurah: config.startSurah,
+          startAyah: config.startAyah,
+          endSurah: config.endSurah,
+          endAyah: config.endAyah,
+        });
+
+        const tracker = new TasmeeStreamTracker(loadedSlice, {
+          holdOnMistake: config.holdOnMistake,
+        });
+
+        if (config.mode === "testing_sheikh") {
+          for (let i = 0; i < Math.min(2, loadedSlice.words.length); i += 1) {
+            tracker.revealCurrentWord();
+          }
+        }
+
+        trackerRef.current = tracker;
+        setSlice(loadedSlice);
+        setActiveConfig(config);
+        setCursorSnapshot(tracker.snapshot());
+        setIsActive(true);
+
+        const targetPage =
+          config.startPage ?? SURAHS[config.startSurah - 1]?.startPage ?? 1;
+        onJumpToPage(targetPage);
+
+        if (isTauri()) {
+          const rec = await createTasmeeSession({
+            mode: config.mode,
+            rangeType: config.rangeType,
+            startPage: config.startPage,
+            endPage: config.endPage,
+            startSurah: config.startSurah,
+            startAyah: config.startAyah,
+            endSurah: config.endSurah,
+            endAyah: config.endAyah,
+            maskStyle:
+              config.mode === "follow_along" ? "none" : config.maskStyle,
+            sensitivity: config.sensitivity,
+            holdOnMistake: config.holdOnMistake,
+            detectTajweed: config.detectTajweed,
+          });
+          sessionRecordIdRef.current = rec.id;
+        } else {
+          sessionRecordIdRef.current = null;
+        }
+
+        void startListeningTake(loadedSlice, config);
+      } catch (error: unknown) {
+        setSessionError(mapTajweedErrorToArabic(error));
+        setIsActive(false);
+        setIsListening(false);
+      }
+    },
+    [onJumpToPage, startListeningTake],
+  );
+
+  const pauseSession = useCallback(async () => {
+    abortTakeRef.current = true;
+    const activeTake = sdkSessionRef.current;
+    sdkSessionRef.current = null;
+    if (activeTake) {
+      try {
+        await activeTake.cancel();
+      } catch {
+        // Ignore cancel errors on already closed sessions.
+      }
+    }
+    setIsListening(false);
+    setIsPaused(true);
+
+    const snap = trackerRef.current?.snapshot();
+    if (isTauri() && sessionRecordIdRef.current !== null && snap) {
+      updateTasmeeSessionProgress({
+        sessionId: sessionRecordIdRef.current,
+        lastWordKey: snap.activeWordKey,
+        wordsRecited: snap.cursorWordIndex,
+        status: "paused",
+      }).catch(() => {});
+    }
+  }, []);
+
+  const resumeSession = useCallback(async () => {
+    if (!slice || !activeConfig || isListening) {
+      return;
+    }
+    setSessionError(null);
+    await startListeningTake(slice, activeConfig);
+  }, [slice, activeConfig, isListening, startListeningTake]);
+
+  const stopSession = useCallback(async () => {
+    abortTakeRef.current = true;
+    const activeTake = sdkSessionRef.current;
+    sdkSessionRef.current = null;
+    if (activeTake) {
+      try {
+        await activeTake.cancel();
+      } catch {
+        // Ignore cancel errors.
+      }
+    }
+
+    const snap = trackerRef.current?.snapshot();
+    const wordsRecited = snap?.cursorWordIndex ?? 0;
+    const totalWords = slice?.words.length ?? 0;
+    const sessionId = sessionRecordIdRef.current;
+
+    if (isTauri() && sessionId !== null) {
+      try {
+        await finishTasmeeSession(
+          sessionId,
+          wordsRecited,
+          snap?.activeWordKey ?? null,
+        );
+      } catch {
+        // Ignore persistence errors during teardown.
+      }
+    }
+
+    setSummary({
+      sessionId,
+      wordsRecited,
+      totalWords,
+      mistakesCount: flags.length,
+      peeksCount: peeksCountRef.current,
+      flags,
+    });
+
+    setIsListening(false);
+    setIsPaused(false);
+    setIsActive(false);
+    setTempUnmaskedAyahKey(null);
+    setInspectedFlagKey(null);
+    sessionRecordIdRef.current = null;
+    trackerRef.current = null;
+
+    void refreshHistory();
+  }, [flags, refreshHistory, slice]);
+
+  const peekNextWord = useCallback(() => {
+    const tracker = trackerRef.current;
+    if (!tracker || !slice) {
+      return;
+    }
+    const before = tracker.snapshot();
+    const word = slice.words[before.cursorWordIndex];
+    if (!word) {
+      return;
+    }
+    const after = tracker.revealCurrentWord();
+    setCursorSnapshot(after);
+    peeksCountRef.current += 1;
+
+    if (isTauri() && sessionRecordIdRef.current !== null) {
+      recordTasmeeEvent({
+        sessionId: sessionRecordIdRef.current,
+        wordKey: word.wordKey,
+        surah: word.surah,
+        ayah: word.ayah,
+        wordIndex: word.wordNumber,
+        pageNumber: activeConfig?.startPage ?? null,
+        eventType: "peek_word",
+        severity: "info",
+      }).catch(() => {});
+    }
+  }, [activeConfig?.startPage, slice]);
+
+  const peekNextAyahFirstWord = useCallback(() => {
+    const tracker = trackerRef.current;
+    if (!tracker || !slice) {
+      return;
+    }
+    const snap = tracker.snapshot();
+    const current = slice.words[snap.cursorWordIndex];
+    if (!current) {
+      return;
+    }
+    const nextAyahWord = slice.words.find(
+      (w, idx) =>
+        idx > snap.cursorWordIndex &&
+        (w.surah !== current.surah || w.ayah !== current.ayah),
+    );
+    const target = nextAyahWord ?? current;
+    peeksCountRef.current += 1;
+
+    setCursorSnapshot((prev) => {
+      if (!prev) return prev;
+      const nextSet = new Set(prev.revealedWordKeys);
+      nextSet.add(target.wordKey);
+      return {
+        ...prev,
+        revealedWordKeys: Array.from(nextSet),
+      };
+    });
+
+    if (isTauri() && sessionRecordIdRef.current !== null) {
+      recordTasmeeEvent({
+        sessionId: sessionRecordIdRef.current,
+        wordKey: target.wordKey,
+        surah: target.surah,
+        ayah: target.ayah,
+        wordIndex: target.wordNumber,
+        pageNumber: activeConfig?.startPage ?? null,
+        eventType: "peek_ayah",
+        severity: "info",
+      }).catch(() => {});
+    }
+  }, [activeConfig?.startPage, slice]);
+
+  const setTempUnmaskActiveAyah = useCallback(
+    (enabled: boolean) => {
+      if (!enabled || !slice || !cursorSnapshot) {
+        setTempUnmaskedAyahKey(null);
+        return;
+      }
+      const word = slice.words[cursorSnapshot.cursorWordIndex];
+      setTempUnmaskedAyahKey(word ? `${word.surah}:${word.ayah}` : null);
+    },
+    [cursorSnapshot, slice],
+  );
+
+  const dismissFlag = useCallback(
+    async (wordKey: string) => {
+      const target = flags.find((f) => f.wordKey === wordKey);
+      setFlags((prev) => prev.filter((f) => f.wordKey !== wordKey));
+      setSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              flags: prev.flags.filter((f) => f.wordKey !== wordKey),
+              mistakesCount: Math.max(0, prev.mistakesCount - 1),
+            }
+          : null,
+      );
+      if (inspectedFlagKey === wordKey) {
+        setInspectedFlagKey(null);
+      }
+
+      if (isTauri() && target?.eventId !== null && target?.eventId !== undefined) {
+        try {
+          await dismissTasmeeMistake(target.eventId);
+          void refreshHistory();
+        } catch {
+          // Ignore dismissal sync errors.
+        }
+      }
+    },
+    [flags, inspectedFlagKey, refreshHistory],
+  );
+
+  useEffect(() => {
+    if (!isActive) {
+      return;
+    }
+
+    const isEditable = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || isEditable(event.target)) {
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          peekNextAyahFirstWord();
+        } else {
+          peekNextWord();
+        }
+      } else if (event.key === "Tab" && !event.repeat) {
+        event.preventDefault();
+        setTempUnmaskActiveAyah(true);
+      }
+    };
+
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        setTempUnmaskActiveAyah(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [isActive, peekNextWord, peekNextAyahFirstWord, setTempUnmaskActiveAyah]);
+
+  const canvasOverlay = useMemo<TasmeeCanvasOverlay | null>(() => {
+    if (!isActive || !slice || !activeConfig) {
+      return null;
+    }
+    const revealedSet = new Set(cursorSnapshot?.revealedWordKeys ?? []);
+    const flagMap = new Map<string, TasmeeFlagItem>();
+    for (const f of flags) {
+      flagMap.set(f.wordKey, f);
+    }
+    return {
+      active: true,
+      maskStyle:
+        activeConfig.mode === "follow_along" ? "none" : activeConfig.maskStyle,
+      rangeWords: slice.words,
+      revealedWordKeySet: revealedSet,
+      activeWordKey: cursorSnapshot?.activeWordKey ?? null,
+      pendingWarningWordKey: cursorSnapshot?.pendingWarningWordKey ?? null,
+      tempUnmaskedAyahKey,
+      flaggedWords: flagMap,
+    };
+  }, [isActive, slice, activeConfig, cursorSnapshot, flags, tempUnmaskedAyahKey]);
+
+  const inspectedFlag = useMemo(
+    () => (inspectedFlagKey ? flags.find((f) => f.wordKey === inspectedFlagKey) ?? null : null),
+    [flags, inspectedFlagKey],
+  );
+
+  return {
+    modelStatus,
+    downloadProgress,
+    storageSummary,
+    modelError,
+    checkModelStatus,
+    downloadModel,
+    clearCachedModel,
+    isActive,
+    isListening,
+    isPaused,
+    activeConfig,
+    slice,
+    cursorSnapshot,
+    flags,
+    inspectedFlag,
+    setInspectedFlagKey,
+    summary,
+    dismissSummary: () => setSummary(null),
+    sessionError,
+    clearSessionError: () => setSessionError(null),
+    recentSessions,
+    weakSpots,
+    refreshHistory,
+    startSession,
+    pauseSession,
+    resumeSession,
+    stopSession,
+    peekNextWord,
+    peekNextAyahFirstWord,
+    dismissFlag,
+    canvasOverlay,
+  };
+}
+
+async function persistCalibratedFlag(
+  sessionId: number | null,
+  flag: CalibratedFlag,
+  pageNumber: number | null,
+): Promise<TasmeeFlagItem> {
+  let eventId: number | null = null;
+  if (isTauri() && sessionId !== null) {
+    try {
+      const eventType =
+        flag.kind === "qalqalah"
+          ? "tajweed"
+          : flag.ruleClass === "vowel_sub" ||
+              flag.ruleClass === "vowel_del" ||
+              flag.ruleClass === "vowel_ins" ||
+              flag.ruleClass === "short_to_long" ||
+              flag.ruleClass === "long_to_short"
+            ? "tashkeel"
+            : "wrong_word";
+
+      const recorded = await recordTasmeeEvent({
+        sessionId,
+        wordKey: flag.wordKey,
+        surah: flag.surah,
+        ayah: flag.ayah,
+        wordIndex: flag.wordNumber,
+        pageNumber,
+        eventType,
+        severity: flag.severity,
+        tajweedRule: flag.ruleClass,
+        confidence: flag.score,
+      });
+      eventId = recorded.id;
+    } catch {
+      eventId = null;
+    }
+  }
+
+  return {
+    eventId,
+    wordKey: flag.wordKey,
+    surah: flag.surah,
+    ayah: flag.ayah,
+    wordNumber: flag.wordNumber,
+    ruleClass: flag.ruleClass,
+    severity: flag.severity,
+    score: flag.score,
+    threshold: flag.threshold,
+  };
+}

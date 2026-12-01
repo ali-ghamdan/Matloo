@@ -86,6 +86,16 @@ declare module "@quran.ws/engine" {
     ms?: number;
   }
 
+  export type QvpMaskMode = "hide" | "block" | "blur";
+
+  export interface QvpMaskOptions {
+    blockColor?: string | number;
+    padX?: number;
+    padY?: number;
+    radius?: number;
+    reverse?: boolean;
+  }
+
   export class QvpPage {
     readonly width: number;
     readonly height: number;
@@ -108,6 +118,22 @@ declare module "@quran.ws/engine" {
     highlight(target: string | number | number[], style?: QvpHighlightStyle): number;
     removeHighlight(handle: number): boolean;
     clearHighlights(): void;
+    findWord(surah: number, ayah: number, word: number): number;
+    ayahWordCount(
+      surah: number,
+      ayah: number,
+    ): { count: number; isComplete: boolean };
+    wordKey(index: number): string;
+    mask(target: string | number | number[], mode?: QvpMaskMode): void;
+    maskFrom(index: number, mode?: QvpMaskMode): void;
+    maskOptions(options?: QvpMaskOptions): void;
+    unmaskNext(count?: number): number;
+    maskBack(count?: number): number;
+    unmaskWord(index: number): boolean;
+    maskWord(index: number): boolean;
+    unmaskAll(): void;
+    maskAll(): void;
+    unmask(): void;
     hitTestView(
       viewX: number,
       viewY: number,

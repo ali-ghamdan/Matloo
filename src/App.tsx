@@ -10,6 +10,10 @@ import {
   FloatingSidebar,
   type SidebarTab,
 } from "@/components/sidebar/FloatingSidebar";
+import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
+import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
+import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
+import { TasmeeSummaryDialog } from "@/components/tasmee/TasmeeSummaryDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   compareAyahs,
@@ -18,6 +22,7 @@ import {
 } from "@/hooks/useAyahSelection";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useReadingMode } from "@/hooks/useReadingMode";
+import { useTasmeeSession } from "@/hooks/useTasmeeSession";
 import {
   getAyahTexts,
   getLastPage,
@@ -64,6 +69,8 @@ function App() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [highlightedAyah, setHighlightedAyah] =
     useState<HighlightedAyahTarget | null>(null);
+  const [isTasmeeSetupOpen, setIsTasmeeSetupOpen] = useState<boolean>(false);
+  const [isTasmeeModelOpen, setIsTasmeeModelOpen] = useState<boolean>(false);
   const {
     bookmarks,
     isLoading: isLoadingBookmarks,
@@ -166,6 +173,13 @@ function App() {
     setJumpToken((token) => token + 1);
   }, [clearSelection]);
 
+  const tasmee = useTasmeeSession(handlePageJump);
+
+  const handleOpenTasmee = useCallback(() => {
+    setIsTasmeeSetupOpen(true);
+    void tasmee.refreshHistory();
+  }, [tasmee]);
+
   const handleSelectSearchVerse = useCallback((result: VerseSearchResult) => {
     const safePage = clampMushafPage(result.page);
     setCurrentPage(safePage);
@@ -263,8 +277,10 @@ function App() {
         <Titlebar
           isSidebarOpen={isSidebarOpen}
           isBookmarksActive={sidebarTab === "bookmarks"}
+          isTasmeeActive={tasmee.isActive}
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
+          onOpenTasmee={handleOpenTasmee}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           onSelectSearchVerse={handleSelectSearchVerse}
@@ -301,6 +317,8 @@ function App() {
               pageWidth={spreadPageWidth}
               pageHeight={spreadPageHeight}
               highlightedAyah={highlightedAyah}
+              tasmeeOverlay={tasmee.canvasOverlay}
+              onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
@@ -319,6 +337,8 @@ function App() {
               currentPage={currentPage}
               jumpToken={jumpToken}
               highlightedAyah={highlightedAyah}
+              tasmeeOverlay={tasmee.canvasOverlay}
+              onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
@@ -334,7 +354,59 @@ function App() {
               onOpenBookmarksSidebar={handleOpenBookmarks}
             />
           )}
+
+          {tasmee.isActive && (
+            <TasmeeHudBar
+              isListening={tasmee.isListening}
+              isPaused={tasmee.isPaused}
+              wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
+              totalWords={tasmee.slice?.words.length ?? 0}
+              mistakesCount={tasmee.flags.length}
+              inspectedFlag={tasmee.inspectedFlag}
+              error={tasmee.sessionError}
+              onPause={() => void tasmee.pauseSession()}
+              onResume={() => void tasmee.resumeSession()}
+              onStop={() => void tasmee.stopSession()}
+              onPeekWord={tasmee.peekNextWord}
+              onDismissFlag={(key) => void tasmee.dismissFlag(key)}
+              onCloseFlagInspector={() => tasmee.setInspectedFlagKey(null)}
+              onDismissError={tasmee.clearSessionError}
+            />
+          )}
         </main>
+
+        <TasmeeSetupDialog
+          open={isTasmeeSetupOpen}
+          currentPage={currentPage}
+          modelStatus={tasmee.modelStatus}
+          recentSessions={tasmee.recentSessions}
+          weakSpots={tasmee.weakSpots}
+          onOpenChange={setIsTasmeeSetupOpen}
+          onOpenModelDialog={() => {
+            setIsTasmeeModelOpen(true);
+            void tasmee.checkModelStatus();
+          }}
+          onStartSession={(config) => void tasmee.startSession(config)}
+          onJumpToPage={handlePageJump}
+        />
+
+        <TasmeeModelDialog
+          open={isTasmeeModelOpen}
+          status={tasmee.modelStatus}
+          progress={tasmee.downloadProgress}
+          storage={tasmee.storageSummary}
+          error={tasmee.modelError}
+          onOpenChange={setIsTasmeeModelOpen}
+          onDownload={() => void tasmee.downloadModel()}
+          onRemoveModels={() => void tasmee.clearCachedModel()}
+        />
+
+        <TasmeeSummaryDialog
+          summary={tasmee.summary}
+          onClose={tasmee.dismissSummary}
+          onDismissFlag={(key) => void tasmee.dismissFlag(key)}
+          onJumpToPage={handlePageJump}
+        />
       </div>
     </TooltipProvider>
   );
