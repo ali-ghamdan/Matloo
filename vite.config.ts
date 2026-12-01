@@ -10,6 +10,9 @@ export default defineConfig({
     apply: "serve",
   },
   plugins: [react(), tailwindcss()],
+  optimizeDeps: {
+    exclude: ["@quran.ws/engine"],
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

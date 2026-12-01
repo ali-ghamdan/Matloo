@@ -1,0 +1,123 @@
+import { useEffect } from "react";
+import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
+import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
+import { getSpreadPages } from "@/hooks/useReadingMode";
+import { MUSHAF_MAX_PAGE, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
+
+export interface MushafSpreadViewProps {
+  currentPage: number;
+  pageWidth: number;
+  pageHeight: number;
+  onPageChange: (targetPage: number) => void;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tagName = target.tagName;
+  return (
+    tagName === "INPUT" ||
+    tagName === "TEXTAREA" ||
+    tagName === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
+export function MushafSpreadView({
+  currentPage,
+  pageWidth,
+  pageHeight,
+  onPageChange,
+}: MushafSpreadViewProps) {
+  const { rightPage, leftPage } = getSpreadPages(currentPage);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        isEditableTarget(event.target)
+      ) {
+        return;
+      }
+
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        const nextRightPage = rightPage + 2;
+        if (nextRightPage <= MUSHAF_MAX_PAGE) {
+          onPageChange(nextRightPage);
+        }
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        const prevRightPage = rightPage - 2;
+        if (prevRightPage >= MUSHAF_MIN_PAGE) {
+          onPageChange(prevRightPage);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [rightPage, onPageChange]);
+
+  return (
+    <div
+      className="flex h-svh w-full items-center justify-center overflow-hidden bg-background px-8 py-6"
+      aria-label={`عرض المصحف بصفحتين: الصفحة ${rightPage} والصفحة ${leftPage}`}
+    >
+      <div className="flex items-start justify-center">
+        {/* Odd page — right side (start in RTL) */}
+        <section
+          aria-label={`الصفحة ${rightPage}`}
+          className="flex flex-col items-center"
+        >
+          <div className="relative">
+            <MushafPageCanvas
+              pageNumber={rightPage}
+              width={pageWidth}
+              height={pageHeight}
+              className="rounded-e-none shadow-none ring-1 ring-border/70"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 end-0 w-4 bg-gradient-to-l from-transparent to-background/30"
+            />
+          </div>
+          <QuranicPageNumber pageNumber={rightPage} onPageJump={onPageChange} />
+        </section>
+
+        {/* Subtle central spine seam */}
+        <div
+          aria-hidden="true"
+          className="w-px shrink-0 bg-gradient-to-b from-border/30 via-border to-border/30"
+          style={{ height: pageHeight }}
+        />
+
+        {/* Even page — left side (end in RTL) */}
+        <section
+          aria-label={`الصفحة ${leftPage}`}
+          className="flex flex-col items-center"
+        >
+          <div className="relative">
+            <MushafPageCanvas
+              pageNumber={leftPage}
+              width={pageWidth}
+              height={pageHeight}
+              className="rounded-s-none shadow-none ring-1 ring-border/70"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 start-0 w-4 bg-gradient-to-r from-transparent to-background/30"
+            />
+          </div>
+          <QuranicPageNumber pageNumber={leftPage} onPageJump={onPageChange} />
+        </section>
+      </div>
+    </div>
+  );
+}

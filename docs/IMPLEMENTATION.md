@@ -75,39 +75,39 @@
 
 ### Milestone 3.1: Quran Engine Integration
 
-- [ ] Bundle Hafs vector binary (~26 MB) in local app assets
-- [ ] Initialize `@quran.ws/engine` from local bundle
-- [ ] Create single Mushaf page canvas component
-- [ ] Apply `--mushaf-page` surface and `--mushaf-ink` calligraphy colors
+- [x] Bundle Hafs vector binary (~26 MB) in local app assets
+- [x] Initialize `@quran.ws/engine` from local bundle
+- [x] Create single Mushaf page canvas component
+- [x] Apply `--mushaf-page` surface and `--mushaf-ink` calligraphy colors
 
 ### Milestone 3.2: Responsive 1-Page & 2-Page Modes
 
-- [ ] Implement window-width breakpoint hook (`1-page` vs `2-page`)
-- [ ] Build 1-Page continuous vertical scroll view
-  - [ ] Center pages horizontally on `--background` desk
-  - [ ] Lock page scale at `100%`
-  - [ ] Virtualize off-screen pages
-  - [ ] Track current visible page with `IntersectionObserver`
-- [ ] Build 2-Page paginated RTL spread view
-  - [ ] Render odd page on right side
-  - [ ] Render even page on left side
-  - [ ] Add subtle central spine seam
-  - [ ] Wire `←` key to advance 2 pages
-  - [ ] Wire `→` key to retreat 2 pages
+- [x] Implement window-width breakpoint hook (`1-page` vs `2-page`)
+- [x] Build 1-Page continuous vertical scroll view
+  - [x] Center pages horizontally on `--background` desk
+  - [x] Lock page scale at `100%`
+  - [x] Virtualize off-screen pages
+  - [x] Track current visible page with `IntersectionObserver`
+- [x] Build 2-Page paginated RTL spread view
+  - [x] Render odd page on right side
+  - [x] Render even page on left side
+  - [x] Add subtle central spine seam
+  - [x] Wire `←` key to advance 2 pages
+  - [x] Wire `→` key to retreat 2 pages
 
 ### Milestone 3.3: Under-Page Editable Quranic Page Number
 
-- [ ] Create custom Quranic ornamental border SVG component
-- [ ] Render page number centered directly beneath each Mushaf page
-- [ ] Switch page number to inline numeric input on click
-- [ ] Validate input range (`1–604`)
-- [ ] Jump to entered page on `Enter`
+- [x] Create custom Quranic ornamental border SVG component
+- [x] Render page number centered directly beneath each Mushaf page
+- [x] Switch page number to inline numeric input on click
+- [x] Validate input range (`1–604`)
+- [x] Jump to entered page on `Enter`
 
 ### Milestone 3.4: Session Continuity
 
-- [ ] Load `last_page` via `get_last_page` on app mount
-- [ ] Default to Page `1` when no saved state exists
-- [ ] Persist `last_page` via `set_last_page` on page change
+- [x] Load `last_page` via `get_last_page` on app mount
+- [x] Default to Page `1` when no saved state exists
+- [x] Persist `last_page` via `set_last_page` on page change
 
 ## Phase 4: Chrome, Floating Sidebar & Navigation
 

@@ -1,0 +1,240 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
+import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
+import {
+  SINGLE_PAGE_HEIGHT,
+  SINGLE_PAGE_WIDTH,
+} from "@/hooks/useReadingMode";
+import {
+  clampMushafPage,
+  MUSHAF_MAX_PAGE,
+  MUSHAF_MIN_PAGE,
+} from "@/lib/quran-engine";
+
+export interface MushafSinglePageViewProps {
+  currentPage: number;
+  jumpToken: number;
+  onVisiblePageChange: (page: number) => void;
+  onPageJump: (targetPage: number) => void;
+}
+
+const MEDALLION_BLOCK_HEIGHT = 48; // mt-3 (12px) + h-9 (36px)
+const PAGE_GAP = 24; // 24px vertical gap between pages (DESIGN.md)
+const DESK_PADDING_Y = 24; // py-6
+const SLOT_HEIGHT = SINGLE_PAGE_HEIGHT + MEDALLION_BLOCK_HEIGHT; // 928px
+const PAGE_STRIDE = SLOT_HEIGHT + PAGE_GAP; // 952px
+const TOTAL_STACK_HEIGHT =
+  MUSHAF_MAX_PAGE * SLOT_HEIGHT + (MUSHAF_MAX_PAGE - 1) * PAGE_GAP;
+const OVERSCAN_PAGES = 2;
+
+function scrollTopForPage(page: number): number {
+  return (clampMushafPage(page) - 1) * PAGE_STRIDE;
+}
+
+export function MushafSinglePageView({
+  currentPage,
+  jumpToken,
+  onVisiblePageChange,
+  onPageJump,
+}: MushafSinglePageViewProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const pageElementsRef = useRef<Map<number, HTMLElement>>(new Map());
+  const ratiosRef = useRef<Map<number, number>>(new Map());
+  const programmaticTargetRef = useRef<number | null>(null);
+  const programmaticTimerRef = useRef<number | null>(null);
+  const lastReportedPageRef = useRef<number>(clampMushafPage(currentPage));
+
+  const [windowCenter, setWindowCenter] = useState<number>(() =>
+    clampMushafPage(currentPage),
+  );
+
+  // Scroll immediately to the target page on mount or whenever jumpToken increments.
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const targetPage = clampMushafPage(currentPage);
+    lastReportedPageRef.current = targetPage;
+    programmaticTargetRef.current = targetPage;
+
+    if (programmaticTimerRef.current !== null) {
+      window.clearTimeout(programmaticTimerRef.current);
+    }
+    programmaticTimerRef.current = window.setTimeout(() => {
+      programmaticTargetRef.current = null;
+      programmaticTimerRef.current = null;
+    }, 200);
+
+    const targetTop = scrollTopForPage(targetPage);
+    container.scrollTop = targetTop;
+
+    // Schedule window sync inside rAF so jump works even if scrollTop did not change.
+    const frameId = window.requestAnimationFrame(() => {
+      setWindowCenter((prev) => (prev === targetPage ? prev : targetPage));
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
+    // Intentionally keyed only on jumpToken (plus initial mount) so user scrolling
+    // updates to `currentPage` do not trigger programmatic scroll-back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpToken]);
+
+  useEffect(() => {
+    return () => {
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const viewportCenterY =
+      container.scrollTop + container.clientHeight / 2 - DESK_PADDING_Y;
+    const approxPage = clampMushafPage(
+      Math.floor(viewportCenterY / PAGE_STRIDE) + 1,
+    );
+
+    setWindowCenter((prev) => (prev === approxPage ? prev : approxPage));
+  }, []);
+
+  const windowStart = Math.max(MUSHAF_MIN_PAGE, windowCenter - OVERSCAN_PAGES);
+  const windowEnd = Math.min(MUSHAF_MAX_PAGE, windowCenter + OVERSCAN_PAGES);
+
+  const visiblePages: number[] = [];
+  for (let p = windowStart; p <= windowEnd; p += 1) {
+    visiblePages.push(p);
+  }
+
+  const registerPageRef = useCallback(
+    (page: number) => (node: HTMLElement | null) => {
+      if (node) {
+        pageElementsRef.current.set(page, node);
+      } else {
+        pageElementsRef.current.delete(page);
+        ratiosRef.current.delete(page);
+      }
+    },
+    [],
+  );
+
+  // Observe mounted virtualized page sections to report the active visible page.
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    if (!root) {
+      return;
+    }
+
+    const ratios = ratiosRef.current;
+    ratios.clear();
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const rawPage = (entry.target as HTMLElement).dataset.page;
+          if (!rawPage) {
+            continue;
+          }
+          const page = Number.parseInt(rawPage, 10);
+          if (entry.isIntersecting) {
+            ratios.set(page, entry.intersectionRatio);
+          } else {
+            ratios.delete(page);
+          }
+        }
+
+        let bestPage: number | null = null;
+        let bestRatio = 0;
+        for (const [page, ratio] of ratios.entries()) {
+          if (ratio > bestRatio) {
+            bestRatio = ratio;
+            bestPage = page;
+          }
+        }
+
+        if (bestPage === null) {
+          return;
+        }
+
+        if (programmaticTargetRef.current !== null) {
+          if (bestPage === programmaticTargetRef.current) {
+            programmaticTargetRef.current = null;
+          }
+          return;
+        }
+
+        if (bestPage !== lastReportedPageRef.current) {
+          lastReportedPageRef.current = bestPage;
+          onVisiblePageChange(bestPage);
+        }
+      },
+      {
+        root,
+        threshold: [0.1, 0.25, 0.5, 0.75, 0.9],
+      },
+    );
+
+    for (let p = windowStart; p <= windowEnd; p += 1) {
+      const el = pageElementsRef.current.get(p);
+      if (el) {
+        observer.observe(el);
+      }
+    }
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [windowStart, windowEnd, onVisiblePageChange]);
+
+  return (
+    <div
+      ref={scrollContainerRef}
+      onScroll={handleScroll}
+      className="h-svh w-full overflow-auto bg-background px-4 py-6"
+      aria-label="عرض المصحف بصفحة واحدة"
+    >
+      <div
+        className="relative mx-auto"
+        style={{
+          width: SINGLE_PAGE_WIDTH,
+          height: TOTAL_STACK_HEIGHT,
+        }}
+      >
+        {visiblePages.map((page) => (
+          <section
+            key={page}
+            ref={registerPageRef(page)}
+            data-page={page}
+            aria-label={`الصفحة ${page}`}
+            className="absolute inset-x-0 flex flex-col items-center"
+            style={{
+              top: (page - 1) * PAGE_STRIDE,
+              height: SLOT_HEIGHT,
+            }}
+          >
+            <MushafPageCanvas
+              pageNumber={page}
+              width={SINGLE_PAGE_WIDTH}
+              height={SINGLE_PAGE_HEIGHT}
+            />
+            <QuranicPageNumber pageNumber={page} onPageJump={onPageJump} />
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
