@@ -118,20 +118,20 @@
 ### Phase 8: Calibrated Feedback & Streaming Alignment Engine
 
 #### Milestone 8.1: Reference Unit Mapping to `@quran.ws/engine` Word Keys
-- [ ] Create `src/lib/tasmee-reference.ts` to slice `model.reference` units and word boundaries for any target `(startSurah:startAyah .. endSurah:endAyah)` range
-- [ ] Map reference word boundaries to canonical `@quran.ws/engine` word keys (`"surah:ayah:word"`)
-- [ ] Handle multi-page and page-spanning ayahs using `page.ayahWordCount(s, a)`
+- [x] Create `src/lib/tasmee-reference.ts` to slice `model.reference` units and word boundaries for any target `(startSurah:startAyah .. endSurah:endAyah)` range
+- [x] Map reference word boundaries to canonical `@quran.ws/engine` word keys (`"surah:ayah:word"`)
+- [x] Handle multi-page and page-spanning ayahs using `page.ayahWordCount(s, a)`
 
 #### Milestone 8.2: Live Word Tracking & Calibrated LLR Scorer
-- [ ] Create `src/lib/tasmee-feedback.ts` implementing the Quran Lab feedback engine specification (`https://sdk.quranlab.ai/docs/engine`)
-  - [ ] Consume streaming `session.chunks` (`chunk.decoded`: `text`, `tokens`, `words`, `settled`, `isFinal`) every `320 ms` to advance the live word cursor
-  - [ ] Hold cursor cleanly during Waqf / breath pauses without triggering false errors
-  - [ ] Allow bounded backward self-correction within the active ayah so repeating a stumbled phrase clears pending amber warnings
-  - [ ] Compute full-sequence CTC forward log-likelihood ratios (`LLR`) fusing `log_probs` and prepared `inter1_log_probs` using `model.calibration` weights and clip values
-  - [ ] Apply user-selected calibration sensitivity profile (`strict`, `balanced`, `sensitive`, `very_sensitive`) across validated error classes (`vowel_sub`, `vowel_del`, `vowel_ins`, `short_to_long`, `long_to_short`, `cons_sub`, `cons_del`, `insertion`)
-  - [ ] Add opt-in Tajweed checks reading `timing_log_probs` (madd lengthening) and `attr_qalqalah` (respecting `experimental`/`unverified`/`off` status flags in `model.calibration`)
-  - [ ] Support `"hold_on_mistake"` mode (pause progression until corrected) vs. `"continue_and_flag"` mode
-- [ ] Write unit tests verifying LLR fusion, sensitivity threshold evaluation, and word cursor progression against test vectors
+- [x] Create `src/lib/tasmee-feedback.ts` implementing the Quran Lab feedback engine specification (`https://sdk.quranlab.ai/docs/engine`)
+  - [x] Consume streaming `session.chunks` (`chunk.decoded`: `text`, `tokens`, `words`, `settled`, `isFinal`) every `320 ms` to advance the live word cursor
+  - [x] Hold cursor cleanly during Waqf / breath pauses without triggering false errors
+  - [x] Allow bounded backward self-correction within the active ayah so repeating a stumbled phrase clears pending amber warnings
+  - [x] Compute full-sequence CTC forward log-likelihood ratios (`LLR`) fusing `log_probs` and prepared `inter1_log_probs` using `model.calibration` weights and clip values
+  - [x] Apply user-selected calibration sensitivity profile (`strict`, `balanced`, `sensitive`, `very_sensitive`) across validated error classes (`vowel_sub`, `vowel_del`, `vowel_ins`, `short_to_long`, `long_to_short`, `cons_sub`, `cons_del`, `insertion`)
+  - [x] Add opt-in Tajweed checks reading `timing_log_probs` (madd lengthening) and `attr_qalqalah` (respecting `experimental`/`unverified`/`off` status flags in `model.calibration`)
+  - [x] Support `"hold_on_mistake"` mode (pause progression until corrected) vs. `"continue_and_flag"` mode
+- [x] Write unit tests verifying LLR fusion, sensitivity threshold evaluation, and word cursor progression against test vectors
 
 ### Phase 9: Tasmee' SQLite Persistence & Rust IPC
 

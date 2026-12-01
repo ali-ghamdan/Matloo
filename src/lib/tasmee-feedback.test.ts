@@ -1,0 +1,334 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type {
+  TajweedCalibration,
+  TajweedChunk,
+  TajweedHead,
+  TajweedHeads,
+} from "@quran-lab/tajweedformer";
+import {
+  CtcSpliceScorer,
+  alignTimingViterbi,
+  ctcForwardLogLikelihood,
+  prepareInter1LogProbs,
+  toDoubleMatrix,
+} from "./tasmee-ctc.ts";
+import {
+  TasmeeStreamTracker,
+  evaluateTakeWithCalibration,
+  generateWindowAlternatives,
+} from "./tasmee-feedback.ts";
+import {
+  buildAyahReferenceEntries,
+  type TasmeeReferenceSlice,
+} from "./tasmee-reference.ts";
+
+function makeUniformLogProbs(
+  frames: number,
+  classes: number,
+  peaks: Array<{ frame: number; tokenId: number; boost?: number }>,
+): Float32Array {
+  const arr = new Float32Array(frames * classes);
+  for (let t = 0; t < frames; t += 1) {
+    const logits = new Float64Array(classes);
+    logits.fill(-4.0);
+    logits[0] = -1.0;
+    for (const p of peaks) {
+      if (p.frame === t) {
+        logits[p.tokenId] = p.boost ?? 5.0;
+      }
+    }
+    let maxVal = -Infinity;
+    for (let c = 0; c < classes; c += 1) {
+      if (logits[c] > maxVal) maxVal = logits[c];
+    }
+    let sumExp = 0;
+    for (let c = 0; c < classes; c += 1) {
+      sumExp += Math.exp(logits[c] - maxVal);
+    }
+    const logZ = maxVal + Math.log(sumExp);
+    for (let c = 0; c < classes; c += 1) {
+      arr[t * classes + c] = logits[c] - logZ;
+    }
+  }
+  return arr;
+}
+
+function makeMockHeads(map: Record<string, TajweedHead>): TajweedHeads {
+  return {
+    names: Object.keys(map),
+    get(name: string) {
+      return map[name] ?? null;
+    },
+    greedy() {
+      return [];
+    },
+    decoded() {
+      return {
+        text: "",
+        tokens: [],
+        words: [],
+        frames: [],
+        settled: 0,
+        isFinal: true,
+      };
+    },
+  } as unknown as TajweedHeads;
+}
+
+function makeMockCalibration(
+  contextJson: Record<string, unknown>,
+  thresholds: Record<string, number>,
+): TajweedCalibration {
+  return {
+    format: "4.0",
+    sha256: "test-sha",
+    text: JSON.stringify(contextJson),
+    json: contextJson,
+    contexts: ["c16_l64"],
+    classes: [
+      "cons_sub",
+      "cons_del",
+      "vowel_sub",
+      "short_to_long",
+      "long_to_short",
+      "vowel_del",
+      "vowel_ins",
+    ],
+    presets: ["strict", "balanced", "sensitive", "very_sensitive"],
+    context(name: string) {
+      return name === "c16_l64" ? contextJson : null;
+    },
+    threshold(context: string, cls: string, preset: string) {
+      if (context !== "c16_l64") return null;
+      return thresholds[`${cls}:${preset}`] ?? null;
+    },
+  };
+}
+
+test("prepareInter1LogProbs folds word bar (1) into blank (0) and masks word bar", () => {
+  const classes = 38;
+  const raw = new Float32Array(classes);
+  raw.fill(-10);
+  raw[0] = Math.log(0.25);
+  raw[1] = Math.log(0.5);
+
+  const prepared = prepareInter1LogProbs(raw, 1, classes);
+  assert.ok(Math.abs(Math.exp(prepared.values[0]) - 0.75) < 1e-6);
+  assert.equal(prepared.values[1], -Infinity);
+});
+
+test("CtcSpliceScorer matches full ctcForwardLogLikelihood across substitutions, deletions, and insertions", () => {
+  const classes = 38;
+  const frames = 16;
+  const refSeq = [3, 31, 5, 32, 8];
+  const raw = makeUniformLogProbs(frames, classes, [
+    { frame: 2, tokenId: 3 },
+    { frame: 4, tokenId: 31 },
+    { frame: 7, tokenId: 5 },
+    { frame: 10, tokenId: 32 },
+    { frame: 13, tokenId: 8 },
+  ]);
+  const matrix = toDoubleMatrix(raw, frames, classes);
+  const scorer = new CtcSpliceScorer(matrix, refSeq);
+
+  const fullRef = ctcForwardLogLikelihood(matrix, refSeq);
+  assert.ok(Math.abs(scorer.referenceLogLikelihood - fullRef) < 1e-9);
+
+  const cases: Array<{
+    start: number;
+    end: number;
+    replacement: number[];
+  }> = [
+    { start: 0, end: 2, replacement: [4, 31] },
+    { start: 0, end: 2, replacement: [3] },
+    { start: 2, end: 4, replacement: [5, 35] },
+    { start: 2, end: 4, replacement: [] },
+    { start: 4, end: 5, replacement: [8, 31] },
+    { start: 4, end: 5, replacement: [] },
+  ];
+
+  for (const c of cases) {
+    const spliced = scorer.scoreAlternative(c.start, c.end, c.replacement);
+    const fullSeq = refSeq
+      .slice(0, c.start)
+      .concat(c.replacement, refSeq.slice(c.end));
+    const exact = ctcForwardLogLikelihood(matrix, fullSeq);
+    assert.ok(
+      Math.abs(spliced - exact) < 1e-9,
+      `Mismatch for [${c.start},${c.end}) -> [${c.replacement.join(",")}]: spliced=${spliced}, exact=${exact}`,
+    );
+  }
+});
+
+test("generateWindowAlternatives follows canonical order and error classification", () => {
+  const alts = generateWindowAlternatives([3, 31]);
+  assert.deepEqual(alts[0], { replacement: [2, 31], errorClass: "cons_sub" });
+  const shortToLong = alts.find(
+    (a) => a.replacement.length === 2 && a.replacement[0] === 3 && a.replacement[1] === 34,
+  );
+  assert.equal(shortToLong?.errorClass, "short_to_long");
+  const noVowelAlts = generateWindowAlternatives([3]);
+  const insAlts = noVowelAlts.filter((a) => a.errorClass === "vowel_ins");
+  assert.equal(insAlts.length, 6);
+});
+
+test("evaluateTakeWithCalibration flags substituted consonant and respects strict > threshold", () => {
+  const classes = 38;
+  const frames = 12;
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31, 1, 5, 32],
+    [0, 0, 0, 1, 1],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const peaks = [
+    { frame: 2, tokenId: 4, boost: 7.0 },
+    { frame: 4, tokenId: 31, boost: 7.0 },
+    { frame: 7, tokenId: 5, boost: 7.0 },
+    { frame: 9, tokenId: 32, boost: 7.0 },
+  ];
+  const logProbs = makeUniformLogProbs(frames, classes, peaks);
+  const inter1 = makeUniformLogProbs(frames, classes, peaks);
+
+  const heads = makeMockHeads({
+    log_probs: {
+      name: "log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+    inter1_log_probs: {
+      name: "inter1_log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: inter1,
+    },
+  });
+
+  const calibration = makeMockCalibration(
+    {
+      fusion: { a: { default: 0.6 }, clip: [-30, 30] },
+      sites: {
+        cons_sub: { status: "validated" },
+        vowel_sub: { status: "validated" },
+        short_to_long: { status: "off" },
+      },
+    },
+    { "cons_sub:strict": 1.0, "vowel_sub:strict": 1.0 },
+  );
+
+  const result = evaluateTakeWithCalibration(heads, calibration, slice, {
+    contextName: "c16_l64",
+    preset: "strict",
+  });
+
+  assert.equal(result.evaluated, true);
+  assert.equal(result.flags.length, 1);
+  assert.equal(result.flags[0].wordKey, "1:1:1");
+  assert.equal(result.flags[0].ruleClass, "cons_sub");
+  assert.deepEqual(result.flags[0].predictedUnits, [4, 31]);
+});
+
+test("alignTimingViterbi produces monotonic non-empty spans for reference units", () => {
+  const classes = 38;
+  const frames = 10;
+  const raw = makeUniformLogProbs(frames, classes, [
+    { frame: 1, tokenId: 3, boost: 6 },
+    { frame: 2, tokenId: 3, boost: 6 },
+    { frame: 4, tokenId: 31, boost: 6 },
+    { frame: 7, tokenId: 6, boost: 6 },
+  ]);
+  const spans = alignTimingViterbi(
+    toDoubleMatrix(raw, frames, classes),
+    [3, 31, 6],
+    [0, 0, 1],
+  );
+  assert.equal(spans.length, 3);
+  assert.ok(spans[0].length > 0);
+  assert.ok(spans[1].startFrame >= spans[0].endFrame);
+  assert.ok(spans[2].startFrame >= spans[1].endFrame);
+});
+
+test("TasmeeStreamTracker advances on matches, holds on silence, and clears on self-correction", () => {
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31, 1, 5, 32],
+    [0, 0, 0, 1, 1],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const tracker = new TasmeeStreamTracker(slice, { holdOnMistake: true });
+
+  const mkChunk = (
+    speech: boolean,
+    wordTokenLists: number[][],
+    isFinal = false,
+  ): TajweedChunk =>
+    ({
+      index: 0,
+      startMs: 0,
+      endMs: 320,
+      firstFrame: 0,
+      backend: { kind: "cpu", name: "cpu", stage: "cpu", reason: null },
+      speech,
+      heads: makeMockHeads({}),
+      decoded: {
+        text: "",
+        tokens: [],
+        frames: [],
+        settled: 0,
+        isFinal,
+        words: wordTokenLists.map((ids, idx) => ({
+          index: idx,
+          text: "",
+          firstMs: idx * 320,
+          lastMs: (idx + 1) * 320,
+          confidence: 0.9,
+          tokens: ids.map((id) => ({
+            id,
+            name: String(id),
+            firstMs: 0,
+            peakMs: 0,
+            lastMs: 0,
+            confidence: 0.9,
+          })),
+        })),
+      },
+    }) as unknown as TajweedChunk;
+
+  let snap = tracker.pushChunk(mkChunk(false, []));
+  assert.equal(snap.cursorWordIndex, 0);
+  assert.equal(snap.pendingWarningWordKey, null);
+
+  snap = tracker.pushChunk(mkChunk(true, [[9, 33], [3]]));
+  assert.equal(snap.cursorWordIndex, 0);
+  assert.equal(snap.pendingWarningWordKey, "1:1:1");
+
+  snap = tracker.pushChunk(mkChunk(true, [[9, 33], [3, 31], [5, 32]], true));
+  assert.equal(snap.cursorWordIndex, 2);
+  assert.equal(snap.isComplete, true);
+  assert.equal(snap.pendingWarningWordKey, null);
+  assert.deepEqual(snap.selfCorrectedWordKeys, ["1:1:1"]);
+});
