@@ -15,14 +15,14 @@
 
 ### Milestone 1.2: Offline RTL & Dark Theme Setup
 
-- [x] Set `lang="ar"` and `dir="rtl"` on `<html>` in `index.html`
-- [x] Wrap root React tree in `<DirectionProvider direction="rtl">`
-- [x] Bundle `IBM Plex Sans Arabic` font files locally in `src/assets/fonts/`
-  - [x] Add `400` regular weight file
-  - [x] Add `500` medium weight file
-  - [x] Add `600` semibold weight file
-- [x] Register `@font-face` rules for local font files
-- [x] Add Warm Night Mushaf Paper OKLCH tokens to global CSS
+- [ ] Set `lang="ar"` and `dir="rtl"` on `<html>` in `index.html`
+- [ ] Wrap root React tree in `<DirectionProvider direction="rtl">`
+- [ ] Bundle `IBM Plex Sans Arabic` font files locally in `src/assets/fonts/`
+  - [ ] Add `400` regular weight file
+  - [ ] Add `500` medium weight file
+  - [ ] Add `600` semibold weight file
+- [ ] Register `@font-face` rules for local font files
+- [ ] Add Warm Night Mushaf Paper OKLCH tokens to global CSS
 
 ### Milestone 1.3: Custom Tauri Window Configuration
 
@@ -36,40 +36,40 @@
 
 ### Milestone 2.1: Database Initialization & Migrations
 
-- [ ] Add SQLite crate dependency to `src-tauri/Cargo.toml`
-- [ ] Resolve database file path via `app.path().app_data_dir()`
-- [ ] Register `Mutex<Connection>` in Tauri managed state in `src-tauri/src/lib.rs`
-- [ ] Create migration for `app_state` table
-- [ ] Create migration for `bookmarks` table
-- [ ] Create migration for `bookmark_items` table
-- [ ] Create migration for `quran_search_index` table
+- [x] Add SQLite crate dependency to `src-tauri/Cargo.toml`
+- [x] Resolve database file path via `app.path().app_data_dir()`
+- [x] Register `Mutex<Connection>` in Tauri managed state in `src-tauri/src/lib.rs`
+- [x] Create migration for `app_state` table
+- [x] Create migration for `bookmarks` table
+- [x] Create migration for `bookmark_items` table
+- [x] Create migration for `quran_search_index` table
 
 ### Milestone 2.2: Offline Quran Text Seeding & Normalization
 
-- [ ] Bundle Hafs Quran text dataset (`surah:ayah` keys) in app resources
-- [ ] Implement Rust Arabic text normalizer
-  - [ ] Strip tashkeel diacritics (`U+064B–U+065F`, `U+0670`, `U+06D6–U+06ED`)
-  - [ ] Strip tatweel (`ـ`)
-  - [ ] Normalize Alef variants (`أ إ آ ٱ` → `ا`)
-  - [ ] Normalize Teh Marbuta (`ة` → `ه`)
-  - [ ] Normalize Alef Maksura (`ى` → `ي`)
-- [ ] Seed `quran_search_index` table on first run when empty
+- [x] Bundle Hafs Quran text dataset (`surah:ayah` keys) in app resources
+- [x] Implement Rust Arabic text normalizer
+  - [x] Strip tashkeel diacritics (`U+064B–U+065F`, `U+0670`, `U+06D6–U+06ED`)
+  - [x] Strip tatweel (`ـ`)
+  - [x] Normalize Alef variants (`أ إ آ ٱ` → `ا`)
+  - [x] Normalize Teh Marbuta (`ة` → `ه`)
+  - [x] Normalize Alef Maksura (`ى` → `ي`)
+- [x] Seed `quran_search_index` table on first run when empty
 
 ### Milestone 2.3: Rust IPC Commands
 
-- [ ] Implement `get_last_page` command
-- [ ] Implement `set_last_page` command
-- [ ] Implement `list_bookmarks` command
-- [ ] Implement `create_bookmark` command
-- [ ] Implement `update_bookmark` command
-- [ ] Implement `delete_bookmark` command
-- [ ] Implement `assign_single_bookmark` command
-  - [ ] Delete existing `bookmark_items` row for `bookmark_id` inside SQLite transaction
-  - [ ] Insert new `(bookmark_id, surah, ayah, page)` row inside SQLite transaction
-- [ ] Implement `toggle_multi_bookmark` command
-- [ ] Implement `search_verses` command using Arabic normalizer
-- [ ] Register all commands in `tauri::generate_handler![]`
-- [ ] Create typed frontend IPC wrapper module (`src/lib/ipc.ts`)
+- [x] Implement `get_last_page` command
+- [x] Implement `set_last_page` command
+- [x] Implement `list_bookmarks` command
+- [x] Implement `create_bookmark` command
+- [x] Implement `update_bookmark` command
+- [x] Implement `delete_bookmark` command
+- [x] Implement `assign_single_bookmark` command
+  - [x] Delete existing `bookmark_items` row for `bookmark_id` inside SQLite transaction
+  - [x] Insert new `(bookmark_id, surah, ayah, page)` row inside SQLite transaction
+- [x] Implement `toggle_multi_bookmark` command
+- [x] Implement `search_verses` command using Arabic normalizer
+- [x] Register all commands in `tauri::generate_handler![]`
+- [x] Create typed frontend IPC wrapper module (`src/lib/ipc.ts`)
 
 ## Phase 3: Mushaf Canvas & Responsive Reading
 

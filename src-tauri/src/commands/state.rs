@@ -1,0 +1,104 @@
+use std::sync::Mutex;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use tauri::State;
+
+use crate::db::unix_timestamp_secs;
+use crate::error::AppError;
+
+const LAST_PAGE_KEY: &str = "last_page";
+const MIN_PAGE: u16 = 1;
+const MAX_PAGE: u16 = 604;
+
+/// Returns the last viewed Mushaf page (`1..=604`), defaulting to `1` on first launch.
+#[tauri::command]
+pub fn get_last_page(db: State<'_, Mutex<Connection>>) -> Result<u16, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    get_last_page_impl(&conn)
+}
+
+/// Persists the last viewed Mushaf page (`1..=604`) into `app_state`.
+#[tauri::command]
+pub fn set_last_page(page: u16, db: State<'_, Mutex<Connection>>) -> Result<(), AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    set_last_page_impl(&conn, page)
+}
+
+pub fn get_last_page_impl(conn: &Connection) -> Result<u16, AppError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_state WHERE key = ?1",
+            params![LAST_PAGE_KEY],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    let page = raw
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|&p| (MIN_PAGE..=MAX_PAGE).contains(&p))
+        .unwrap_or(MIN_PAGE);
+
+    Ok(page)
+}
+
+pub fn set_last_page_impl(conn: &Connection, page: u16) -> Result<(), AppError> {
+    if !(MIN_PAGE..=MAX_PAGE).contains(&page) {
+        return Err(AppError::Validation(format!(
+            "page must be between {MIN_PAGE} and {MAX_PAGE}, got {page}"
+        )));
+    }
+
+    let now = unix_timestamp_secs();
+    conn.execute(
+        "INSERT INTO app_state (key, value, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET
+           value = excluded.value,
+           updated_at = excluded.updated_at",
+        params![LAST_PAGE_KEY, page.to_string(), now],
+    )?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::run_migrations;
+
+    fn setup_db() -> Connection {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        run_migrations(&mut conn).expect("run migrations");
+        conn
+    }
+
+    #[test]
+    fn get_last_page_defaults_to_page_one() {
+        let conn = setup_db();
+        let page = get_last_page_impl(&conn).expect("get_last_page");
+        assert_eq!(page, 1);
+    }
+
+    #[test]
+    fn set_and_get_last_page_round_trip() {
+        let conn = setup_db();
+        set_last_page_impl(&conn, 293).expect("set page 293");
+        assert_eq!(get_last_page_impl(&conn).expect("get page"), 293);
+
+        set_last_page_impl(&conn, 604).expect("update to page 604");
+        assert_eq!(get_last_page_impl(&conn).expect("get updated page"), 604);
+    }
+
+    #[test]
+    fn set_last_page_rejects_out_of_range_pages() {
+        let conn = setup_db();
+        assert!(matches!(
+            set_last_page_impl(&conn, 0),
+            Err(AppError::Validation(_))
+        ));
+        assert!(matches!(
+            set_last_page_impl(&conn, 605),
+            Err(AppError::Validation(_))
+        ));
+    }
+}
