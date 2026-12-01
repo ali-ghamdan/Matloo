@@ -1,75 +1,106 @@
-# React + TypeScript + Vite
+<div dir="rtl">
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+# متلو (Matloo)
 
-Currently, two official plugins are available:
+**العربية** | [English](./README_EN.md)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+تطبيق سطح مكتب لقراءة القرآن الكريم (**برواية حفص عن عاصم**) يعمل **دون إنترنت بالكامل**، مبني بـ **Tauri v2** و**React** و**TypeScript** و**Tailwind CSS v4** و**shadcn/ui** و**SQLite** ومحرك المصحف المتجهي **[Quran Engine (`@quran.ws/engine`)](https://github.com/quran-ws/quran-engine)**.
 
-## React Compiler
+صُمِّم **متلو** بواجهة عربية هادئة ومظهر ليلي دافئ (Warm Night Mushaf Paper) لتجربة تلاوة مركّزة وخالية من التشتيت على أنظمة **Windows** و**macOS** و**Linux**.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the ESLint configuration
+## المزايا (الإصدار الأولي v0.1)
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+- **عمل دون إنترنت 100%:** لا يتطلب أي اتصال بالشبكة؛ مصحف حفص المتجهي، وفهرس البحث النصي، وخط `IBM Plex Sans Arabic` مدمجة محلياً داخل التطبيق.
+- **عرض متجهي فائق الوضوح:** رسم صفحات المصحف كمتجهات عبر `@quran.ws/engine` لدقة عالية على مختلف شاشات سطح المكتب وHiDPI.
+- **تبديل تلقائي بين عرض الصفحة والصفحتين:**
+  - النوافذ الضيقة (`< 1024px`): عرض صفحة واحدة بتمرير عمودي متصل بمقياس `100%` ثابت.
+  - النوافذ الواسعة (`>= 1024px`): عرض صفحتين متقابلتين بترتيب المصحف العربي (الصفحة الفردية يميناً والزوجية يساراً) مع التنقل بالأسهم (`←` للتقدم صفحتين، `→` للرجوع صفحتين).
+- **رقم صفحة قرآني قابل للتعديل:** أسفل كل صفحة داخل إطار زخرفي يتيح الانتقال المباشر إلى أي صفحة (`1–604`).
+- **حفظ تلقائي لموضع القراءة:** يحفظ آخر صفحة مفتوحة في قاعدة بيانات SQLite محلية ويعود إليها مباشرة عند فتح التطبيق (ويفتح على الصفحة `1` عند التشغيل الأول).
+- **شريط علوي نحيف وقائمة جانبية عائمة:**
+  - شريط علوي مخصص (`40px`) يضم أزرار التحكم بالنافذة، وزر القائمة الجانبية (`Ctrl/Cmd+B`)، وشريط البحث المركزي، وزر الفواصل السريع.
+  - قائمة جانبية عائمة لا تُزحزح المصحف وتضم تبويبين: **الفهرس** (تصفية السور + 114 سورة + 30 جزءاً) و**الفواصل**.
+- **تحديد الآيات والقائمة السياقية والفواصل المزدوجة:**
+  - `النقر` لتحديد آية واحدة، و`Shift+النقر` لتحديد عدة آيات (حتى عبر صفحتي العرض المزدوج)، و`Escape` أو النقر خارج الآيات لإلغاء التحديد.
+  - `النقر بالزر الأيمن` يفتح قائمة سياقية لنسخ نص الآية أو الآيات بالرسم العثماني، وتعيين **فاصل متحرك** (ينتقل ذرياً إلى آية واحدة)، أو تبديل **فاصل متعدد** (لجمع عدة آيات)، مع إبراز لطيف للآيات المحفوظة على الصفحة.
+- **بحث عربي دون تشكيل:** بحث محلي فوري يتجاوز التشكيل والتطويل ويوحّد الهمزات (`أ إ آ ٱ` ← `ا`، `ة` ← `ه`، `ى` ← `ي`) مع تبويب لتصفح وتصفية **الأحزاب والأرباع** (60 حزباً / 240 ربعاً).
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+---
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+## التحميل
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+تُنشر حزم التثبيت الجاهزة تلقائياً في صفحة [الإصدارات (GitHub Releases)](https://github.com/ali-ghamdan/Matloo/releases) عند إنشاء كل وسم إصدار جديد (`v*`):
 
+| النظام | المعماريات | صيغ التثبيت |
+| :--- | :--- | :--- |
+| **Windows** | `x86_64`, `ARM64` | `.msi`, `.exe` |
+| **macOS** | Apple Silicon (`aarch64`), Intel (`x86_64`) | `.dmg` |
+| **Linux** | `x86_64`, `ARM64` | `.deb`, `.rpm`, `.AppImage` |
+
+> **ملاحظة لمستخدمي macOS:** الإصدارات الحالية موقّعة بتوقيع محلي (ad-hoc). إذا ظهر تنبيه Gatekeeper عند الفتح الأول، انقر بالزر الأيمن على التطبيق واختر **فتح (Open)** أو اسمح بتشغيله من **إعدادات النظام ← الخصوصية والأمان**.
+
+---
+
+## اختصارات لوحة المفاتيح
+
+| الإجراء | الاختصار |
+| :--- | :--- |
+| إظهار / إخفاء القائمة الجانبية | `Ctrl+B` / `Cmd+B` |
+| الصفحتان التاليتان (وضع الصفحتين) | `←` |
+| الصفحتان السابقتان (وضع الصفحتين) | `→` |
+| تحديد آية واحدة | `Click` |
+| تحديد عدة آيات | `Shift+Click` |
+| فتح القائمة السياقية للآية | `Right-Click` |
+| إلغاء التحديد / إغلاق البحث | `Escape` |
+
+---
+
+## التطوير المحلي
+
+### المتطلبات
+
+- **Node.js** (LTS) و**pnpm** (`v10`)
+- **Rust** (`>= 1.92`، القناة المستقرة `stable`)
+- متطلبات [Tauri v2](https://v2.tauri.app/start/prerequisites/) حسب نظام التشغيل (على Ubuntu/Debian: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils`)
+
+### الأوامر
+
+```bash
+# تثبيت الاعتماديات
+pnpm install
+
+# تشغيل التطبيق في وضع التطوير
+pnpm tauri dev
+
+# فحص الكود وبناء الواجهة
+pnpm lint
+pnpm build
+
+# تشغيل اختبارات Rust الخلفية
+cargo test --manifest-path src-tauri/Cargo.toml
+
+# بناء حزمة سطح المكتب للنظام الحالي
+pnpm tauri build
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+---
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## خارطة الطريق
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+راجع [`docs/PRD.md`](./docs/PRD.md) و[`docs/IMPLEMENTATION.md`](./docs/IMPLEMENTATION.md) لتفاصيل التصميم وخارطة الطريق بعد الإصدار الأولي (مدير تنزيل الروايات، والتفاسير ومدونة القرآن اللغوية، والتلاوة الصوتية، والتسميع الذكي المحلي عبر TajweedFormer v4).
 
-```
+---
+
+## الرخصة
+
+يُنشر تطبيق **متلو** وقفاً لله تعالى بموجب **رخصة «وقف» العامة — الإصدار 2.0**:
+
+- النص العربي الرسمي للرخصة: [`LICENSE`](./LICENSE)
+- الترجمة الإنجليزية غير الرسمية: [`LICENSE-EN.txt`](./LICENSE-EN.txt)
+- إشعارات ورخص الأطراف الثالثة: [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)
+
+اختيرت رخصة «وقف» العامة 2.0 لتتوافق تماماً مع رخصة محرك المصحف (`@quran.ws/engine`) ومع التكامل المستقبلي لنموذج **TajweedFormer v4** المرخّص برخصة **Quran-Lab No-Profit License v1.3 (NPL-1.3)** دون أي تعارض.
+
+</div>

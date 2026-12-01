@@ -1,0 +1,155 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  prepare-release:
+    name: Prepare Release Notes
+    runs-on: ubuntu-22.04
+    outputs:
+      tag_name: ${{ steps.notes.outputs.tag_name }}
+      release_body: ${{ steps.notes.outputs.release_body }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Generate commit list for tag
+        id: notes
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
+            VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+            TAG_NAME="v${VERSION}"
+          fi
+
+          if git rev-parse -q --verify "refs/tags/${TAG_NAME}" >/dev/null; then
+            TARGET_REF="${TAG_NAME}"
+            PREV_TAG="$(git describe --tags --abbrev=0 "${TAG_NAME}^" 2>/dev/null || true)"
+          else
+            TARGET_REF="HEAD"
+            PREV_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          fi
+
+          if [[ -n "${PREV_TAG}" ]]; then
+            COMMITS="$(git log "${PREV_TAG}..${TARGET_REF}" --no-merges --pretty=format:'- %s (`%h`)')"
+            RANGE_HEADER="### Commits (${PREV_TAG}...${TAG_NAME})"
+          else
+            COMMITS="$(git log "${TARGET_REF}" --no-merges --pretty=format:'- %s (`%h`)')"
+            RANGE_HEADER="### Commits"
+          fi
+
+          if [[ -z "${COMMITS}" ]]; then
+            COMMITS="- No new commits recorded."
+          fi
+
+          echo "tag_name=${TAG_NAME}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "release_body<<__MATLOO_RELEASE_EOF__"
+            echo "## Matloo (متلو) ${TAG_NAME}"
+            echo ""
+            echo "Offline-first desktop Arabic Hafs Quran reader."
+            echo ""
+            echo "### Downloads"
+            echo "| Platform | Architecture | Installer |"
+            echo "| :--- | :--- | :--- |"
+            echo "| **Windows** | x86_64 | \`.msi\` / \`.exe\` (NSIS) |"
+            echo "| **Windows** | ARM64 | \`.exe\` (NSIS) |"
+            echo "| **macOS** | Apple Silicon (ARM64) | \`.dmg\` (\`aarch64\`) |"
+            echo "| **macOS** | Intel (x86_64) | \`.dmg\` (\`x64\`) |"
+            echo "| **Linux** | x86_64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
+            echo "| **Linux** | ARM64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
+            echo ""
+            echo "${RANGE_HEADER}"
+            echo ""
+            echo "${COMMITS}"
+            echo "__MATLOO_RELEASE_EOF__"
+          } >> "${GITHUB_OUTPUT}"
+
+  publish-tauri:
+    name: Build & Release (${{ matrix.label }})
+    needs: prepare-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon (aarch64)
+            platform: macos-latest
+            rust_target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - label: macOS Intel (x86_64)
+            platform: macos-latest
+            rust_target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - label: Linux x86_64
+            platform: ubuntu-22.04
+            rust_target: ""
+            args: ""
+          - label: Linux ARM64
+            platform: ubuntu-22.04-arm
+            rust_target: ""
+            args: ""
+          - label: Windows x86_64
+            platform: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc
+          - label: Windows ARM64
+            platform: windows-11-arm
+            rust_target: aarch64-pc-windows-msvc
+            args: --target aarch64-pc-windows-msvc --bundles nsis
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'ubuntu-22.04' || matrix.platform == 'ubuntu-22.04-arm'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and upload Tauri bundles
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos-latest' && (secrets.APPLE_SIGNING_IDENTITY || '-') || '' }}
+        with:
+          tagName: ${{ needs.prepare-release.outputs.tag_name }}
+          releaseName: "Matloo ${{ needs.prepare-release.outputs.tag_name }}"
+          releaseBody: ${{ needs.prepare-release.outputs.release_body }}
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
