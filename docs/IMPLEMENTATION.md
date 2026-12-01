@@ -15,14 +15,14 @@
 
 ### Milestone 1.2: Offline RTL & Dark Theme Setup
 
-- [ ] Set `lang="ar"` and `dir="rtl"` on `<html>` in `index.html`
-- [ ] Wrap root React tree in `<DirectionProvider direction="rtl">`
-- [ ] Bundle `IBM Plex Sans Arabic` font files locally in `src/assets/fonts/`
-  - [ ] Add `400` regular weight file
-  - [ ] Add `500` medium weight file
-  - [ ] Add `600` semibold weight file
-- [ ] Register `@font-face` rules for local font files
-- [ ] Add Warm Night Mushaf Paper OKLCH tokens to global CSS
+- [x] Set `lang="ar"` and `dir="rtl"` on `<html>` in `index.html`
+- [x] Wrap root React tree in `<DirectionProvider direction="rtl">`
+- [x] Bundle `IBM Plex Sans Arabic` font files locally in `src/assets/fonts/`
+  - [x] Add `400` regular weight file
+  - [x] Add `500` medium weight file
+  - [x] Add `600` semibold weight file
+- [x] Register `@font-face` rules for local font files
+- [x] Add Warm Night Mushaf Paper OKLCH tokens to global CSS
 
 ### Milestone 1.3: Custom Tauri Window Configuration
 
