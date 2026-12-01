@@ -15,7 +15,7 @@ export const TWO_PAGE_BREAKPOINT_PX = 1024;
 export const SINGLE_PAGE_WIDTH = Math.round(MUSHAF_VIEWBOX_WIDTH * 1.6); // 552px
 export const SINGLE_PAGE_HEIGHT = Math.round(MUSHAF_VIEWBOX_HEIGHT * 1.6); // 880px
 
-const SPREAD_VERTICAL_CHROME_PX = 96; // 48px vertical padding + 48px under-page medallion
+const SPREAD_VERTICAL_CHROME_PX = 136; // 40px titlebar + 48px vertical padding + 48px under-page medallion
 const SPREAD_HORIZONTAL_CHROME_PX = 65; // 64px inline padding + 1px central spine seam
 const SPREAD_MIN_HEIGHT_PX = 360;
 const SPREAD_MIN_WIDTH_PX = Math.round(SPREAD_MIN_HEIGHT_PX * MUSHAF_ASPECT_RATIO);

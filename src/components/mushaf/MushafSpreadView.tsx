@@ -67,7 +67,7 @@ export function MushafSpreadView({
 
   return (
     <div
-      className="flex h-svh w-full items-center justify-center overflow-hidden bg-background px-8 py-6"
+      className="flex h-full w-full items-center justify-center overflow-hidden bg-background px-8 py-6"
       aria-label={`عرض المصحف بصفحتين: الصفحة ${rightPage} والصفحة ${leftPage}`}
     >
       <div className="flex items-start justify-center">

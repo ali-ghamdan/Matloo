@@ -204,7 +204,7 @@ export function MushafSinglePageView({
     <div
       ref={scrollContainerRef}
       onScroll={handleScroll}
-      className="h-svh w-full overflow-auto bg-background px-4 py-6"
+      className="h-full w-full overflow-auto bg-background px-4 py-6"
       aria-label="عرض المصحف بصفحة واحدة"
     >
       <div

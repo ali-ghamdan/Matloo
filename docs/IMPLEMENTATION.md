@@ -113,53 +113,53 @@
 
 ### Milestone 4.1: `shadcn/ui` Component Installation
 
-- [ ] Add `sheet` component
-- [ ] Add `tabs` component
-- [ ] Add `scroll-area` component
-- [ ] Add `input` component
-- [ ] Add `button` component
-- [ ] Add `popover` component
-- [ ] Add `dialog` component
-- [ ] Add `alert-dialog` component
-- [ ] Add `radio-group` component
-- [ ] Add `label` component
-- [ ] Add `context-menu` component
-- [ ] Add `tooltip` component
-- [ ] Add `kbd` component
-- [ ] Add `empty` component
-- [ ] Replace default English `aria-label` and `sr-only` strings with Arabic
+- [x] Add `sheet` component
+- [x] Add `tabs` component
+- [x] Add `scroll-area` component
+- [x] Add `input` component
+- [x] Add `button` component
+- [x] Add `popover` component
+- [x] Add `dialog` component
+- [x] Add `alert-dialog` component
+- [x] Add `radio-group` component
+- [x] Add `label` component
+- [x] Add `context-menu` component
+- [x] Add `tooltip` component
+- [x] Add `kbd` component
+- [x] Add `empty` component
+- [x] Replace default English `aria-label` and `sr-only` strings with Arabic
 
 ### Milestone 4.2: Custom Tauri Slim Titlebar
 
-- [ ] Build `40px` draggable titlebar bar (`data-tauri-drag-region`)
-- [ ] Add OS minimize button in right corner
-- [ ] Add OS maximize/restore button in right corner
-- [ ] Add OS close button in right corner
-- [ ] Add sidebar toggle button next to OS controls
-- [ ] Wire `Ctrl/Cmd+B` shortcut to toggle sidebar
-- [ ] Add search trigger input in center slot
-- [ ] Add quick bookmark button in left corner
+- [x] Build `40px` draggable titlebar bar (`data-tauri-drag-region`)
+- [x] Add OS minimize button in right corner
+- [x] Add OS maximize/restore button in right corner
+- [x] Add OS close button in right corner
+- [x] Add sidebar toggle button next to OS controls
+- [x] Wire `Ctrl/Cmd+B` shortcut to toggle sidebar
+- [x] Add search trigger input in center slot
+- [x] Add quick bookmark button in left corner
 
 ### Milestone 4.3: Floating Collapsible Sidebar
 
-- [ ] Build right-anchored floating sidebar (`300px`, overlays desk without pushing canvas)
-- [ ] Add two-tab switcher (`الفهرس` and `الفواصل`)
-- [ ] Bundle static Surah metadata (114 Surahs)
-- [ ] Bundle static Juz metadata (30 Juz)
-- [ ] Build Index tab (`الفهرس`)
-  - [ ] Add compact Surah filter input at top
-  - [ ] Render scrollable 114 Surahs list
-  - [ ] Wire Surah row click to jump to starting page
-  - [ ] Render 30 Juz list beneath Surahs list
-  - [ ] Wire Juz row click to jump to starting page
-- [ ] Build Bookmarks tab (`الفواصل`)
-  - [ ] Render Single-Bookmarks list with ribbon icon and color
-  - [ ] Render Multi-Bookmarks list with collection icon and color
-  - [ ] Wire bookmark item click to jump to target page
-  - [ ] Build create bookmark dialog (name, type, color)
-  - [ ] Build rename bookmark dialog
-  - [ ] Build delete bookmark confirmation dialog
-  - [ ] Add empty state when no bookmarks exist
+- [x] Build right-anchored floating sidebar (`300px`, overlays desk without pushing canvas)
+- [x] Add two-tab switcher (`الفهرس` and `الفواصل`)
+- [x] Bundle static Surah metadata (114 Surahs)
+- [x] Bundle static Juz metadata (30 Juz)
+- [x] Build Index tab (`الفهرس`)
+  - [x] Add compact Surah filter input at top
+  - [x] Render scrollable 114 Surahs list
+  - [x] Wire Surah row click to jump to starting page
+  - [x] Render 30 Juz list beneath Surahs list
+  - [x] Wire Juz row click to jump to starting page
+- [x] Build Bookmarks tab (`الفواصل`)
+  - [x] Render Single-Bookmarks list with ribbon icon and color
+  - [x] Render Multi-Bookmarks list with collection icon and color
+  - [x] Wire bookmark item click to jump to target page
+  - [x] Build create bookmark dialog (name, type, color)
+  - [x] Build rename bookmark dialog
+  - [x] Build delete bookmark confirmation dialog
+  - [x] Add empty state when no bookmarks exist
 
 ## Phase 5: Center Search Panel
 

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Titlebar } from "@/components/chrome/Titlebar";
 import { MushafSinglePageView } from "@/components/mushaf/MushafSinglePageView";
 import { MushafSpreadView } from "@/components/mushaf/MushafSpreadView";
+import {
+  FloatingSidebar,
+  type SidebarTab,
+} from "@/components/sidebar/FloatingSidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useBookmarks } from "@/hooks/useBookmarks";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { getLastPage, setLastPage } from "@/lib/ipc";
 import { clampMushafPage, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
@@ -12,6 +19,17 @@ function App() {
   const [currentPage, setCurrentPage] = useState<number>(MUSHAF_MIN_PAGE);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("index");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const {
+    bookmarks,
+    isLoading: isLoadingBookmarks,
+    error: bookmarksError,
+    createBookmark,
+    updateBookmark,
+    deleteBookmark,
+  } = useBookmarks();
   const lastPersistedPageRef = useRef<number | null>(null);
 
   // Restore last viewed page from SQLite on mount; default to Page 1 on first run.
@@ -64,6 +82,26 @@ function App() {
     };
   }, [currentPage, isHydrated]);
 
+  // Wire Ctrl/Cmd+B to toggle the floating sidebar.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "b"
+      ) {
+        event.preventDefault();
+        setIsSidebarOpen((open) => !open);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
   const handleVisiblePageChange = useCallback((page: number) => {
     setCurrentPage(clampMushafPage(page));
   }, []);
@@ -74,36 +112,73 @@ function App() {
     setJumpToken((token) => token + 1);
   }, []);
 
-  if (!isHydrated) {
-    return (
-      <main
-        className="flex min-h-svh items-center justify-center bg-background text-[0.8125rem] leading-[1.45] text-muted-foreground"
-        role="status"
-        aria-live="polite"
-      >
-        جارٍ فتح المصحف...
-      </main>
-    );
-  }
+  const handleToggleSidebar = useCallback(() => {
+    setIsSidebarOpen((open) => !open);
+  }, []);
+
+  const handleCloseSidebar = useCallback(() => {
+    setIsSidebarOpen(false);
+  }, []);
+
+  const handleOpenBookmarks = useCallback(() => {
+    setSidebarTab("bookmarks");
+    setIsSidebarOpen(true);
+  }, []);
 
   return (
-    <main className="min-h-svh bg-background text-foreground">
-      {mode === "spread" ? (
-        <MushafSpreadView
-          currentPage={currentPage}
-          pageWidth={spreadPageWidth}
-          pageHeight={spreadPageHeight}
-          onPageChange={handlePageJump}
+    <TooltipProvider delay={300}>
+      <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
+        <Titlebar
+          isSidebarOpen={isSidebarOpen}
+          isBookmarksActive={sidebarTab === "bookmarks"}
+          onToggleSidebar={handleToggleSidebar}
+          onOpenBookmarks={handleOpenBookmarks}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
         />
-      ) : (
-        <MushafSinglePageView
-          currentPage={currentPage}
-          jumpToken={jumpToken}
-          onVisiblePageChange={handleVisiblePageChange}
-          onPageJump={handlePageJump}
-        />
-      )}
-    </main>
+
+        <main className="relative min-h-0 flex-1 overflow-hidden bg-background text-foreground">
+          <FloatingSidebar
+            open={isSidebarOpen}
+            activeTab={sidebarTab}
+            currentPage={currentPage}
+            bookmarks={bookmarks}
+            isLoadingBookmarks={isLoadingBookmarks}
+            bookmarksError={bookmarksError}
+            onClose={handleCloseSidebar}
+            onTabChange={setSidebarTab}
+            onJumpToPage={handlePageJump}
+            onCreateBookmark={createBookmark}
+            onUpdateBookmark={updateBookmark}
+            onDeleteBookmark={deleteBookmark}
+          />
+
+          {!isHydrated ? (
+            <div
+              className="flex h-full items-center justify-center text-[0.8125rem] leading-[1.45] text-muted-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              جارٍ فتح المصحف...
+            </div>
+          ) : mode === "spread" ? (
+            <MushafSpreadView
+              currentPage={currentPage}
+              pageWidth={spreadPageWidth}
+              pageHeight={spreadPageHeight}
+              onPageChange={handlePageJump}
+            />
+          ) : (
+            <MushafSinglePageView
+              currentPage={currentPage}
+              jumpToken={jumpToken}
+              onVisiblePageChange={handleVisiblePageChange}
+              onPageJump={handlePageJump}
+            />
+          )}
+        </main>
+      </div>
+    </TooltipProvider>
   );
 }
 
