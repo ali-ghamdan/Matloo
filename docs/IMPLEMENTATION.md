@@ -95,25 +95,25 @@
 ### Phase 7: TajweedFormer v4 SDK Integration & Environment Setup
 
 #### Milestone 7.1: SDK Installation & `.env.quranlab` Configuration
-- [ ] Install `@quran-lab/tajweedformer@4.0.3` via `pnpm add @quran-lab/tajweedformer@4.0.3`
-- [ ] Update `vite.config.ts` to load `QURANLAB_KEY` and `QURANLAB_APP_ID` from `.env.quranlab` (fallback to process environment variables for CI)
-  - [ ] Expose `QURANLAB_KEY` and `QURANLAB_APP_ID` via typed Vite environment definitions in `src/vite-env.d.ts`
-  - [ ] Verify `.env.quranlab` remains git-ignored and create `.env.quranlab.example` with empty placeholder keys
-- [ ] Pass `QURANLAB_KEY` and `QURANLAB_APP_ID` secrets into the build step of `.github/workflows/release.yml`
-- [ ] Configure macOS microphone bundle metadata
-  - [ ] Create `src-tauri/Info.plist` with `NSMicrophoneUsageDescription`
-  - [ ] Create `src-tauri/Entitlements.plist` with `com.apple.security.device.audio-input` set to `true`
-  - [ ] Reference `Entitlements.plist` under `bundle.macOS.entitlements` in `src-tauri/tauri.conf.json`
-- [ ] Verify CSP rules if `app.security.csp` is enabled (allow Quran Lab `script-src`, `frame-src`, `connect-src`, and `blob:` hosts per Web Quick Start docs)
+- [x] Install `@quran-lab/tajweedformer@4.0.3` via `pnpm add @quran-lab/tajweedformer@4.0.3`
+- [x] Update `vite.config.ts` to load `QURANLAB_KEY` and `QURANLAB_APP_ID` from `.env.quranlab` (fallback to process environment variables for CI)
+  - [x] Expose `QURANLAB_KEY` and `QURANLAB_APP_ID` via typed Vite environment definitions in `src/vite-env.d.ts`
+  - [x] Verify `.env.quranlab` remains git-ignored and create `.env.quranlab.example` with empty placeholder keys
+- [x] Pass `QURANLAB_KEY` and `QURANLAB_APP_ID` secrets into the build step of `.github/workflows/release.yml`
+- [x] Configure macOS microphone bundle metadata
+  - [x] Create `src-tauri/Info.plist` with `NSMicrophoneUsageDescription`
+  - [x] Create `src-tauri/Entitlements.plist` with `com.apple.security.device.audio-input` set to `true`
+  - [x] Reference `Entitlements.plist` under `bundle.macOS.entitlements` in `src-tauri/tauri.conf.json`
+- [x] Verify CSP rules if `app.security.csp` is enabled (allow Quran Lab `script-src`, `frame-src`, `connect-src`, and `blob:` hosts per Web Quick Start docs)
 
 #### Milestone 7.2: Lazy TajweedFormer Client & Model Lifecycle Service
-- [ ] Create `src/lib/tajweedformer.ts` wrapping `TajweedClient` from `@quran-lab/tajweedformer`
-  - [ ] Initialize `TajweedClient.create({ key, appId })` lazily only when the user opens or triggers Tasmee' (zero network calls during normal Mushaf reading)
-  - [ ] Implement model status check and first-run download/prefetch flow (`client.prefetch()` / `client.model()`, ~55.5 MB download cached in browser storage for offline reuse)
-  - [ ] Fetch and cache `model.reference` once per model version
-  - [ ] Read `model.calibration` and available contexts dynamically from the loaded model (never hardcode thresholds)
-  - [ ] Map SDK errors (`needs_connection`, `invalid_key`, `server_rejected`) to clear Arabic user-facing states
-  - [ ] Expose `model.sampleClips` runner helper for headless/no-mic verification
+- [x] Create `src/lib/tajweedformer.ts` wrapping `TajweedClient` from `@quran-lab/tajweedformer`
+  - [x] Initialize `TajweedClient.create({ key, appId })` lazily only when the user opens or triggers Tasmee' (zero network calls during normal Mushaf reading)
+  - [x] Implement model status check and first-run download/prefetch flow (`client.prefetch()` / `client.model()`, ~55.5 MB download cached in browser storage for offline reuse)
+  - [x] Fetch and cache `model.reference` once per model version
+  - [x] Read `model.calibration` and available contexts dynamically from the loaded model (never hardcode thresholds)
+  - [x] Map SDK errors (`needs_connection`, `invalid_key`, `server_rejected`) to clear Arabic user-facing states
+  - [x] Expose `model.sampleClips` runner helper for headless/no-mic verification
 
 ### Phase 8: Calibrated Feedback & Streaming Alignment Engine
 
