@@ -1,0 +1,120 @@
+import { useMemo } from "react";
+import { SearchXIcon } from "lucide-react";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { RUBU_LIST } from "@/data/hizb-metadata";
+import { normalizeArabicFilter, SURAH_BY_NUMBER } from "@/data/quran-metadata";
+
+export interface HizbRubuTabProps {
+  query: string;
+  onJumpToPage: (page: number) => void;
+}
+
+function normalizeDigits(value: string): string {
+  return value
+    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
+}
+
+const INDEXED_RUBUS = RUBU_LIST.map((rubu) => {
+  const surah = SURAH_BY_NUMBER.get(rubu.surah);
+  const surahName = surah ? surah.nameAr : `سورة ${rubu.surah}`;
+  const searchableText = normalizeArabicFilter(
+    `الحزب ${rubu.hizb} ${rubu.quarterLabel} الجزء ${rubu.juz} ${surahName} ${rubu.snippet}`,
+  );
+  return {
+    ...rubu,
+    surahName,
+    searchableText,
+  };
+});
+
+export function HizbRubuTab({ query, onJumpToPage }: HizbRubuTabProps) {
+  const trimmedQuery = query.trim();
+
+  const filteredItems = useMemo(() => {
+    if (!trimmedQuery) {
+      return INDEXED_RUBUS;
+    }
+
+    const normalizedQuery = normalizeArabicFilter(trimmedQuery);
+    const numericQuery = normalizeDigits(trimmedQuery).trim();
+
+    return INDEXED_RUBUS.filter((item) => {
+      if (/^\d+$/.test(numericQuery)) {
+        return (
+          String(item.hizb) === numericQuery ||
+          String(item.number) === numericQuery ||
+          String(item.startPage) === numericQuery
+        );
+      }
+      return normalizedQuery.length > 0 && item.searchableText.includes(normalizedQuery);
+    });
+  }, [trimmedQuery]);
+
+  if (filteredItems.length === 0) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-4">
+        <Empty className="border-0 p-4">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <SearchXIcon />
+            </EmptyMedia>
+            <EmptyTitle>لا توجد أحزاب أو أرباع مطابقة</EmptyTitle>
+            <EmptyDescription>
+              ابحث برقم الحزب (1–60) أو اسم السورة أو أول كلمات الربع.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </div>
+    );
+  }
+
+  return (
+    <ScrollArea className="h-[340px]">
+      <div className="flex flex-col gap-1 p-2">
+        <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
+          <span>الأحزاب والأرباع (60 حزباً · 240 ربعاً)</span>
+          <span className="tabular-nums">{filteredItems.length}</span>
+        </div>
+
+        {filteredItems.map((item) => (
+          <button
+            key={item.number}
+            type="button"
+            onClick={() => onJumpToPage(item.startPage)}
+            className="flex w-full cursor-pointer flex-col gap-1 rounded-md px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+          >
+            <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] tabular-nums">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="font-medium text-primary">
+                  الحزب {item.hizb}
+                </span>
+                <span className="text-muted-foreground">·</span>
+                <span className="truncate text-popover-foreground">
+                  {item.quarterLabel}
+                </span>
+              </div>
+              <span className="shrink-0 text-muted-foreground">
+                ص {item.startPage}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] text-muted-foreground">
+              <span className="truncate">{item.snippet}...</span>
+              <span className="shrink-0 tabular-nums">
+                {item.surahName} ({item.ayah})
+              </span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </ScrollArea>
+  );
+}

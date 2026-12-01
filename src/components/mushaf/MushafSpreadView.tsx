@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
+import type { HighlightedAyahTarget } from "@/components/mushaf/MushafSinglePageView";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
 import { getSpreadPages } from "@/hooks/useReadingMode";
 import { MUSHAF_MAX_PAGE, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
@@ -8,6 +9,7 @@ export interface MushafSpreadViewProps {
   currentPage: number;
   pageWidth: number;
   pageHeight: number;
+  highlightedAyah?: HighlightedAyahTarget | null;
   onPageChange: (targetPage: number) => void;
 }
 
@@ -28,6 +30,7 @@ export function MushafSpreadView({
   currentPage,
   pageWidth,
   pageHeight,
+  highlightedAyah = null,
   onPageChange,
 }: MushafSpreadViewProps) {
   const { rightPage, leftPage } = getSpreadPages(currentPage);
@@ -81,6 +84,11 @@ export function MushafSpreadView({
               pageNumber={rightPage}
               width={pageWidth}
               height={pageHeight}
+              highlightedAyahKey={
+                highlightedAyah?.page === rightPage
+                  ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
+                  : null
+              }
               className="rounded-e-none shadow-none ring-1 ring-border/70"
             />
             <div
@@ -108,6 +116,11 @@ export function MushafSpreadView({
               pageNumber={leftPage}
               width={pageWidth}
               height={pageHeight}
+              highlightedAyahKey={
+                highlightedAyah?.page === leftPage
+                  ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
+                  : null
+              }
               className="rounded-s-none shadow-none ring-1 ring-border/70"
             />
             <div

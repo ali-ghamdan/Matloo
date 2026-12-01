@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Titlebar } from "@/components/chrome/Titlebar";
-import { MushafSinglePageView } from "@/components/mushaf/MushafSinglePageView";
+import {
+  MushafSinglePageView,
+  type HighlightedAyahTarget,
+} from "@/components/mushaf/MushafSinglePageView";
 import { MushafSpreadView } from "@/components/mushaf/MushafSpreadView";
 import {
   FloatingSidebar,
@@ -9,7 +12,11 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useReadingMode } from "@/hooks/useReadingMode";
-import { getLastPage, setLastPage } from "@/lib/ipc";
+import {
+  getLastPage,
+  setLastPage,
+  type VerseSearchResult,
+} from "@/lib/ipc";
 import { clampMushafPage, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
 
 const SAVE_DEBOUNCE_MS = 200;
@@ -22,6 +29,8 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("index");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [highlightedAyah, setHighlightedAyah] =
+    useState<HighlightedAyahTarget | null>(null);
   const {
     bookmarks,
     isLoading: isLoadingBookmarks,
@@ -109,6 +118,18 @@ function App() {
   const handlePageJump = useCallback((targetPage: number) => {
     const safePage = clampMushafPage(targetPage);
     setCurrentPage(safePage);
+    setHighlightedAyah(null);
+    setJumpToken((token) => token + 1);
+  }, []);
+
+  const handleSelectSearchVerse = useCallback((result: VerseSearchResult) => {
+    const safePage = clampMushafPage(result.page);
+    setCurrentPage(safePage);
+    setHighlightedAyah({
+      surah: result.surah,
+      ayah: result.ayah,
+      page: safePage,
+    });
     setJumpToken((token) => token + 1);
   }, []);
 
@@ -135,6 +156,8 @@ function App() {
           onOpenBookmarks={handleOpenBookmarks}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
+          onSelectSearchVerse={handleSelectSearchVerse}
+          onJumpToPage={handlePageJump}
         />
 
         <main className="relative min-h-0 flex-1 overflow-hidden bg-background text-foreground">
@@ -166,12 +189,14 @@ function App() {
               currentPage={currentPage}
               pageWidth={spreadPageWidth}
               pageHeight={spreadPageHeight}
+              highlightedAyah={highlightedAyah}
               onPageChange={handlePageJump}
             />
           ) : (
             <MushafSinglePageView
               currentPage={currentPage}
               jumpToken={jumpToken}
+              highlightedAyah={highlightedAyah}
               onVisiblePageChange={handleVisiblePageChange}
               onPageJump={handlePageJump}
             />

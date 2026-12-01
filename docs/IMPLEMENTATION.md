@@ -165,24 +165,24 @@
 
 ### Milestone 5.1: Search Overlay & Tabs
 
-- [ ] Attach floating `Popover` to center titlebar search input
-- [ ] Add two tabs (`الآيات` and `الأحزاب والأرباع`)
-- [ ] Wire `Escape` key to close search overlay
+- [x] Attach floating `Popover` to center titlebar search input
+- [x] Add two tabs (`الآيات` and `الأحزاب والأرباع`)
+- [x] Wire `Escape` key to close search overlay
 
 ### Milestone 5.2: Verses Search Tab (`الآيات`)
 
-- [ ] Debounce search input queries
-- [ ] Invoke `search_verses` IPC command
-- [ ] Render result rows (Surah name, ayah number, page number, snippet)
-- [ ] Wire result click to jump to page and highlight ayah
-- [ ] Add empty query prompt state
-- [ ] Add no-results state
+- [x] Debounce search input queries
+- [x] Invoke `search_verses` IPC command
+- [x] Render result rows (Surah name, ayah number, page number, snippet)
+- [x] Wire result click to jump to page and highlight ayah
+- [x] Add empty query prompt state
+- [x] Add no-results state
 
 ### Milestone 5.3: Hizb & Rub' Tab (`الأحزاب والأرباع`)
 
-- [ ] Bundle static metadata for 60 Hizbs and 240 quarters
-- [ ] Filter Hizb/Rub' list by query input
-- [ ] Wire item click to jump to starting page
+- [x] Bundle static metadata for 60 Hizbs and 240 quarters
+- [x] Filter Hizb/Rub' list by query input
+- [x] Wire item click to jump to starting page
 
 ## Phase 6: Ayah Interaction & MVP Verification
 

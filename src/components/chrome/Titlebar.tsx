@@ -6,18 +6,18 @@ import {
   CopyIcon,
   MinusIcon,
   PanelRightIcon,
-  SearchIcon,
   SquareIcon,
   XIcon,
 } from "lucide-react";
+import { CenterSearchPopover } from "@/components/search/CenterSearchPopover";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import type { VerseSearchResult } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 
 export interface TitlebarProps {
@@ -27,7 +27,8 @@ export interface TitlebarProps {
   onOpenBookmarks: () => void;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
-  onSearchFocus?: () => void;
+  onSelectSearchVerse: (result: VerseSearchResult) => void;
+  onJumpToPage: (page: number) => void;
 }
 
 export function Titlebar({
@@ -37,7 +38,8 @@ export function Titlebar({
   onOpenBookmarks,
   searchQuery = "",
   onSearchQueryChange,
-  onSearchFocus,
+  onSelectSearchVerse,
+  onJumpToPage,
 }: TitlebarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -202,26 +204,17 @@ export function Titlebar({
         </Tooltip>
       </div>
 
-      {/* Center: Search trigger input (Popover panel attached in Phase 5) */}
+      {/* Center: Search input with floating Verses & Hizb/Rub' Popover */}
       <div
         data-tauri-drag-region
         className="flex min-w-0 flex-1 items-center justify-center"
       >
-        <div className="relative w-full max-w-md">
-          <SearchIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => onSearchQueryChange?.(event.target.value)}
-            onFocus={onSearchFocus}
-            placeholder="ابحث في القرآن أو الأحزاب..."
-            aria-label="ابحث في القرآن أو الأحزاب"
-            className="h-7 bg-background/70 ps-8 pe-3 text-[0.8125rem] leading-[1.45] placeholder:text-muted-foreground"
-          />
-        </div>
+        <CenterSearchPopover
+          query={searchQuery}
+          onQueryChange={(value) => onSearchQueryChange?.(value)}
+          onSelectVerse={onSelectSearchVerse}
+          onJumpToPage={onJumpToPage}
+        />
       </div>
 
       {/* Left corner (End in RTL): Quick Bookmark trigger */}

@@ -17,9 +17,16 @@ import {
   MUSHAF_MIN_PAGE,
 } from "@/lib/quran-engine";
 
+export interface HighlightedAyahTarget {
+  surah: number;
+  ayah: number;
+  page: number;
+}
+
 export interface MushafSinglePageViewProps {
   currentPage: number;
   jumpToken: number;
+  highlightedAyah?: HighlightedAyahTarget | null;
   onVisiblePageChange: (page: number) => void;
   onPageJump: (targetPage: number) => void;
 }
@@ -40,6 +47,7 @@ function scrollTopForPage(page: number): number {
 export function MushafSinglePageView({
   currentPage,
   jumpToken,
+  highlightedAyah = null,
   onVisiblePageChange,
   onPageJump,
 }: MushafSinglePageViewProps) {
@@ -230,6 +238,11 @@ export function MushafSinglePageView({
               pageNumber={page}
               width={SINGLE_PAGE_WIDTH}
               height={SINGLE_PAGE_HEIGHT}
+              highlightedAyahKey={
+                highlightedAyah?.page === page
+                  ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
+                  : null
+              }
             />
             <QuranicPageNumber pageNumber={page} onPageJump={onPageJump} />
           </section>

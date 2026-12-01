@@ -11,6 +11,7 @@ export interface MushafPageCanvasProps {
   pageNumber: number;
   width: number;
   height: number;
+  highlightedAyahKey?: string | null;
   className?: string;
 }
 
@@ -21,11 +22,13 @@ type RenderStatus =
 const PAGE_PAD_TOP = 12;
 const PAGE_PAD_BOTTOM = 12;
 const PAGE_PAD_INLINE = 16;
+const SEARCH_HIGHLIGHT_BAND = "#3D997833";
 
 export function MushafPageCanvas({
   pageNumber,
   width,
   height,
+  highlightedAyahKey = null,
   className,
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
@@ -68,6 +71,14 @@ export function MushafPageCanvas({
         gridLines: 0,
       });
 
+      page.clearHighlights();
+      if (highlightedAyahKey) {
+        page.highlight(highlightedAyahKey, {
+          mode: "band",
+          band: SEARCH_HIGHLIGHT_BAND,
+        });
+      }
+
       rendererRef.current.draw(
         page,
         {
@@ -101,7 +112,7 @@ export function MushafPageCanvas({
         releaseMushafPage(safePage);
       }
     };
-  }, [safePage, width, height]);
+  }, [safePage, width, height, highlightedAyahKey]);
 
   const isLoading = status?.page !== safePage;
   const hasError = status?.kind === "error" && status.page === safePage;
