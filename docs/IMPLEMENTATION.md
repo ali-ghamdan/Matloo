@@ -1,217 +1,198 @@
-# Matloo (متلو) — MVP v0.1 Implementation Plan
+# Matloo (متلو) — Implementation Plan
 
 **Hierarchy:** Project → Phase → Milestone → Task [→ Subtask]  
-**References:** `docs/PRD.md`, `DESIGN.md`, `AGENTS.md`
+**References:** `DESIGN.md`, `AGENTS.md`, `https://sdk.quranlab.ai/docs/quickstart/web`
 
-## Phase 1: Foundation & App Shell
+---
 
-### Milestone 1.1: Project Initialization
+## Release v0.1 — Offline Hafs Mushaf Reader (MVP — Completed)
 
+### Phase 1: Foundation & App Shell
+
+#### Milestone 1.1: Project Initialization
 - [x] Scaffold Tauri v2 + Vite + React + TypeScript app
 - [x] Configure Tailwind CSS v4
 - [x] Initialize `shadcn/ui` with `"rtl": true` in `components.json`
 - [x] Install `@quran.ws/engine` package
-  - note: (https://quran.ws/docs/reference/quran-engine)
 
-### Milestone 1.2: Offline RTL & Dark Theme Setup
-
+#### Milestone 1.2: Offline RTL & Dark Theme Setup
 - [x] Set `lang="ar"` and `dir="rtl"` on `<html>` in `index.html`
 - [x] Wrap root React tree in `<DirectionProvider direction="rtl">`
-- [x] Bundle `IBM Plex Sans Arabic` font files locally in `src/assets/fonts/`
-  - [x] Add `400` regular weight file
-  - [x] Add `500` medium weight file
-  - [x] Add `600` semibold weight file
-- [x] Register `@font-face` rules for local font files
-- [x] Add Warm Night Mushaf Paper OKLCH tokens to global CSS
+- [x] Bundle `IBM Plex Sans Arabic` font files (`400`, `500`, `600`) in `src/assets/fonts/`
+- [x] Register `@font-face` rules and Warm Night Mushaf Paper OKLCH tokens in `src/index.css`
 
-### Milestone 1.3: Custom Tauri Window Configuration
-
+#### Milestone 1.3: Custom Tauri Window Configuration
 - [x] Set `decorations: false` on main window in `src-tauri/tauri.conf.json`
-- [x] Grant `core:window:allow-minimize` in `src-tauri/capabilities/default.json`
-- [x] Grant `core:window:allow-toggle-maximize` in `src-tauri/capabilities/default.json`
-- [x] Grant `core:window:allow-close` in `src-tauri/capabilities/default.json`
-- [x] Grant `core:window:allow-start-dragging` in `src-tauri/capabilities/default.json`
+- [x] Grant `core:window:allow-minimize`, `allow-toggle-maximize`, `allow-close`, and `allow-start-dragging` in `src-tauri/capabilities/default.json`
 
-## Phase 2: Local SQLite & Rust Backend
+### Phase 2: Local SQLite & Rust Backend
 
-### Milestone 2.1: Database Initialization & Migrations
+#### Milestone 2.1: Database Initialization & Migrations
+- [x] Add `rusqlite` (bundled) to `src-tauri/Cargo.toml` and register `Mutex<Connection>` in `src-tauri/src/lib.rs`
+- [x] Create startup migrations for `app_state`, `bookmarks`, `bookmark_items`, and `quran_search_index`
 
-- [x] Add SQLite crate dependency to `src-tauri/Cargo.toml`
-- [x] Resolve database file path via `app.path().app_data_dir()`
-- [x] Register `Mutex<Connection>` in Tauri managed state in `src-tauri/src/lib.rs`
-- [x] Create migration for `app_state` table
-- [x] Create migration for `bookmarks` table
-- [x] Create migration for `bookmark_items` table
-- [x] Create migration for `quran_search_index` table
+#### Milestone 2.2: Offline Quran Text Seeding & Normalization
+- [x] Bundle Hafs Quran text dataset (`src-tauri/resources/hafs.json`)
+- [x] Implement Rust Arabic normalizer and seed `quran_search_index` on first launch
 
-### Milestone 2.2: Offline Quran Text Seeding & Normalization
+#### Milestone 2.3: Rust IPC Commands
+- [x] Implement state, bookmark CRUD, atomic single-bookmark move, multi-bookmark toggle, and verse search commands
+- [x] Register commands in `tauri::generate_handler![]` and wrap in `src/lib/ipc.ts`
 
-- [x] Bundle Hafs Quran text dataset (`surah:ayah` keys) in app resources
-- [x] Implement Rust Arabic text normalizer
-  - [x] Strip tashkeel diacritics (`U+064B–U+065F`, `U+0670`, `U+06D6–U+06ED`)
-  - [x] Strip tatweel (`ـ`)
-  - [x] Normalize Alef variants (`أ إ آ ٱ` → `ا`)
-  - [x] Normalize Teh Marbuta (`ة` → `ه`)
-  - [x] Normalize Alef Maksura (`ى` → `ي`)
-- [x] Seed `quran_search_index` table on first run when empty
+### Phase 3: Mushaf Canvas & Responsive Reading
 
-### Milestone 2.3: Rust IPC Commands
+#### Milestone 3.1: Quran Engine Integration
+- [x] Bundle Hafs vector pages (`public/mushaf/*.qvp`) and initialize `@quran.ws/engine` locally
+- [x] Render Mushaf pages with `--mushaf-page` and `--mushaf-ink` tokens
 
-- [x] Implement `get_last_page` command
-- [x] Implement `set_last_page` command
-- [x] Implement `list_bookmarks` command
-- [x] Implement `create_bookmark` command
-- [x] Implement `update_bookmark` command
-- [x] Implement `delete_bookmark` command
-- [x] Implement `assign_single_bookmark` command
-  - [x] Delete existing `bookmark_items` row for `bookmark_id` inside SQLite transaction
-  - [x] Insert new `(bookmark_id, surah, ayah, page)` row inside SQLite transaction
-- [x] Implement `toggle_multi_bookmark` command
-- [x] Implement `search_verses` command using Arabic normalizer
-- [x] Register all commands in `tauri::generate_handler![]`
-- [x] Create typed frontend IPC wrapper module (`src/lib/ipc.ts`)
+#### Milestone 3.2: Responsive 1-Page & 2-Page Modes
+- [x] Build responsive `< 1024px` 1-Page `100%` virtualized vertical scroll view
+- [x] Build `>= 1024px` 2-Page paginated RTL open-book spread view with `←`/`→` navigation
 
-## Phase 3: Mushaf Canvas & Responsive Reading
+#### Milestone 3.3: Under-Page Editable Quranic Page Number
+- [x] Build custom Quranic ornamental border SVG with inline `1–604` page jump input
 
-### Milestone 3.1: Quran Engine Integration
+#### Milestone 3.4: Session Continuity
+- [x] Restore `last_page` on mount (default Page `1`) and persist on navigation
 
-- [x] Bundle Hafs vector binary (~26 MB) in local app assets
-- [x] Initialize `@quran.ws/engine` from local bundle
-- [x] Create single Mushaf page canvas component
-- [x] Apply `--mushaf-page` surface and `--mushaf-ink` calligraphy colors
+### Phase 4: Chrome, Floating Sidebar & Navigation
 
-### Milestone 3.2: Responsive 1-Page & 2-Page Modes
+#### Milestone 4.1: `shadcn/ui` Component Installation
+- [x] Install core `shadcn/ui` primitives and localize default `aria-label` / `sr-only` strings to Arabic
 
-- [x] Implement window-width breakpoint hook (`1-page` vs `2-page`)
-- [x] Build 1-Page continuous vertical scroll view
-  - [x] Center pages horizontally on `--background` desk
-  - [x] Lock page scale at `100%`
-  - [x] Virtualize off-screen pages
-  - [x] Track current visible page with `IntersectionObserver`
-- [x] Build 2-Page paginated RTL spread view
-  - [x] Render odd page on right side
-  - [x] Render even page on left side
-  - [x] Add subtle central spine seam
-  - [x] Wire `←` key to advance 2 pages
-  - [x] Wire `→` key to retreat 2 pages
+#### Milestone 4.2: Custom Tauri Slim Titlebar
+- [x] Build `40px` draggable RTL titlebar with OS controls, sidebar toggle (`Ctrl/Cmd+B`), center search trigger, and bookmark trigger
 
-### Milestone 3.3: Under-Page Editable Quranic Page Number
+#### Milestone 4.3: Floating Collapsible Sidebar
+- [x] Build right-anchored floating sidebar with Index tab (Surah filter, 114 Surahs, 30 Juz) and Bookmarks tab (Single & Multi CRUD)
 
-- [x] Create custom Quranic ornamental border SVG component
-- [x] Render page number centered directly beneath each Mushaf page
-- [x] Switch page number to inline numeric input on click
-- [x] Validate input range (`1–604`)
-- [x] Jump to entered page on `Enter`
+### Phase 5: Center Search Panel
 
-### Milestone 3.4: Session Continuity
+#### Milestone 5.1: Search Overlay & Tabs
+- [x] Attach floating `Popover` with `الآيات` and `الأحزاب والأرباع` tabs and `Escape` dismissal
 
-- [x] Load `last_page` via `get_last_page` on app mount
-- [x] Default to Page `1` when no saved state exists
-- [x] Persist `last_page` via `set_last_page` on page change
+#### Milestone 5.2: Verses Search Tab (`الآيات`)
+- [x] Wire debounced `search_verses` IPC, result jump/highlight, and empty/no-results states
 
-## Phase 4: Chrome, Floating Sidebar & Navigation
+#### Milestone 5.3: Hizb & Rub' Tab (`الأحزاب والأرباع`)
+- [x] Bundle 60 Hizbs / 240 quarters metadata with instant filtering and page jump
 
-### Milestone 4.1: `shadcn/ui` Component Installation
+### Phase 6: Ayah Interaction & MVP Verification
 
-- [x] Add `sheet` component
-- [x] Add `tabs` component
-- [x] Add `scroll-area` component
-- [x] Add `input` component
-- [x] Add `button` component
-- [x] Add `popover` component
-- [x] Add `dialog` component
-- [x] Add `alert-dialog` component
-- [x] Add `radio-group` component
-- [x] Add `label` component
-- [x] Add `context-menu` component
-- [x] Add `tooltip` component
-- [x] Add `kbd` component
-- [x] Add `empty` component
-- [x] Replace default English `aria-label` and `sr-only` strings with Arabic
+#### Milestone 6.1: Ayah Selection (`hitTestExactView`)
+- [x] Implement `Click` select, `Shift+Click` multi-select, and click-outside clear
 
-### Milestone 4.2: Custom Tauri Slim Titlebar
+#### Milestone 6.2: Right-Click `ContextMenu` & On-Page Highlights
+- [x] Implement Copy Ayah Text, Single-Bookmark submenu (disabled on multi-select), Multi-Bookmark submenu, and subtle bookmark highlight tints
 
-- [x] Build `40px` draggable titlebar bar (`data-tauri-drag-region`)
-- [x] Add OS minimize button in right corner
-- [x] Add OS maximize/restore button in right corner
-- [x] Add OS close button in right corner
-- [x] Add sidebar toggle button next to OS controls
-- [x] Wire `Ctrl/Cmd+B` shortcut to toggle sidebar
-- [x] Add search trigger input in center slot
-- [x] Add quick bookmark button in left corner
+#### Milestone 6.3: End-to-End MVP Verification
+- [x] Verify offline launch, session persistence, responsive modes, bookmarks, search, and cross-platform release CI/CD
 
-### Milestone 4.3: Floating Collapsible Sidebar
+---
 
-- [x] Build right-anchored floating sidebar (`300px`, overlays desk without pushing canvas)
-- [x] Add two-tab switcher (`الفهرس` and `الفواصل`)
-- [x] Bundle static Surah metadata (114 Surahs)
-- [x] Bundle static Juz metadata (30 Juz)
-- [x] Build Index tab (`الفهرس`)
-  - [x] Add compact Surah filter input at top
-  - [x] Render scrollable 114 Surahs list
-  - [x] Wire Surah row click to jump to starting page
-  - [x] Render 30 Juz list beneath Surahs list
-  - [x] Wire Juz row click to jump to starting page
-- [x] Build Bookmarks tab (`الفواصل`)
-  - [x] Render Single-Bookmarks list with ribbon icon and color
-  - [x] Render Multi-Bookmarks list with collection icon and color
-  - [x] Wire bookmark item click to jump to target page
-  - [x] Build create bookmark dialog (name, type, color)
-  - [x] Build rename bookmark dialog
-  - [x] Build delete bookmark confirmation dialog
-  - [x] Add empty state when no bookmarks exist
+## Release v0.2 — Local AI Tasmee' (TajweedFormer v4)
 
-## Phase 5: Center Search Panel
+### Phase 7: TajweedFormer v4 SDK Integration & Environment Setup
 
-### Milestone 5.1: Search Overlay & Tabs
+#### Milestone 7.1: SDK Installation & `.env.quranlab` Configuration
+- [ ] Install `@quran-lab/tajweedformer@4.0.3` via `pnpm add @quran-lab/tajweedformer@4.0.3`
+- [ ] Update `vite.config.ts` to load `QURANLAB_KEY` and `QURANLAB_APP_ID` from `.env.quranlab` (fallback to process environment variables for CI)
+  - [ ] Expose `QURANLAB_KEY` and `QURANLAB_APP_ID` via typed Vite environment definitions in `src/vite-env.d.ts`
+  - [ ] Verify `.env.quranlab` remains git-ignored and create `.env.quranlab.example` with empty placeholder keys
+- [ ] Pass `QURANLAB_KEY` and `QURANLAB_APP_ID` secrets into the build step of `.github/workflows/release.yml`
+- [ ] Configure macOS microphone bundle metadata
+  - [ ] Create `src-tauri/Info.plist` with `NSMicrophoneUsageDescription`
+  - [ ] Create `src-tauri/Entitlements.plist` with `com.apple.security.device.audio-input` set to `true`
+  - [ ] Reference `Entitlements.plist` under `bundle.macOS.entitlements` in `src-tauri/tauri.conf.json`
+- [ ] Verify CSP rules if `app.security.csp` is enabled (allow Quran Lab `script-src`, `frame-src`, `connect-src`, and `blob:` hosts per Web Quick Start docs)
 
-- [x] Attach floating `Popover` to center titlebar search input
-- [x] Add two tabs (`الآيات` and `الأحزاب والأرباع`)
-- [x] Wire `Escape` key to close search overlay
+#### Milestone 7.2: Lazy TajweedFormer Client & Model Lifecycle Service
+- [ ] Create `src/lib/tajweedformer.ts` wrapping `TajweedClient` from `@quran-lab/tajweedformer`
+  - [ ] Initialize `TajweedClient.create({ key, appId })` lazily only when the user opens or triggers Tasmee' (zero network calls during normal Mushaf reading)
+  - [ ] Implement model status check and first-run download/prefetch flow (`client.prefetch()` / `client.model()`, ~55.5 MB download cached in browser storage for offline reuse)
+  - [ ] Fetch and cache `model.reference` once per model version
+  - [ ] Read `model.calibration` and available contexts dynamically from the loaded model (never hardcode thresholds)
+  - [ ] Map SDK errors (`needs_connection`, `invalid_key`, `server_rejected`) to clear Arabic user-facing states
+  - [ ] Expose `model.sampleClips` runner helper for headless/no-mic verification
 
-### Milestone 5.2: Verses Search Tab (`الآيات`)
+### Phase 8: Calibrated Feedback & Streaming Alignment Engine
 
-- [x] Debounce search input queries
-- [x] Invoke `search_verses` IPC command
-- [x] Render result rows (Surah name, ayah number, page number, snippet)
-- [x] Wire result click to jump to page and highlight ayah
-- [x] Add empty query prompt state
-- [x] Add no-results state
+#### Milestone 8.1: Reference Unit Mapping to `@quran.ws/engine` Word Keys
+- [ ] Create `src/lib/tasmee-reference.ts` to slice `model.reference` units and word boundaries for any target `(startSurah:startAyah .. endSurah:endAyah)` range
+- [ ] Map reference word boundaries to canonical `@quran.ws/engine` word keys (`"surah:ayah:word"`)
+- [ ] Handle multi-page and page-spanning ayahs using `page.ayahWordCount(s, a)`
 
-### Milestone 5.3: Hizb & Rub' Tab (`الأحزاب والأرباع`)
+#### Milestone 8.2: Live Word Tracking & Calibrated LLR Scorer
+- [ ] Create `src/lib/tasmee-feedback.ts` implementing the Quran Lab feedback engine specification (`https://sdk.quranlab.ai/docs/engine`)
+  - [ ] Consume streaming `session.chunks` (`chunk.decoded`: `text`, `tokens`, `words`, `settled`, `isFinal`) every `320 ms` to advance the live word cursor
+  - [ ] Hold cursor cleanly during Waqf / breath pauses without triggering false errors
+  - [ ] Allow bounded backward self-correction within the active ayah so repeating a stumbled phrase clears pending amber warnings
+  - [ ] Compute full-sequence CTC forward log-likelihood ratios (`LLR`) fusing `log_probs` and prepared `inter1_log_probs` using `model.calibration` weights and clip values
+  - [ ] Apply user-selected calibration sensitivity profile (`strict`, `balanced`, `sensitive`, `very_sensitive`) across validated error classes (`vowel_sub`, `vowel_del`, `vowel_ins`, `short_to_long`, `long_to_short`, `cons_sub`, `cons_del`, `insertion`)
+  - [ ] Add opt-in Tajweed checks reading `timing_log_probs` (madd lengthening) and `attr_qalqalah` (respecting `experimental`/`unverified`/`off` status flags in `model.calibration`)
+  - [ ] Support `"hold_on_mistake"` mode (pause progression until corrected) vs. `"continue_and_flag"` mode
+- [ ] Write unit tests verifying LLR fusion, sensitivity threshold evaluation, and word cursor progression against test vectors
 
-- [x] Bundle static metadata for 60 Hizbs and 240 quarters
-- [x] Filter Hizb/Rub' list by query input
-- [x] Wire item click to jump to starting page
+### Phase 9: Tasmee' SQLite Persistence & Rust IPC
 
-## Phase 6: Ayah Interaction & MVP Verification
+#### Milestone 9.1: SQLite WAL Mode & Tasmee' Schema Migrations
+- [ ] Enable `PRAGMA journal_mode = WAL;` during database initialization in `src-tauri/src/db/mod.rs`
+- [ ] Add migration for `tasmee_sessions` table (`id`, `mode`, `range_type`, range bounds, `mask_style`, `sensitivity`, `hold_on_mistake`, `detect_tajweed`, `counts_for_mastery`, `last_word_key`, counters, `status`, timestamps)
+- [ ] Add migration for `tasmee_events` table (`session_id`, `word_key`, `surah`, `ayah`, `word_index`, `page_number`, `event_type`, `severity`, `tajweed_rule`, `expected_text`, `predicted_text`, `confidence`, `dismissed`, `created_at`)
+- [ ] Add migration for `weak_spots` table (`word_key`, `surah`, `ayah`, `word_index`, `page_number`, `mistake_count`, `peek_count`, `clean_streak`, `mastery_state`, timestamps)
+- [ ] Add indexes on `tasmee_events(session_id, created_at)`, `tasmee_events(word_key, dismissed)`, and `weak_spots(mastery_state, next_review_at)`
 
-### Milestone 6.1: Ayah Selection (`hitTestExact`)
+#### Milestone 9.2: Tasmee' Rust IPC Commands & Typed Frontend Wrapper
+- [ ] Implement `create_tasmee_session` command in `src-tauri/src/commands/tasmee.rs`
+- [ ] Implement `record_tasmee_event` command (logging mistakes, peeks, and self-corrections)
+- [ ] Implement `update_tasmee_session_progress` command (persisting `last_word_key`, counters, and `paused`/`active` status)
+- [ ] Implement `finish_tasmee_session` command (finalizing session and updating `weak_spots` only when `counts_for_mastery = 1`)
+- [ ] Implement `dismiss_tasmee_mistake` command (marking `dismissed = 1` and recalculating `weak_spots`)
+- [ ] Implement `list_tasmee_sessions` and `list_weak_spots` query commands
+- [ ] Register all Tasmee' commands in `tauri::generate_handler![]` and add typed wrappers in `src/lib/ipc.ts`
+- [ ] Write Rust unit tests verifying session persistence, `follow_along` mastery exclusion, and false-positive dismissal rollback
 
-- [x] Map canvas pointer coordinates to ayah via `hitTestExact`
-- [x] Select single ayah on `Click`
-- [x] Multi-select ayahs on `Shift+Click`
-- [x] Clear selection when clicking outside ayahs
+### Phase 10: Mushaf Tasmee' Canvas & Desktop UI
 
-### Milestone 6.2: Right-Click `ContextMenu` & On-Page Highlights
+#### Milestone 10.1: `@quran.ws/engine` Word Masking & Live Overlay Bridge
+- [ ] Verify exact `mask`, `revealNext`, `unmask`, `rehighlight`, and `wordKey` APIs in installed `@quran.ws/engine` (`^0.11.0`)
+- [ ] Extend `src/types/quran-engine.d.ts` with verified word masking and rehighlight declarations
+- [ ] Integrate Tasmee' canvas overlays in `src/components/mushaf/MushafPageCanvas.tsx`
+  - [ ] Mask unrecited words via `page.mask(target, maskStyle)` (`'hide'` or `'blur'`) in `strict_hide` and `testing_sheikh` modes
+  - [ ] Reveal confirmed words sequentially via `page.revealNext()` without shifting the Mushaf layout
+  - [ ] Render animated active-word cursor via `page.rehighlight()` + `page.tick(now)`
+  - [ ] Render red bands for word mistakes and amber bands for pending warnings / opt-in Tajweed flags
+  - [ ] Auto-advance Mushaf page or 2-page spread when recitation crosses a page boundary
+  - [ ] Support clicking a flagged word to inspect the error class and dismiss false positives
 
-- [x] Bind `Right-Click` on selected ayah(s) to `shadcn/ui` `ContextMenu`
-- [x] Implement `نسخ الآية / نسخ الآيات` clipboard copy action
-- [x] Build `فاصل متحرك` submenu listing pre-created Single-Bookmarks
-- [x] Disable `فاصل متحرك` submenu when multiple ayahs are selected
-- [x] Wire Single-Bookmark item click to `assign_single_bookmark`
-- [x] Build `فاصل متعدد` submenu listing pre-created Multi-Bookmarks with check states
-- [x] Wire Multi-Bookmark item click to `toggle_multi_bookmark` for all selected ayahs
-- [x] Render bookmarked ayahs with subtle translucent highlight tint on canvas
+#### Milestone 10.2: Tasmee' Setup, Model Status & Floating Control HUD
+- [ ] Add needed `shadcn/ui` components (e.g., `progress`, `select`, `switch`, `badge`) via the `shadcn` skill with Arabic `aria-label` / `sr-only` strings
+- [ ] Add Tasmee' trigger button in `src/components/chrome/Titlebar.tsx` (preserving the `40px` slim RTL layout)
+- [ ] Build Model Readiness / Download dialog (`src/components/tasmee/TasmeeModelDialog.tsx`)
+  - [ ] Show first-run download prompt (~55.5 MB via TajweedFormer v4 SDK), offline cached status, and retry/error states (`needs_connection`, `invalid_key`, `server_rejected`)
+- [ ] Build Tasmee' Setup dialog (`src/components/tasmee/TasmeeSetupDialog.tsx`)
+  - [ ] Mode selector: `حفظ مخفي` (Strict Hide), `اختبار عشوائي` (Sheikh/Testing), `متابعة التلاوة` (Follow-Along)
+  - [ ] Range selector: Current Page, Page Range, Surah, Juz, Hizb, or Custom Ayah Range
+  - [ ] Sensitivity profile selector (`strict`, `balanced`, `sensitive`, `very_sensitive`), `"توقف عند الخطأ"` (Hold on Mistake) toggle, and opt-in Tajweed checks toggle
+  - [ ] Display mandatory NPL-1.3 disclaimer stating AI feedback is a study aid and never an authoritative religious ruling
+- [ ] Build minimal floating Tasmee' HUD (`src/components/tasmee/TasmeeHudBar.tsx`)
+  - [ ] Show live listening state, Pause/Resume/Stop controls, and Peek action
+  - [ ] Wire desktop keyboard shortcuts: `Space` (peek next word), `Shift+Space` (peek next ayah's first word), `Hold Tab` (temporarily unmask active ayah)
 
-### Milestone 6.3: End-to-End MVP Verification
+#### Milestone 10.3: Session Summary & Weak Spots Review
+- [ ] Build end-of-session summary dialog (`src/components/tasmee/TasmeeSummaryDialog.tsx`) showing words recited, mistakes, peeks, and jump-to-word links
+- [ ] Add Tasmee' History & Weak Spots view to jump directly to recurring weak words on the Mushaf
 
-- [x] Verify 100% offline launch with network disabled
-- [x] Verify first-launch Page `1` default
-- [x] Verify `last_page` restoration across app restarts
-- [x] Verify responsive 1-page `100%` scroll mode on small widths
-- [x] Verify responsive 2-page paginated RTL spread on large widths
-- [x] Verify under-page editable Quranic page jump (`1–604`)
-- [x] Verify single-bookmark atomic move persistence
-- [x] Verify multi-bookmark toggle persistence
-- [x] Verify normalized Arabic search without tashkeel
+### Phase 11: End-to-End Verification & Release Hardening
+
+#### Milestone 11.1: Offline, Headless & Live Mic Verification
+- [ ] Verify cold launch performs zero network requests when Tasmee' is not opened
+- [ ] Verify TajweedFormer v4 SDK downloads the model once on first Tasmee' launch and runs offline on subsequent launches with network disabled
+- [ ] Run automated/headless verification using `model.listen({ from: model.sampleClips[0] })`
+- [ ] Verify Strict Hide reveal, Hold-on-Mistake, Peek shortcuts, false-positive dismissal, and SQLite persistence across restarts
+
+#### Milestone 11.2: Quality Gates & Cross-Platform Build Verification
+- [ ] Run `pnpm lint` and `pnpm build` with zero errors
+- [ ] Run `cargo test --manifest-path src-tauri/Cargo.toml` and `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` with zero warnings
+- [ ] Verify macOS microphone prompt on a packaged `pnpm tauri build` `.app` bundle
+- [ ] Verify GitHub Actions CI (`ci.yml`) and Release (`release.yml`) pass across all 6 desktop targets with `QURANLAB_KEY` and `QURANLAB_APP_ID` configured

@@ -88,7 +88,13 @@ pnpm tauri build
 
 ## Roadmap
 
-See [`docs/PRD.md`](./docs/PRD.md) and [`docs/IMPLEMENTATION.md`](./docs/IMPLEMENTATION.md) for architecture details and the post-MVP roadmap (multi-riwayat download manager, classical tafsir & Quranic Arabic Corpus study layer, precision audio, and local AI Tasmee' powered by TajweedFormer v4).
+See [`docs/IMPLEMENTATION.md`](./docs/IMPLEMENTATION.md) and [`DESIGN.md`](./DESIGN.md) for the implementation plan and design specification:
+
+- **v0.2 (Next) — Local AI Tasmee' (TajweedFormer v4):** On-device memorization testing powered by [`@quran-lab/tajweedformer`](https://sdk.quranlab.ai/docs/quickstart/web) (word-by-word masking and reveal on the Mushaf canvas, calibrated mistake detection, desktop peek shortcuts, and SQLite weak-spot tracking) with a one-time ~55.5 MB SDK model download and offline reuse.
+- **v0.3 — Resource Manager & Multi-Riwayat:** On-demand downloads for additional Quranic riwayat layouts.
+- **v0.4 — Scholarly Study Layer:** Classical tafsir books and linguistic morphology/syntax integration.
+- **v0.5 — Precision Audio:** Offline/downloadable recitations with word- and letter-level highlighting.
+- **v1.0 — Cross-Platform Expansion:** Mobile builds (iOS & Android) via Tauri once desktop is mature.
 
 ---
 
