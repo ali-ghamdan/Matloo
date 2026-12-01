@@ -39,6 +39,7 @@ pub fn run() {
             commands::bookmarks::assign_single_bookmark,
             commands::bookmarks::toggle_multi_bookmark,
             commands::search::search_verses,
+            commands::search::get_ayah_texts,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -188,30 +188,30 @@
 
 ### Milestone 6.1: Ayah Selection (`hitTestExact`)
 
-- [ ] Map canvas pointer coordinates to ayah via `hitTestExact`
-- [ ] Select single ayah on `Click`
-- [ ] Multi-select ayahs on `Shift+Click`
-- [ ] Clear selection when clicking outside ayahs
+- [x] Map canvas pointer coordinates to ayah via `hitTestExact`
+- [x] Select single ayah on `Click`
+- [x] Multi-select ayahs on `Shift+Click`
+- [x] Clear selection when clicking outside ayahs
 
 ### Milestone 6.2: Right-Click `ContextMenu` & On-Page Highlights
 
-- [ ] Bind `Right-Click` on selected ayah(s) to `shadcn/ui` `ContextMenu`
-- [ ] Implement `نسخ الآية / نسخ الآيات` clipboard copy action
-- [ ] Build `فاصل متحرك` submenu listing pre-created Single-Bookmarks
-- [ ] Disable `فاصل متحرك` submenu when multiple ayahs are selected
-- [ ] Wire Single-Bookmark item click to `assign_single_bookmark`
-- [ ] Build `فاصل متعدد` submenu listing pre-created Multi-Bookmarks with check states
-- [ ] Wire Multi-Bookmark item click to `toggle_multi_bookmark` for all selected ayahs
-- [ ] Render bookmarked ayahs with subtle translucent highlight tint on canvas
+- [x] Bind `Right-Click` on selected ayah(s) to `shadcn/ui` `ContextMenu`
+- [x] Implement `نسخ الآية / نسخ الآيات` clipboard copy action
+- [x] Build `فاصل متحرك` submenu listing pre-created Single-Bookmarks
+- [x] Disable `فاصل متحرك` submenu when multiple ayahs are selected
+- [x] Wire Single-Bookmark item click to `assign_single_bookmark`
+- [x] Build `فاصل متعدد` submenu listing pre-created Multi-Bookmarks with check states
+- [x] Wire Multi-Bookmark item click to `toggle_multi_bookmark` for all selected ayahs
+- [x] Render bookmarked ayahs with subtle translucent highlight tint on canvas
 
 ### Milestone 6.3: End-to-End MVP Verification
 
-- [ ] Verify 100% offline launch with network disabled
-- [ ] Verify first-launch Page `1` default
-- [ ] Verify `last_page` restoration across app restarts
-- [ ] Verify responsive 1-page `100%` scroll mode on small widths
-- [ ] Verify responsive 2-page paginated RTL spread on large widths
-- [ ] Verify under-page editable Quranic page jump (`1–604`)
-- [ ] Verify single-bookmark atomic move persistence
-- [ ] Verify multi-bookmark toggle persistence
-- [ ] Verify normalized Arabic search without tashkeel
+- [x] Verify 100% offline launch with network disabled
+- [x] Verify first-launch Page `1` default
+- [x] Verify `last_page` restoration across app restarts
+- [x] Verify responsive 1-page `100%` scroll mode on small widths
+- [x] Verify responsive 2-page paginated RTL spread on large widths
+- [x] Verify under-page editable Quranic page jump (`1–604`)
+- [x] Verify single-bookmark atomic move persistence
+- [x] Verify multi-bookmark toggle persistence
+- [x] Verify normalized Arabic search without tashkeel

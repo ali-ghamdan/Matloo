@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
+  assignSingleBookmark as assignSingleBookmarkIpc,
   createBookmark as createBookmarkIpc,
   deleteBookmark as deleteBookmarkIpc,
   listBookmarks as listBookmarksIpc,
+  toggleMultiBookmark as toggleMultiBookmarkIpc,
   updateBookmark as updateBookmarkIpc,
+  type AyahBookmarkTarget,
   type BookmarkWithItems,
   type CreateBookmarkInput,
   type UpdateBookmarkInput,
@@ -18,6 +21,11 @@ export interface UseBookmarksResult {
   createBookmark: (input: CreateBookmarkInput) => Promise<BookmarkWithItems>;
   updateBookmark: (input: UpdateBookmarkInput) => Promise<BookmarkWithItems>;
   deleteBookmark: (id: number) => Promise<void>;
+  assignSingleBookmark: (target: AyahBookmarkTarget) => Promise<void>;
+  toggleMultiBookmarkForAyahs: (
+    bookmarkId: number,
+    ayahs: readonly { surah: number; ayah: number; page: number }[],
+  ) => Promise<void>;
 }
 
 export function useBookmarks(): UseBookmarksResult {
@@ -96,6 +104,58 @@ export function useBookmarks(): UseBookmarksResult {
     setError(null);
   }, []);
 
+  const assignSingleBookmark = useCallback(
+    async (target: AyahBookmarkTarget): Promise<void> => {
+      if (!isTauri()) {
+        return;
+      }
+      await assignSingleBookmarkIpc(target);
+      const list = await listBookmarksIpc();
+      setBookmarks(list);
+      setError(null);
+    },
+    [],
+  );
+
+  const toggleMultiBookmarkForAyahs = useCallback(
+    async (
+      bookmarkId: number,
+      ayahs: readonly { surah: number; ayah: number; page: number }[],
+    ): Promise<void> => {
+      if (!isTauri() || ayahs.length === 0) {
+        return;
+      }
+
+      const bookmark = bookmarks.find(
+        (entry) => entry.id === bookmarkId && entry.type === "multi",
+      );
+      const existingKeys = new Set(
+        (bookmark?.items ?? []).map((item) => `${item.surah}:${item.ayah}`),
+      );
+      const allPresent = ayahs.every((ayah) =>
+        existingKeys.has(`${ayah.surah}:${ayah.ayah}`),
+      );
+
+      const targetsToToggle = allPresent
+        ? ayahs
+        : ayahs.filter((ayah) => !existingKeys.has(`${ayah.surah}:${ayah.ayah}`));
+
+      for (const ayah of targetsToToggle) {
+        await toggleMultiBookmarkIpc({
+          bookmarkId,
+          surah: ayah.surah,
+          ayah: ayah.ayah,
+          page: ayah.page,
+        });
+      }
+
+      const list = await listBookmarksIpc();
+      setBookmarks(list);
+      setError(null);
+    },
+    [bookmarks],
+  );
+
   return {
     bookmarks,
     isLoading,
@@ -104,5 +164,7 @@ export function useBookmarks(): UseBookmarksResult {
     createBookmark,
     updateBookmark,
     deleteBookmark,
+    assignSingleBookmark,
+    toggleMultiBookmarkForAyahs,
   };
 }

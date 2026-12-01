@@ -151,14 +151,14 @@ CREATE TABLE quran_search_index (
 
 ## 7. MVP Acceptance Criteria (Definition of Done)
 
-- [ ] App builds and runs cleanly on Desktop via Tauri (Vite + React + Tailwind v4 + shadcn/ui + SQLite) in Dark Theme only.
-- [ ] First launch opens Page 1 (Hafs) fully offline; subsequent launches restore the exact last opened page.
-- [ ] Window responsively displays **1-page** (continuous PDF scroll locked at 100%) on small widths and **2-page** (paginated RTL spread) on large widths.
-- [ ] Editable page number inside a custom Quranic border sits under each page and jumps to any page `1–604`.
-- [ ] Custom Tauri slim titlebar hosts OS controls + sidebar toggle (right), Search with Verses & Hizb/Rub' tabs (center), and Bookmark button (left).
-- [ ] Floating sidebar opens over the desk without shifting the Mushaf, providing Index (filter + Surahs + Juz) and Bookmarks tabs.
-- [ ] `Click` selects, `Shift+Click` multi-selects, and `Right-Click` opens `ContextMenu` with Copy Ayah Text, Single-Bookmark submenu, and Multi-Bookmark submenu; bookmarked ayahs show a subtle highlight tint.
-- [ ] Normalized Arabic search works offline without tashkeel and jumps to and highlights the matched ayah.
+- [x] App builds and runs cleanly on Desktop via Tauri (Vite + React + Tailwind v4 + shadcn/ui + SQLite) in Dark Theme only.
+- [x] First launch opens Page 1 (Hafs) fully offline; subsequent launches restore the exact last opened page.
+- [x] Window responsively displays **1-page** (continuous PDF scroll locked at 100%) on small widths and **2-page** (paginated RTL spread) on large widths.
+- [x] Editable page number inside a custom Quranic border sits under each page and jumps to any page `1–604`.
+- [x] Custom Tauri slim titlebar hosts OS controls + sidebar toggle (right), Search with Verses & Hizb/Rub' tabs (center), and Bookmark button (left).
+- [x] Floating sidebar opens over the desk without shifting the Mushaf, providing Index (filter + Surahs + Juz) and Bookmarks tabs.
+- [x] `Click` selects, `Shift+Click` multi-selects, and `Right-Click` opens `ContextMenu` with Copy Ayah Text, Single-Bookmark submenu, and Multi-Bookmark submenu; bookmarked ayahs show a subtle highlight tint.
+- [x] Normalized Arabic search works offline without tashkeel and jumps to and highlights the matched ayah.
 
 ## 8. Post-MVP Roadmap (For Context Only)
 

@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -19,6 +19,21 @@ pub struct VerseSearchResult {
     pub text_display: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AyahRefInput {
+    pub surah: u16,
+    pub ayah: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AyahTextResult {
+    pub surah: u16,
+    pub ayah: u16,
+    pub text_display: String,
+}
+
 /// Searches `quran_search_index` using Arabic diacritic/character normalization.
 #[tauri::command]
 pub fn search_verses(
@@ -28,6 +43,48 @@ pub fn search_verses(
 ) -> Result<Vec<VerseSearchResult>, AppError> {
     let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
     search_verses_impl(&conn, &query, limit)
+}
+
+/// Fetches full Uthmanic display text for the requested `(surah, ayah)` pairs
+/// from `quran_search_index`, preserving the requested order.
+#[tauri::command]
+pub fn get_ayah_texts(
+    ayahs: Vec<AyahRefInput>,
+    db: State<'_, Mutex<Connection>>,
+) -> Result<Vec<AyahTextResult>, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    get_ayah_texts_impl(&conn, &ayahs)
+}
+
+pub fn get_ayah_texts_impl(
+    conn: &Connection,
+    ayahs: &[AyahRefInput],
+) -> Result<Vec<AyahTextResult>, AppError> {
+    if ayahs.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT text_display
+         FROM quran_search_index
+         WHERE surah = ?1 AND ayah = ?2",
+    )?;
+
+    let mut results = Vec::with_capacity(ayahs.len());
+    for item in ayahs {
+        if let Some(text_display) = stmt
+            .query_row(params![item.surah, item.ayah], |row| row.get::<_, String>(0))
+            .optional()?
+        {
+            results.push(AyahTextResult {
+                surah: item.surah,
+                ayah: item.ayah,
+                text_display,
+            });
+        }
+    }
+
+    Ok(results)
 }
 
 pub fn search_verses_impl(
@@ -140,5 +197,25 @@ mod tests {
         let conn = setup_seeded_db();
         let results = search_verses_impl(&conn, "%_%", None).expect("wildcard query");
         assert!(results.is_empty());
+    }
+
+    #[test]
+    fn fetches_full_ayah_texts_in_requested_order() {
+        let conn = setup_seeded_db();
+        let requested = vec![
+            AyahRefInput { surah: 1, ayah: 1 },
+            AyahRefInput { surah: 2, ayah: 255 },
+            AyahRefInput { surah: 114, ayah: 6 },
+        ];
+        let results = get_ayah_texts_impl(&conn, &requested).expect("fetch ayah texts");
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].surah, 1);
+        assert_eq!(results[0].ayah, 1);
+        assert!(!results[0].text_display.is_empty());
+        assert_eq!(results[1].surah, 2);
+        assert_eq!(results[1].ayah, 255);
+        assert!(!results[1].text_display.is_empty());
+        assert_eq!(results[2].surah, 114);
+        assert_eq!(results[2].ayah, 6);
     }
 }

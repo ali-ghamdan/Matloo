@@ -7,10 +7,12 @@ import {
 } from "react";
 import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
+import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import {
   SINGLE_PAGE_HEIGHT,
   SINGLE_PAGE_WIDTH,
 } from "@/hooks/useReadingMode";
+import type { BookmarkWithItems } from "@/lib/ipc";
 import {
   clampMushafPage,
   MUSHAF_MAX_PAGE,
@@ -27,8 +29,22 @@ export interface MushafSinglePageViewProps {
   currentPage: number;
   jumpToken: number;
   highlightedAyah?: HighlightedAyahTarget | null;
+  bookmarks: readonly BookmarkWithItems[];
+  selectedAyahs: readonly SelectedAyah[];
+  selectedAyahKeySet: ReadonlySet<string>;
   onVisiblePageChange: (page: number) => void;
   onPageJump: (targetPage: number) => void;
+  onSelectSingleAyah: (ayah: SelectedAyah) => void;
+  onToggleMultiSelectAyah: (ayah: SelectedAyah) => void;
+  onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
+  onClearSelection: () => void;
+  onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
+  onAssignSingleBookmark: (bookmarkId: number, ayah: SelectedAyah) => void;
+  onToggleMultiBookmark: (
+    bookmarkId: number,
+    ayahs: readonly SelectedAyah[],
+  ) => void;
+  onOpenBookmarksSidebar: () => void;
 }
 
 const MEDALLION_BLOCK_HEIGHT = 48; // mt-3 (12px) + h-9 (36px)
@@ -48,8 +64,19 @@ export function MushafSinglePageView({
   currentPage,
   jumpToken,
   highlightedAyah = null,
+  bookmarks,
+  selectedAyahs,
+  selectedAyahKeySet,
   onVisiblePageChange,
   onPageJump,
+  onSelectSingleAyah,
+  onToggleMultiSelectAyah,
+  onEnsureContextSelection,
+  onClearSelection,
+  onCopyAyahs,
+  onAssignSingleBookmark,
+  onToggleMultiBookmark,
+  onOpenBookmarksSidebar,
 }: MushafSinglePageViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pageElementsRef = useRef<Map<number, HTMLElement>>(new Map());
@@ -212,6 +239,7 @@ export function MushafSinglePageView({
     <div
       ref={scrollContainerRef}
       onScroll={handleScroll}
+      onClick={onClearSelection}
       className="h-full w-full overflow-auto bg-background px-4 py-6"
       aria-label="عرض المصحف بصفحة واحدة"
     >
@@ -243,6 +271,17 @@ export function MushafSinglePageView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              bookmarks={bookmarks}
+              selectedAyahs={selectedAyahs}
+              selectedAyahKeySet={selectedAyahKeySet}
+              onSelectSingleAyah={onSelectSingleAyah}
+              onToggleMultiSelectAyah={onToggleMultiSelectAyah}
+              onEnsureContextSelection={onEnsureContextSelection}
+              onClearSelection={onClearSelection}
+              onCopyAyahs={onCopyAyahs}
+              onAssignSingleBookmark={onAssignSingleBookmark}
+              onToggleMultiBookmark={onToggleMultiBookmark}
+              onOpenBookmarksSidebar={onOpenBookmarksSidebar}
             />
             <QuranicPageNumber pageNumber={page} onPageJump={onPageJump} />
           </section>

@@ -2,7 +2,9 @@ import { useEffect } from "react";
 import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
 import type { HighlightedAyahTarget } from "@/components/mushaf/MushafSinglePageView";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
+import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import { getSpreadPages } from "@/hooks/useReadingMode";
+import type { BookmarkWithItems } from "@/lib/ipc";
 import { MUSHAF_MAX_PAGE, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
 
 export interface MushafSpreadViewProps {
@@ -10,7 +12,21 @@ export interface MushafSpreadViewProps {
   pageWidth: number;
   pageHeight: number;
   highlightedAyah?: HighlightedAyahTarget | null;
+  bookmarks: readonly BookmarkWithItems[];
+  selectedAyahs: readonly SelectedAyah[];
+  selectedAyahKeySet: ReadonlySet<string>;
   onPageChange: (targetPage: number) => void;
+  onSelectSingleAyah: (ayah: SelectedAyah) => void;
+  onToggleMultiSelectAyah: (ayah: SelectedAyah) => void;
+  onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
+  onClearSelection: () => void;
+  onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
+  onAssignSingleBookmark: (bookmarkId: number, ayah: SelectedAyah) => void;
+  onToggleMultiBookmark: (
+    bookmarkId: number,
+    ayahs: readonly SelectedAyah[],
+  ) => void;
+  onOpenBookmarksSidebar: () => void;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -31,7 +47,18 @@ export function MushafSpreadView({
   pageWidth,
   pageHeight,
   highlightedAyah = null,
+  bookmarks,
+  selectedAyahs,
+  selectedAyahKeySet,
   onPageChange,
+  onSelectSingleAyah,
+  onToggleMultiSelectAyah,
+  onEnsureContextSelection,
+  onClearSelection,
+  onCopyAyahs,
+  onAssignSingleBookmark,
+  onToggleMultiBookmark,
+  onOpenBookmarksSidebar,
 }: MushafSpreadViewProps) {
   const { rightPage, leftPage } = getSpreadPages(currentPage);
 
@@ -70,6 +97,7 @@ export function MushafSpreadView({
 
   return (
     <div
+      onClick={onClearSelection}
       className="flex h-full w-full items-center justify-center overflow-hidden bg-background px-8 py-6"
       aria-label={`عرض المصحف بصفحتين: الصفحة ${rightPage} والصفحة ${leftPage}`}
     >
@@ -89,6 +117,17 @@ export function MushafSpreadView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              bookmarks={bookmarks}
+              selectedAyahs={selectedAyahs}
+              selectedAyahKeySet={selectedAyahKeySet}
+              onSelectSingleAyah={onSelectSingleAyah}
+              onToggleMultiSelectAyah={onToggleMultiSelectAyah}
+              onEnsureContextSelection={onEnsureContextSelection}
+              onClearSelection={onClearSelection}
+              onCopyAyahs={onCopyAyahs}
+              onAssignSingleBookmark={onAssignSingleBookmark}
+              onToggleMultiBookmark={onToggleMultiBookmark}
+              onOpenBookmarksSidebar={onOpenBookmarksSidebar}
               className="rounded-e-none shadow-none ring-1 ring-border/70"
             />
             <div
@@ -121,6 +160,17 @@ export function MushafSpreadView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              bookmarks={bookmarks}
+              selectedAyahs={selectedAyahs}
+              selectedAyahKeySet={selectedAyahKeySet}
+              onSelectSingleAyah={onSelectSingleAyah}
+              onToggleMultiSelectAyah={onToggleMultiSelectAyah}
+              onEnsureContextSelection={onEnsureContextSelection}
+              onClearSelection={onClearSelection}
+              onCopyAyahs={onCopyAyahs}
+              onAssignSingleBookmark={onAssignSingleBookmark}
+              onToggleMultiBookmark={onToggleMultiBookmark}
+              onOpenBookmarksSidebar={onOpenBookmarksSidebar}
               className="rounded-s-none shadow-none ring-1 ring-border/70"
             />
             <div

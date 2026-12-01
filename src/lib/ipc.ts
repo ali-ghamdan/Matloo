@@ -33,6 +33,17 @@ export interface VerseSearchResult {
   textDisplay: string;
 }
 
+export interface AyahRefInput {
+  surah: number;
+  ayah: number;
+}
+
+export interface AyahTextResult {
+  surah: number;
+  ayah: number;
+  textDisplay: string;
+}
+
 export interface CreateBookmarkInput {
   name: string;
   bookmarkType: BookmarkType;
@@ -118,4 +129,8 @@ export function searchVerses(
     query,
     limit: limit ?? null,
   });
+}
+
+export function getAyahTexts(ayahs: AyahRefInput[]): Promise<AyahTextResult[]> {
+  return invoke<AyahTextResult[]>("get_ayah_texts", { ayahs });
 }

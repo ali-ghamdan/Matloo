@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Titlebar } from "@/components/chrome/Titlebar";
 import {
   MushafSinglePageView,
@@ -10,16 +11,48 @@ import {
   type SidebarTab,
 } from "@/components/sidebar/FloatingSidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  compareAyahs,
+  useAyahSelection,
+  type SelectedAyah,
+} from "@/hooks/useAyahSelection";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import {
+  getAyahTexts,
   getLastPage,
   setLastPage,
   type VerseSearchResult,
 } from "@/lib/ipc";
-import { clampMushafPage, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
+import {
+  acquireMushafPage,
+  clampMushafPage,
+  MUSHAF_MIN_PAGE,
+  releaseMushafPage,
+} from "@/lib/quran-engine";
 
 const SAVE_DEBOUNCE_MS = 200;
+
+async function writeTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall back to execCommand below when Clipboard API is restricted.
+    }
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  document.body.removeChild(textarea);
+}
 
 function App() {
   const { mode, spreadPageWidth, spreadPageHeight } = useReadingMode();
@@ -38,7 +71,17 @@ function App() {
     createBookmark,
     updateBookmark,
     deleteBookmark,
+    assignSingleBookmark,
+    toggleMultiBookmarkForAyahs,
   } = useBookmarks();
+  const {
+    selectedAyahs,
+    selectedAyahKeySet,
+    selectSingleAyah,
+    toggleMultiSelectAyah,
+    ensureContextMenuSelection,
+    clearSelection,
+  } = useAyahSelection();
   const lastPersistedPageRef = useRef<number | null>(null);
 
   // Restore last viewed page from SQLite on mount; default to Page 1 on first run.
@@ -119,19 +162,21 @@ function App() {
     const safePage = clampMushafPage(targetPage);
     setCurrentPage(safePage);
     setHighlightedAyah(null);
+    clearSelection();
     setJumpToken((token) => token + 1);
-  }, []);
+  }, [clearSelection]);
 
   const handleSelectSearchVerse = useCallback((result: VerseSearchResult) => {
     const safePage = clampMushafPage(result.page);
     setCurrentPage(safePage);
+    clearSelection();
     setHighlightedAyah({
       surah: result.surah,
       ayah: result.ayah,
       page: safePage,
     });
     setJumpToken((token) => token + 1);
-  }, []);
+  }, [clearSelection]);
 
   const handleToggleSidebar = useCallback(() => {
     setIsSidebarOpen((open) => !open);
@@ -145,6 +190,72 @@ function App() {
     setSidebarTab("bookmarks");
     setIsSidebarOpen(true);
   }, []);
+
+  const handleCopyAyahs = useCallback(async (ayahs: readonly SelectedAyah[]) => {
+    if (ayahs.length === 0) {
+      return;
+    }
+
+    const ordered = [...ayahs].sort(compareAyahs);
+    let lines: string[] = [];
+
+    if (isTauri()) {
+      try {
+        const results = await getAyahTexts(
+          ordered.map(({ surah, ayah }) => ({ surah, ayah })),
+        );
+        lines = results
+          .map((entry) => entry.textDisplay.trim())
+          .filter((line) => line.length > 0);
+      } catch {
+        lines = [];
+      }
+    }
+
+    // Browser-dev fallback using QvpPage.text() when outside Tauri runtime.
+    if (lines.length === 0) {
+      const fetched: string[] = [];
+      for (const ayah of ordered) {
+        try {
+          const page = await acquireMushafPage(ayah.page);
+          try {
+            const text = page.text(`${ayah.surah}:${ayah.ayah}`).trim();
+            if (text.length > 0) {
+              fetched.push(text);
+            }
+          } finally {
+            releaseMushafPage(ayah.page);
+          }
+        } catch {
+          // Skip pages that cannot be decoded.
+        }
+      }
+      lines = fetched;
+    }
+
+    if (lines.length > 0) {
+      await writeTextToClipboard(lines.join("\n"));
+    }
+  }, []);
+
+  const handleAssignSingleBookmark = useCallback(
+    (bookmarkId: number, ayah: SelectedAyah) => {
+      assignSingleBookmark({
+        bookmarkId,
+        surah: ayah.surah,
+        ayah: ayah.ayah,
+        page: ayah.page,
+      }).catch(() => {});
+    },
+    [assignSingleBookmark],
+  );
+
+  const handleToggleMultiBookmark = useCallback(
+    (bookmarkId: number, ayahs: readonly SelectedAyah[]) => {
+      toggleMultiBookmarkForAyahs(bookmarkId, ayahs).catch(() => {});
+    },
+    [toggleMultiBookmarkForAyahs],
+  );
 
   return (
     <TooltipProvider delay={300}>
@@ -190,15 +301,37 @@ function App() {
               pageWidth={spreadPageWidth}
               pageHeight={spreadPageHeight}
               highlightedAyah={highlightedAyah}
+              bookmarks={bookmarks}
+              selectedAyahs={selectedAyahs}
+              selectedAyahKeySet={selectedAyahKeySet}
               onPageChange={handlePageJump}
+              onSelectSingleAyah={selectSingleAyah}
+              onToggleMultiSelectAyah={toggleMultiSelectAyah}
+              onEnsureContextSelection={ensureContextMenuSelection}
+              onClearSelection={clearSelection}
+              onCopyAyahs={handleCopyAyahs}
+              onAssignSingleBookmark={handleAssignSingleBookmark}
+              onToggleMultiBookmark={handleToggleMultiBookmark}
+              onOpenBookmarksSidebar={handleOpenBookmarks}
             />
           ) : (
             <MushafSinglePageView
               currentPage={currentPage}
               jumpToken={jumpToken}
               highlightedAyah={highlightedAyah}
+              bookmarks={bookmarks}
+              selectedAyahs={selectedAyahs}
+              selectedAyahKeySet={selectedAyahKeySet}
               onVisiblePageChange={handleVisiblePageChange}
               onPageJump={handlePageJump}
+              onSelectSingleAyah={selectSingleAyah}
+              onToggleMultiSelectAyah={toggleMultiSelectAyah}
+              onEnsureContextSelection={ensureContextMenuSelection}
+              onClearSelection={clearSelection}
+              onCopyAyahs={handleCopyAyahs}
+              onAssignSingleBookmark={handleAssignSingleBookmark}
+              onToggleMultiBookmark={handleToggleMultiBookmark}
+              onOpenBookmarksSidebar={handleOpenBookmarks}
             />
           )}
         </main>

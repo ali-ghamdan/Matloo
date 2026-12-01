@@ -1,0 +1,263 @@
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  BookmarkIcon,
+  CheckIcon,
+  CopyIcon,
+  LayersIcon,
+  PlusIcon,
+} from "lucide-react";
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  toAyahKey,
+  type SelectedAyah,
+} from "@/hooks/useAyahSelection";
+import type { BookmarkWithItems } from "@/lib/ipc";
+
+export interface AyahContextMenuProps {
+  children: ReactNode;
+  selectedAyahs: readonly SelectedAyah[];
+  bookmarks: readonly BookmarkWithItems[];
+  onResolveContextAyah: (clientX: number, clientY: number) => SelectedAyah | null;
+  onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
+  onClearSelection: () => void;
+  onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
+  onAssignSingleBookmark: (bookmarkId: number, ayah: SelectedAyah) => void;
+  onToggleMultiBookmark: (
+    bookmarkId: number,
+    ayahs: readonly SelectedAyah[],
+  ) => void;
+  onOpenBookmarksSidebar: () => void;
+}
+
+export function AyahContextMenu({
+  children,
+  selectedAyahs,
+  bookmarks,
+  onResolveContextAyah,
+  onEnsureContextSelection,
+  onClearSelection,
+  onCopyAyahs,
+  onAssignSingleBookmark,
+  onToggleMultiBookmark,
+  onOpenBookmarksSidebar,
+}: AyahContextMenuProps) {
+  const [open, setOpen] = useState(false);
+  const allowOpenRef = useRef(false);
+
+  const singleBookmarks = useMemo(
+    () => bookmarks.filter((bookmark) => bookmark.type === "single"),
+    [bookmarks],
+  );
+
+  const multiBookmarks = useMemo(
+    () => bookmarks.filter((bookmark) => bookmark.type === "multi"),
+    [bookmarks],
+  );
+
+  const isMultiSelected = selectedAyahs.length > 1;
+  const activeSingleAyah =
+    selectedAyahs.length === 1 ? selectedAyahs[0] : null;
+
+  const handleContextMenuCapture = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const hitAyah = onResolveContextAyah(event.clientX, event.clientY);
+      if (!hitAyah) {
+        allowOpenRef.current = false;
+        onClearSelection();
+        return;
+      }
+
+      onEnsureContextSelection(hitAyah);
+      allowOpenRef.current = true;
+    },
+    [onResolveContextAyah, onEnsureContextSelection, onClearSelection],
+  );
+
+  const handleOpenChange = useCallback(
+    (
+      nextOpen: boolean,
+      eventDetails: { cancel: () => void },
+    ) => {
+      if (nextOpen && !allowOpenRef.current) {
+        eventDetails.cancel();
+        return;
+      }
+      if (!nextOpen) {
+        allowOpenRef.current = false;
+      }
+      setOpen(nextOpen);
+    },
+    [],
+  );
+
+  const copyLabel =
+    selectedAyahs.length > 1
+      ? `نسخ الآيات (${selectedAyahs.length})`
+      : "نسخ الآية";
+
+  return (
+    <ContextMenu open={open} onOpenChange={handleOpenChange}>
+      <ContextMenuTrigger
+        onContextMenuCapture={handleContextMenuCapture}
+        className="block size-full"
+      >
+        {children}
+      </ContextMenuTrigger>
+
+      <ContextMenuContent className="min-w-52">
+        <ContextMenuGroup>
+          <ContextMenuItem
+            disabled={selectedAyahs.length === 0}
+            onClick={() => {
+              if (selectedAyahs.length > 0) {
+                onCopyAyahs(selectedAyahs);
+              }
+            }}
+          >
+            <CopyIcon aria-hidden="true" />
+            <span>{copyLabel}</span>
+          </ContextMenuItem>
+        </ContextMenuGroup>
+
+        <ContextMenuSeparator />
+
+        <ContextMenuGroup>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger disabled={isMultiSelected || !activeSingleAyah}>
+              <BookmarkIcon
+                aria-hidden="true"
+                className="text-bookmark-single"
+              />
+              <span>فاصل متحرك</span>
+            </ContextMenuSubTrigger>
+
+            <ContextMenuSubContent className="min-w-48">
+              <ContextMenuGroup>
+                {singleBookmarks.length === 0 ? (
+                  <ContextMenuItem onClick={onOpenBookmarksSidebar}>
+                    <PlusIcon aria-hidden="true" />
+                    <span>إنشاء فاصل متحرك...</span>
+                  </ContextMenuItem>
+                ) : (
+                  singleBookmarks.map((bookmark) => {
+                    const currentItem = bookmark.items[0] ?? null;
+                    const isAssignedHere =
+                      activeSingleAyah !== null &&
+                      currentItem !== null &&
+                      currentItem.surah === activeSingleAyah.surah &&
+                      currentItem.ayah === activeSingleAyah.ayah;
+
+                    return (
+                      <ContextMenuItem
+                        key={bookmark.id}
+                        onClick={() => {
+                          if (activeSingleAyah) {
+                            onAssignSingleBookmark(
+                              bookmark.id,
+                              activeSingleAyah,
+                            );
+                          }
+                        }}
+                      >
+                        <BookmarkIcon
+                          aria-hidden="true"
+                          style={{
+                            color: bookmark.color,
+                            fill: bookmark.color,
+                          }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {bookmark.name}
+                        </span>
+                        {isAssignedHere && (
+                          <CheckIcon
+                            aria-hidden="true"
+                            className="ms-auto size-3.5 text-primary"
+                          />
+                        )}
+                      </ContextMenuItem>
+                    );
+                  })
+                )}
+              </ContextMenuGroup>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+
+          <ContextMenuSub>
+            <ContextMenuSubTrigger disabled={selectedAyahs.length === 0}>
+              <LayersIcon
+                aria-hidden="true"
+                className="text-bookmark-multi"
+              />
+              <span>فاصل متعدد</span>
+            </ContextMenuSubTrigger>
+
+            <ContextMenuSubContent className="min-w-48">
+              <ContextMenuGroup>
+                {multiBookmarks.length === 0 ? (
+                  <ContextMenuItem onClick={onOpenBookmarksSidebar}>
+                    <PlusIcon aria-hidden="true" />
+                    <span>إنشاء فاصل متعدد...</span>
+                  </ContextMenuItem>
+                ) : (
+                  multiBookmarks.map((bookmark) => {
+                    const itemKeySet = new Set(
+                      bookmark.items.map((item) =>
+                        toAyahKey(item.surah, item.ayah),
+                      ),
+                    );
+                    const matchedCount = selectedAyahs.filter((ayah) =>
+                      itemKeySet.has(toAyahKey(ayah.surah, ayah.ayah)),
+                    ).length;
+                    const allChecked =
+                      selectedAyahs.length > 0 &&
+                      matchedCount === selectedAyahs.length;
+                    const partiallyChecked =
+                      matchedCount > 0 && matchedCount < selectedAyahs.length;
+
+                    return (
+                      <ContextMenuCheckboxItem
+                        key={bookmark.id}
+                        checked={allChecked}
+                        closeOnClick={false}
+                        onCheckedChange={() => {
+                          if (selectedAyahs.length > 0) {
+                            onToggleMultiBookmark(bookmark.id, selectedAyahs);
+                          }
+                        }}
+                      >
+                        <LayersIcon
+                          aria-hidden="true"
+                          style={{ color: bookmark.color }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {bookmark.name}
+                        </span>
+                        {partiallyChecked && (
+                          <span className="text-[0.75rem] tabular-nums text-muted-foreground">
+                            ({matchedCount}/{selectedAyahs.length})
+                          </span>
+                        )}
+                      </ContextMenuCheckboxItem>
+                    );
+                  })
+                )}
+              </ContextMenuGroup>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        </ContextMenuGroup>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
