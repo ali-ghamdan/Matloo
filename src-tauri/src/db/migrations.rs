@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 1;
+const LATEST_SCHEMA_VERSION: i32 = 2;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS app_state (
@@ -49,6 +49,77 @@ CREATE INDEX IF NOT EXISTS idx_quran_search_index_page
   ON quran_search_index (page);
 "#;
 
+const MIGRATION_V2_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS tasmee_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  mode TEXT NOT NULL CHECK (mode IN ('strict_hide', 'testing_sheikh', 'follow_along')),
+  range_type TEXT NOT NULL CHECK (range_type IN ('page', 'page_range', 'surah', 'juz', 'hizb', 'ayah_range')),
+  start_page INTEGER,
+  end_page INTEGER,
+  start_surah INTEGER NOT NULL,
+  start_ayah INTEGER NOT NULL,
+  end_surah INTEGER NOT NULL,
+  end_ayah INTEGER NOT NULL,
+  mask_style TEXT NOT NULL DEFAULT 'hide' CHECK (mask_style IN ('hide', 'blur', 'block', 'none')),
+  sensitivity TEXT NOT NULL DEFAULT 'strict' CHECK (sensitivity IN ('strict', 'balanced', 'sensitive', 'very_sensitive')),
+  hold_on_mistake INTEGER NOT NULL DEFAULT 0 CHECK (hold_on_mistake IN (0, 1)),
+  detect_tajweed INTEGER NOT NULL DEFAULT 0 CHECK (detect_tajweed IN (0, 1)),
+  counts_for_mastery INTEGER NOT NULL DEFAULT 1 CHECK (counts_for_mastery IN (0, 1)),
+  last_word_key TEXT,
+  words_recited INTEGER NOT NULL DEFAULT 0,
+  mistakes_count INTEGER NOT NULL DEFAULT 0,
+  peeks_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'completed', 'abandoned')),
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS tasmee_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES tasmee_sessions(id) ON DELETE CASCADE,
+  word_key TEXT NOT NULL,
+  surah INTEGER NOT NULL,
+  ayah INTEGER NOT NULL,
+  word_index INTEGER NOT NULL,
+  page_number INTEGER,
+  event_type TEXT NOT NULL CHECK (event_type IN (
+    'wrong_word', 'skipped_word', 'extra_word', 'order_error',
+    'tashkeel', 'tajweed', 'peek_word', 'peek_ayah', 'self_corrected'
+  )),
+  severity TEXT NOT NULL CHECK (severity IN ('red', 'amber', 'info')),
+  tajweed_rule TEXT,
+  expected_text TEXT,
+  predicted_text TEXT,
+  confidence REAL,
+  dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1)),
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS weak_spots (
+  word_key TEXT PRIMARY KEY,
+  surah INTEGER NOT NULL,
+  ayah INTEGER NOT NULL,
+  word_index INTEGER NOT NULL,
+  page_number INTEGER,
+  mistake_count INTEGER NOT NULL DEFAULT 0,
+  peek_count INTEGER NOT NULL DEFAULT 0,
+  clean_streak INTEGER NOT NULL DEFAULT 0,
+  mastery_state TEXT NOT NULL DEFAULT 'weak' CHECK (mastery_state IN ('weak', 'improving', 'mastered')),
+  last_mistake_at INTEGER,
+  last_reviewed_at INTEGER,
+  next_review_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasmee_events_session
+  ON tasmee_events (session_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_tasmee_events_word_key
+  ON tasmee_events (word_key, dismissed);
+
+CREATE INDEX IF NOT EXISTS idx_weak_spots_review
+  ON weak_spots (mastery_state, next_review_at);
+"#;
+
 /// Runs all pending SQLite schema migrations idempotently inside transactions.
 pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     let current_version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -56,6 +127,13 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     if current_version < 1 {
         let tx = conn.transaction()?;
         tx.execute_batch(MIGRATION_V1_SQL)?;
+        tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
+    }
+
+    if current_version < 2 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_V2_SQL)?;
         tx.pragma_update(None, "user_version", LATEST_SCHEMA_VERSION)?;
         tx.commit()?;
     }
@@ -86,6 +164,9 @@ mod tests {
             "bookmarks",
             "bookmark_items",
             "quran_search_index",
+            "tasmee_sessions",
+            "tasmee_events",
+            "weak_spots",
         ] {
             let exists: i64 = conn
                 .query_row(

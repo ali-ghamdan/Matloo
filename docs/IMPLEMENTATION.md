@@ -136,21 +136,21 @@
 ### Phase 9: Tasmee' SQLite Persistence & Rust IPC
 
 #### Milestone 9.1: SQLite WAL Mode & Tasmee' Schema Migrations
-- [ ] Enable `PRAGMA journal_mode = WAL;` during database initialization in `src-tauri/src/db/mod.rs`
-- [ ] Add migration for `tasmee_sessions` table (`id`, `mode`, `range_type`, range bounds, `mask_style`, `sensitivity`, `hold_on_mistake`, `detect_tajweed`, `counts_for_mastery`, `last_word_key`, counters, `status`, timestamps)
-- [ ] Add migration for `tasmee_events` table (`session_id`, `word_key`, `surah`, `ayah`, `word_index`, `page_number`, `event_type`, `severity`, `tajweed_rule`, `expected_text`, `predicted_text`, `confidence`, `dismissed`, `created_at`)
-- [ ] Add migration for `weak_spots` table (`word_key`, `surah`, `ayah`, `word_index`, `page_number`, `mistake_count`, `peek_count`, `clean_streak`, `mastery_state`, timestamps)
-- [ ] Add indexes on `tasmee_events(session_id, created_at)`, `tasmee_events(word_key, dismissed)`, and `weak_spots(mastery_state, next_review_at)`
+- [x] Enable `PRAGMA journal_mode = WAL;` during database initialization in `src-tauri/src/db/mod.rs`
+- [x] Add migration for `tasmee_sessions` table (`id`, `mode`, `range_type`, range bounds, `mask_style`, `sensitivity`, `hold_on_mistake`, `detect_tajweed`, `counts_for_mastery`, `last_word_key`, counters, `status`, timestamps)
+- [x] Add migration for `tasmee_events` table (`session_id`, `word_key`, `surah`, `ayah`, `word_index`, `page_number`, `event_type`, `severity`, `tajweed_rule`, `expected_text`, `predicted_text`, `confidence`, `dismissed`, `created_at`)
+- [x] Add migration for `weak_spots` table (`word_key`, `surah`, `ayah`, `word_index`, `page_number`, `mistake_count`, `peek_count`, `clean_streak`, `mastery_state`, timestamps)
+- [x] Add indexes on `tasmee_events(session_id, created_at)`, `tasmee_events(word_key, dismissed)`, and `weak_spots(mastery_state, next_review_at)`
 
 #### Milestone 9.2: Tasmee' Rust IPC Commands & Typed Frontend Wrapper
-- [ ] Implement `create_tasmee_session` command in `src-tauri/src/commands/tasmee.rs`
-- [ ] Implement `record_tasmee_event` command (logging mistakes, peeks, and self-corrections)
-- [ ] Implement `update_tasmee_session_progress` command (persisting `last_word_key`, counters, and `paused`/`active` status)
-- [ ] Implement `finish_tasmee_session` command (finalizing session and updating `weak_spots` only when `counts_for_mastery = 1`)
-- [ ] Implement `dismiss_tasmee_mistake` command (marking `dismissed = 1` and recalculating `weak_spots`)
-- [ ] Implement `list_tasmee_sessions` and `list_weak_spots` query commands
-- [ ] Register all Tasmee' commands in `tauri::generate_handler![]` and add typed wrappers in `src/lib/ipc.ts`
-- [ ] Write Rust unit tests verifying session persistence, `follow_along` mastery exclusion, and false-positive dismissal rollback
+- [x] Implement `create_tasmee_session` command in `src-tauri/src/commands/tasmee.rs`
+- [x] Implement `record_tasmee_event` command (logging mistakes, peeks, and self-corrections)
+- [x] Implement `update_tasmee_session_progress` command (persisting `last_word_key`, counters, and `paused`/`active` status)
+- [x] Implement `finish_tasmee_session` command (finalizing session and updating `weak_spots` only when `counts_for_mastery = 1`)
+- [x] Implement `dismiss_tasmee_mistake` command (marking `dismissed = 1` and recalculating `weak_spots`)
+- [x] Implement `list_tasmee_sessions` and `list_weak_spots` query commands
+- [x] Register all Tasmee' commands in `tauri::generate_handler![]` and add typed wrappers in `src/lib/ipc.ts`
+- [x] Write Rust unit tests verifying session persistence, `follow_along` mastery exclusion, and false-positive dismissal rollback
 
 ### Phase 10: Mushaf Tasmee' Canvas & Desktop UI
 

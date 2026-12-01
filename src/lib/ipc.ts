@@ -134,3 +134,199 @@ export function searchVerses(
 export function getAyahTexts(ayahs: AyahRefInput[]): Promise<AyahTextResult[]> {
   return invoke<AyahTextResult[]>("get_ayah_texts", { ayahs });
 }
+
+export type TasmeeMode = "strict_hide" | "testing_sheikh" | "follow_along";
+export type TasmeeRangeType =
+  | "page"
+  | "page_range"
+  | "surah"
+  | "juz"
+  | "hizb"
+  | "ayah_range";
+export type TasmeeMaskStyle = "hide" | "blur" | "block" | "none";
+export type TasmeeSensitivity =
+  | "strict"
+  | "balanced"
+  | "sensitive"
+  | "very_sensitive";
+export type TasmeeSessionStatus =
+  | "active"
+  | "paused"
+  | "completed"
+  | "abandoned";
+export type TasmeeEventType =
+  | "wrong_word"
+  | "skipped_word"
+  | "extra_word"
+  | "order_error"
+  | "tashkeel"
+  | "tajweed"
+  | "peek_word"
+  | "peek_ayah"
+  | "self_corrected";
+export type TasmeeSeverity = "red" | "amber" | "info";
+export type MasteryState = "weak" | "improving" | "mastered";
+
+export interface TasmeeSessionRecord {
+  id: number;
+  mode: TasmeeMode;
+  rangeType: TasmeeRangeType;
+  startPage: number | null;
+  endPage: number | null;
+  startSurah: number;
+  startAyah: number;
+  endSurah: number;
+  endAyah: number;
+  maskStyle: TasmeeMaskStyle;
+  sensitivity: TasmeeSensitivity;
+  holdOnMistake: boolean;
+  detectTajweed: boolean;
+  countsForMastery: boolean;
+  lastWordKey: string | null;
+  wordsRecited: number;
+  mistakesCount: number;
+  peeksCount: number;
+  status: TasmeeSessionStatus;
+  startedAt: number;
+  endedAt: number | null;
+}
+
+export interface TasmeeEventRecord {
+  id: number;
+  sessionId: number;
+  wordKey: string;
+  surah: number;
+  ayah: number;
+  wordIndex: number;
+  pageNumber: number | null;
+  eventType: TasmeeEventType;
+  severity: TasmeeSeverity;
+  tajweedRule: string | null;
+  expectedText: string | null;
+  predictedText: string | null;
+  confidence: number | null;
+  dismissed: boolean;
+  createdAt: number;
+}
+
+export interface WeakSpotRecord {
+  wordKey: string;
+  surah: number;
+  ayah: number;
+  wordIndex: number;
+  pageNumber: number | null;
+  mistakeCount: number;
+  peekCount: number;
+  cleanStreak: number;
+  masteryState: MasteryState;
+  lastMistakeAt: number | null;
+  lastReviewedAt: number | null;
+  nextReviewAt: number | null;
+}
+
+export interface CreateTasmeeSessionInput {
+  mode: TasmeeMode;
+  rangeType: TasmeeRangeType;
+  startPage?: number | null;
+  endPage?: number | null;
+  startSurah: number;
+  startAyah: number;
+  endSurah: number;
+  endAyah: number;
+  maskStyle: TasmeeMaskStyle;
+  sensitivity: TasmeeSensitivity;
+  holdOnMistake: boolean;
+  detectTajweed: boolean;
+}
+
+export interface RecordTasmeeEventInput {
+  sessionId: number;
+  wordKey: string;
+  surah: number;
+  ayah: number;
+  wordIndex: number;
+  pageNumber?: number | null;
+  eventType: TasmeeEventType;
+  severity: TasmeeSeverity;
+  tajweedRule?: string | null;
+  expectedText?: string | null;
+  predictedText?: string | null;
+  confidence?: number | null;
+}
+
+export interface UpdateTasmeeProgressInput {
+  sessionId: number;
+  lastWordKey?: string | null;
+  wordsRecited: number;
+  status?: TasmeeSessionStatus | null;
+}
+
+export function createTasmeeSession(
+  input: CreateTasmeeSessionInput,
+): Promise<TasmeeSessionRecord> {
+  return invoke<TasmeeSessionRecord>("create_tasmee_session", {
+    input: {
+      ...input,
+      startPage: input.startPage ?? null,
+      endPage: input.endPage ?? null,
+    },
+  });
+}
+
+export function recordTasmeeEvent(
+  input: RecordTasmeeEventInput,
+): Promise<TasmeeEventRecord> {
+  return invoke<TasmeeEventRecord>("record_tasmee_event", {
+    input: {
+      ...input,
+      pageNumber: input.pageNumber ?? null,
+      tajweedRule: input.tajweedRule ?? null,
+      expectedText: input.expectedText ?? null,
+      predictedText: input.predictedText ?? null,
+      confidence: input.confidence ?? null,
+    },
+  });
+}
+
+export function updateTasmeeSessionProgress(
+  input: UpdateTasmeeProgressInput,
+): Promise<TasmeeSessionRecord> {
+  return invoke<TasmeeSessionRecord>("update_tasmee_session_progress", {
+    input: {
+      sessionId: input.sessionId,
+      lastWordKey: input.lastWordKey ?? null,
+      wordsRecited: input.wordsRecited,
+      status: input.status ?? null,
+    },
+  });
+}
+
+export function finishTasmeeSession(
+  sessionId: number,
+  wordsRecited: number,
+  lastWordKey?: string | null,
+): Promise<TasmeeSessionRecord> {
+  return invoke<TasmeeSessionRecord>("finish_tasmee_session", {
+    sessionId,
+    wordsRecited,
+    lastWordKey: lastWordKey ?? null,
+  });
+}
+
+export function dismissTasmeeMistake(eventId: number): Promise<void> {
+  return invoke<void>("dismiss_tasmee_mistake", { eventId });
+}
+
+export function listTasmeeSessions(
+  limit?: number,
+): Promise<TasmeeSessionRecord[]> {
+  return invoke<TasmeeSessionRecord[]>("list_tasmee_sessions", {
+    limit: limit ?? null,
+  });
+}
+
+export function listWeakSpots(limit?: number): Promise<WeakSpotRecord[]> {
+  return invoke<WeakSpotRecord[]>("list_weak_spots", {
+    limit: limit ?? null,
+  });
+}

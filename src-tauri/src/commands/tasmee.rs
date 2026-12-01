@@ -1,0 +1,1102 @@
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::db::unix_timestamp_secs;
+use crate::error::AppError;
+
+const MIN_SURAH: u16 = 1;
+const MAX_SURAH: u16 = 114;
+const MIN_PAGE: u16 = 1;
+const MAX_PAGE: u16 = 604;
+const DEFAULT_LIST_LIMIT: usize = 50;
+const MAX_LIST_LIMIT: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TasmeeMode {
+    StrictHide,
+    TestingSheikh,
+    FollowAlong,
+}
+
+impl TasmeeMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::StrictHide => "strict_hide",
+            Self::TestingSheikh => "testing_sheikh",
+            Self::FollowAlong => "follow_along",
+        }
+    }
+
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "strict_hide" => Ok(Self::StrictHide),
+            "testing_sheikh" => Ok(Self::TestingSheikh),
+            "follow_along" => Ok(Self::FollowAlong),
+            other => Err(AppError::Validation(format!(
+                "invalid tasmee mode in database: {other}"
+            ))),
+        }
+    }
+
+    fn counts_for_mastery(self) -> bool {
+        !matches!(self, Self::FollowAlong)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TasmeeRangeType {
+    Page,
+    PageRange,
+    Surah,
+    Juz,
+    Hizb,
+    AyahRange,
+}
+
+impl TasmeeRangeType {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::PageRange => "page_range",
+            Self::Surah => "surah",
+            Self::Juz => "juz",
+            Self::Hizb => "hizb",
+            Self::AyahRange => "ayah_range",
+        }
+    }
+
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "page" => Ok(Self::Page),
+            "page_range" => Ok(Self::PageRange),
+            "surah" => Ok(Self::Surah),
+            "juz" => Ok(Self::Juz),
+            "hizb" => Ok(Self::Hizb),
+            "ayah_range" => Ok(Self::AyahRange),
+            other => Err(AppError::Validation(format!(
+                "invalid tasmee range_type in database: {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TasmeeMaskStyle {
+    Hide,
+    Blur,
+    Block,
+    None,
+}
+
+impl TasmeeMaskStyle {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Hide => "hide",
+            Self::Blur => "blur",
+            Self::Block => "block",
+            Self::None => "none",
+        }
+    }
+
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "hide" => Ok(Self::Hide),
+            "blur" => Ok(Self::Blur),
+            "block" => Ok(Self::Block),
+            "none" => Ok(Self::None),
+            other => Err(AppError::Validation(format!(
+                "invalid tasmee mask_style in database: {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TasmeeSensitivity {
+    Strict,
+    Balanced,
+    Sensitive,
+    VerySensitive,
+}
+
+impl TasmeeSensitivity {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Strict => "strict",
+            Self::Balanced => "balanced",
+            Self::Sensitive => "sensitive",
+            Self::VerySensitive => "very_sensitive",
+        }
+    }
+
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "strict" => Ok(Self::Strict),
+            "balanced" => Ok(Self::Balanced),
+            "sensitive" => Ok(Self::Sensitive),
+            "very_sensitive" => Ok(Self::VerySensitive),
+            other => Err(AppError::Validation(format!(
+                "invalid tasmee sensitivity in database: {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TasmeeSessionStatus {
+    Active,
+    Paused,
+    Completed,
+    Abandoned,
+}
+
+impl TasmeeSessionStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Paused => "paused",
+            Self::Completed => "completed",
+            Self::Abandoned => "abandoned",
+        }
+    }
+
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "active" => Ok(Self::Active),
+            "paused" => Ok(Self::Paused),
+            "completed" => Ok(Self::Completed),
+            "abandoned" => Ok(Self::Abandoned),
+            other => Err(AppError::Validation(format!(
+                "invalid tasmee status in database: {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TasmeeEventType {
+    WrongWord,
+    SkippedWord,
+    ExtraWord,
+    OrderError,
+    Tashkeel,
+    Tajweed,
+    PeekWord,
+    PeekAyah,
+    SelfCorrected,
+}
+
+impl TasmeeEventType {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::WrongWord => "wrong_word",
+            Self::SkippedWord => "skipped_word",
+            Self::ExtraWord => "extra_word",
+            Self::OrderError => "order_error",
+            Self::Tashkeel => "tashkeel",
+            Self::Tajweed => "tajweed",
+            Self::PeekWord => "peek_word",
+            Self::PeekAyah => "peek_ayah",
+            Self::SelfCorrected => "self_corrected",
+        }
+    }
+
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "wrong_word" => Ok(Self::WrongWord),
+            "skipped_word" => Ok(Self::SkippedWord),
+            "extra_word" => Ok(Self::ExtraWord),
+            "order_error" => Ok(Self::OrderError),
+            "tashkeel" => Ok(Self::Tashkeel),
+            "tajweed" => Ok(Self::Tajweed),
+            "peek_word" => Ok(Self::PeekWord),
+            "peek_ayah" => Ok(Self::PeekAyah),
+            "self_corrected" => Ok(Self::SelfCorrected),
+            other => Err(AppError::Validation(format!(
+                "invalid tasmee event_type in database: {other}"
+            ))),
+        }
+    }
+
+    fn is_mistake(self) -> bool {
+        matches!(
+            self,
+            Self::WrongWord
+                | Self::SkippedWord
+                | Self::ExtraWord
+                | Self::OrderError
+                | Self::Tashkeel
+                | Self::Tajweed
+        )
+    }
+
+    fn is_peek(self) -> bool {
+        matches!(self, Self::PeekWord | Self::PeekAyah)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TasmeeSeverity {
+    Red,
+    Amber,
+    Info,
+}
+
+impl TasmeeSeverity {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Amber => "amber",
+            Self::Info => "info",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MasteryState {
+    Weak,
+    Improving,
+    Mastered,
+}
+
+impl MasteryState {
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "weak" => Ok(Self::Weak),
+            "improving" => Ok(Self::Improving),
+            "mastered" => Ok(Self::Mastered),
+            other => Err(AppError::Validation(format!(
+                "invalid mastery_state in database: {other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TasmeeSession {
+    pub id: i64,
+    pub mode: TasmeeMode,
+    pub range_type: TasmeeRangeType,
+    pub start_page: Option<u16>,
+    pub end_page: Option<u16>,
+    pub start_surah: u16,
+    pub start_ayah: u16,
+    pub end_surah: u16,
+    pub end_ayah: u16,
+    pub mask_style: TasmeeMaskStyle,
+    pub sensitivity: TasmeeSensitivity,
+    pub hold_on_mistake: bool,
+    pub detect_tajweed: bool,
+    pub counts_for_mastery: bool,
+    pub last_word_key: Option<String>,
+    pub words_recited: u32,
+    pub mistakes_count: u32,
+    pub peeks_count: u32,
+    pub status: TasmeeSessionStatus,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TasmeeEvent {
+    pub id: i64,
+    pub session_id: i64,
+    pub word_key: String,
+    pub surah: u16,
+    pub ayah: u16,
+    pub word_index: u16,
+    pub page_number: Option<u16>,
+    pub event_type: TasmeeEventType,
+    pub severity: TasmeeSeverity,
+    pub tajweed_rule: Option<String>,
+    pub expected_text: Option<String>,
+    pub predicted_text: Option<String>,
+    pub confidence: Option<f64>,
+    pub dismissed: bool,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WeakSpot {
+    pub word_key: String,
+    pub surah: u16,
+    pub ayah: u16,
+    pub word_index: u16,
+    pub page_number: Option<u16>,
+    pub mistake_count: u32,
+    pub peek_count: u32,
+    pub clean_streak: u32,
+    pub mastery_state: MasteryState,
+    pub last_mistake_at: Option<i64>,
+    pub last_reviewed_at: Option<i64>,
+    pub next_review_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTasmeeSessionInput {
+    pub mode: TasmeeMode,
+    pub range_type: TasmeeRangeType,
+    pub start_page: Option<u16>,
+    pub end_page: Option<u16>,
+    pub start_surah: u16,
+    pub start_ayah: u16,
+    pub end_surah: u16,
+    pub end_ayah: u16,
+    pub mask_style: TasmeeMaskStyle,
+    pub sensitivity: TasmeeSensitivity,
+    pub hold_on_mistake: bool,
+    pub detect_tajweed: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordTasmeeEventInput {
+    pub session_id: i64,
+    pub word_key: String,
+    pub surah: u16,
+    pub ayah: u16,
+    pub word_index: u16,
+    pub page_number: Option<u16>,
+    pub event_type: TasmeeEventType,
+    pub severity: TasmeeSeverity,
+    pub tajweed_rule: Option<String>,
+    pub expected_text: Option<String>,
+    pub predicted_text: Option<String>,
+    pub confidence: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTasmeeProgressInput {
+    pub session_id: i64,
+    pub last_word_key: Option<String>,
+    pub words_recited: u32,
+    pub status: Option<TasmeeSessionStatus>,
+}
+
+fn validate_surah_ayah(surah: u16, ayah: u16) -> Result<(), AppError> {
+    if !(MIN_SURAH..=MAX_SURAH).contains(&surah) {
+        return Err(AppError::Validation(format!(
+            "surah must be between {MIN_SURAH} and {MAX_SURAH}"
+        )));
+    }
+    if ayah == 0 {
+        return Err(AppError::Validation("ayah must be >= 1".to_string()));
+    }
+    Ok(())
+}
+
+fn validate_optional_page(page: Option<u16>) -> Result<(), AppError> {
+    if let Some(p) = page
+        && !(MIN_PAGE..=MAX_PAGE).contains(&p)
+    {
+        return Err(AppError::Validation(format!(
+            "page must be between {MIN_PAGE} and {MAX_PAGE}"
+        )));
+    }
+    Ok(())
+}
+
+fn clamp_limit(limit: Option<usize>) -> i64 {
+    limit
+        .unwrap_or(DEFAULT_LIST_LIMIT)
+        .clamp(1, MAX_LIST_LIMIT) as i64
+}
+
+fn row_to_session(row: &rusqlite::Row<'_>) -> Result<TasmeeSession, AppError> {
+    let mode_str: String = row.get(1)?;
+    let range_str: String = row.get(2)?;
+    let mask_str: String = row.get(9)?;
+    let sens_str: String = row.get(10)?;
+    let status_str: String = row.get(18)?;
+
+    Ok(TasmeeSession {
+        id: row.get(0)?,
+        mode: TasmeeMode::from_db(&mode_str)?,
+        range_type: TasmeeRangeType::from_db(&range_str)?,
+        start_page: row.get(3)?,
+        end_page: row.get(4)?,
+        start_surah: row.get(5)?,
+        start_ayah: row.get(6)?,
+        end_surah: row.get(7)?,
+        end_ayah: row.get(8)?,
+        mask_style: TasmeeMaskStyle::from_db(&mask_str)?,
+        sensitivity: TasmeeSensitivity::from_db(&sens_str)?,
+        hold_on_mistake: row.get::<_, i64>(11)? != 0,
+        detect_tajweed: row.get::<_, i64>(12)? != 0,
+        counts_for_mastery: row.get::<_, i64>(13)? != 0,
+        last_word_key: row.get(14)?,
+        words_recited: row.get(15)?,
+        mistakes_count: row.get(16)?,
+        peeks_count: row.get(17)?,
+        status: TasmeeSessionStatus::from_db(&status_str)?,
+        started_at: row.get(19)?,
+        ended_at: row.get(20)?,
+    })
+}
+
+fn fetch_session(conn: &Connection, session_id: i64) -> Result<TasmeeSession, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, mode, range_type, start_page, end_page, start_surah, start_ayah,
+                end_surah, end_ayah, mask_style, sensitivity, hold_on_mistake, detect_tajweed,
+                counts_for_mastery, last_word_key, words_recited, mistakes_count, peeks_count,
+                status, started_at, ended_at
+         FROM tasmee_sessions
+         WHERE id = ?1",
+    )?;
+
+    let mut rows = stmt.query([session_id])?;
+    if let Some(row) = rows.next()? {
+        row_to_session(row)
+    } else {
+        Err(AppError::NotFound(format!(
+            "tasmee session {session_id} not found"
+        )))
+    }
+}
+
+struct WeakSpotAggregate {
+    surah: u16,
+    ayah: u16,
+    word_index: u16,
+    page_number: Option<u16>,
+    mistakes: i64,
+    peeks: i64,
+    last_mistake_at: Option<i64>,
+}
+
+/// Recomputes the `weak_spots` row for `word_key` from all non-dismissed events
+/// belonging to mastery-counting sessions (`counts_for_mastery = 1`).
+/// Deletes the row if both `mistake_count` and `peek_count` drop to 0.
+fn recompute_weak_spot_for_word(
+    conn: &Connection,
+    word_key: &str,
+    now: i64,
+) -> Result<(), AppError> {
+    let summary: Option<WeakSpotAggregate> = conn
+        .query_row(
+            "SELECT
+                e.surah,
+                e.ayah,
+                e.word_index,
+                MAX(e.page_number),
+                SUM(CASE WHEN e.event_type IN ('wrong_word','skipped_word','extra_word','order_error','tashkeel','tajweed') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN e.event_type IN ('peek_word','peek_ayah') THEN 1 ELSE 0 END),
+                MAX(CASE WHEN e.event_type IN ('wrong_word','skipped_word','extra_word','order_error','tashkeel','tajweed') THEN e.created_at ELSE NULL END)
+             FROM tasmee_events e
+             INNER JOIN tasmee_sessions s ON s.id = e.session_id
+             WHERE e.word_key = ?1
+               AND e.dismissed = 0
+               AND s.counts_for_mastery = 1
+             GROUP BY e.word_key",
+            [word_key],
+            |row| {
+                Ok(WeakSpotAggregate {
+                    surah: row.get(0)?,
+                    ayah: row.get(1)?,
+                    word_index: row.get(2)?,
+                    page_number: row.get(3)?,
+                    mistakes: row.get(4)?,
+                    peeks: row.get(5)?,
+                    last_mistake_at: row.get(6)?,
+                })
+            },
+        )
+        .optional()?;
+
+    match summary {
+        Some(agg) if agg.mistakes > 0 || agg.peeks > 0 =>
+        {
+            let mastery_state = if agg.mistakes >= 2 { "weak" } else { "improving" };
+            let next_review_at = now + 86_400;
+
+            conn.execute(
+                "INSERT INTO weak_spots (
+                    word_key, surah, ayah, word_index, page_number,
+                    mistake_count, peek_count, clean_streak, mastery_state,
+                    last_mistake_at, last_reviewed_at, next_review_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(word_key) DO UPDATE SET
+                    page_number = COALESCE(excluded.page_number, weak_spots.page_number),
+                    mistake_count = excluded.mistake_count,
+                    peek_count = excluded.peek_count,
+                    mastery_state = excluded.mastery_state,
+                    last_mistake_at = excluded.last_mistake_at,
+                    last_reviewed_at = excluded.last_reviewed_at,
+                    next_review_at = excluded.next_review_at",
+                params![
+                    word_key,
+                    agg.surah,
+                    agg.ayah,
+                    agg.word_index,
+                    agg.page_number,
+                    agg.mistakes,
+                    agg.peeks,
+                    mastery_state,
+                    agg.last_mistake_at,
+                    now,
+                    next_review_at,
+                ],
+            )?;
+        }
+        _ => {
+            conn.execute("DELETE FROM weak_spots WHERE word_key = ?1", [word_key])?;
+        }
+    }
+
+    Ok(())
+}
+
+pub fn create_tasmee_session_inner(
+    conn: &Connection,
+    input: CreateTasmeeSessionInput,
+) -> Result<TasmeeSession, AppError> {
+    validate_surah_ayah(input.start_surah, input.start_ayah)?;
+    validate_surah_ayah(input.end_surah, input.end_ayah)?;
+    validate_optional_page(input.start_page)?;
+    validate_optional_page(input.end_page)?;
+
+    if input.start_surah > input.end_surah
+        || (input.start_surah == input.end_surah && input.start_ayah > input.end_ayah)
+    {
+        return Err(AppError::Validation(
+            "start surah/ayah cannot be after end surah/ayah".to_string(),
+        ));
+    }
+
+    let now = unix_timestamp_secs();
+    let counts_for_mastery: i64 = if input.mode.counts_for_mastery() { 1 } else { 0 };
+
+    conn.execute(
+        "INSERT INTO tasmee_sessions (
+            mode, range_type, start_page, end_page, start_surah, start_ayah,
+            end_surah, end_ayah, mask_style, sensitivity, hold_on_mistake, detect_tajweed,
+            counts_for_mastery, status, started_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'active', ?14)",
+        params![
+            input.mode.as_str(),
+            input.range_type.as_str(),
+            input.start_page,
+            input.end_page,
+            input.start_surah,
+            input.start_ayah,
+            input.end_surah,
+            input.end_ayah,
+            input.mask_style.as_str(),
+            input.sensitivity.as_str(),
+            i64::from(input.hold_on_mistake),
+            i64::from(input.detect_tajweed),
+            counts_for_mastery,
+            now,
+        ],
+    )?;
+
+    let id = conn.last_insert_rowid();
+    fetch_session(conn, id)
+}
+
+pub fn record_tasmee_event_inner(
+    conn: &mut Connection,
+    input: RecordTasmeeEventInput,
+) -> Result<TasmeeEvent, AppError> {
+    validate_surah_ayah(input.surah, input.ayah)?;
+    validate_optional_page(input.page_number)?;
+    if input.word_key.trim().is_empty() {
+        return Err(AppError::Validation("word_key cannot be empty".to_string()));
+    }
+
+    let now = unix_timestamp_secs();
+    let tx = conn.transaction()?;
+
+    let exists: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM tasmee_sessions WHERE id = ?1",
+            [input.session_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if exists.is_none() {
+        return Err(AppError::NotFound(format!(
+            "tasmee session {} not found",
+            input.session_id
+        )));
+    }
+
+    tx.execute(
+        "INSERT INTO tasmee_events (
+            session_id, word_key, surah, ayah, word_index, page_number,
+            event_type, severity, tajweed_rule, expected_text, predicted_text,
+            confidence, dismissed, created_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13)",
+        params![
+            input.session_id,
+            input.word_key,
+            input.surah,
+            input.ayah,
+            input.word_index,
+            input.page_number,
+            input.event_type.as_str(),
+            input.severity.as_str(),
+            input.tajweed_rule,
+            input.expected_text,
+            input.predicted_text,
+            input.confidence,
+            now,
+        ],
+    )?;
+    let event_id = tx.last_insert_rowid();
+
+    if input.event_type.is_mistake() {
+        tx.execute(
+            "UPDATE tasmee_sessions SET mistakes_count = mistakes_count + 1 WHERE id = ?1",
+            [input.session_id],
+        )?;
+    } else if input.event_type.is_peek() {
+        tx.execute(
+            "UPDATE tasmee_sessions SET peeks_count = peeks_count + 1 WHERE id = ?1",
+            [input.session_id],
+        )?;
+    }
+
+    tx.commit()?;
+
+    Ok(TasmeeEvent {
+        id: event_id,
+        session_id: input.session_id,
+        word_key: input.word_key,
+        surah: input.surah,
+        ayah: input.ayah,
+        word_index: input.word_index,
+        page_number: input.page_number,
+        event_type: input.event_type,
+        severity: input.severity,
+        tajweed_rule: input.tajweed_rule,
+        expected_text: input.expected_text,
+        predicted_text: input.predicted_text,
+        confidence: input.confidence,
+        dismissed: false,
+        created_at: now,
+    })
+}
+
+pub fn update_tasmee_session_progress_inner(
+    conn: &Connection,
+    input: UpdateTasmeeProgressInput,
+) -> Result<TasmeeSession, AppError> {
+    let existing = fetch_session(conn, input.session_id)?;
+    let next_status = input.status.unwrap_or(existing.status);
+
+    conn.execute(
+        "UPDATE tasmee_sessions
+         SET last_word_key = COALESCE(?1, last_word_key),
+             words_recited = ?2,
+             status = ?3
+         WHERE id = ?4",
+        params![
+            input.last_word_key,
+            input.words_recited,
+            next_status.as_str(),
+            input.session_id,
+        ],
+    )?;
+
+    fetch_session(conn, input.session_id)
+}
+
+pub fn finish_tasmee_session_inner(
+    conn: &mut Connection,
+    session_id: i64,
+    words_recited: u32,
+    last_word_key: Option<String>,
+) -> Result<TasmeeSession, AppError> {
+    let now = unix_timestamp_secs();
+    let tx = conn.transaction()?;
+
+    let counts_for_mastery: Option<i64> = tx
+        .query_row(
+            "SELECT counts_for_mastery FROM tasmee_sessions WHERE id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    let counts_for_mastery = counts_for_mastery.ok_or_else(|| {
+        AppError::NotFound(format!("tasmee session {session_id} not found"))
+    })?;
+
+    tx.execute(
+        "UPDATE tasmee_sessions
+         SET words_recited = ?1,
+             last_word_key = COALESCE(?2, last_word_key),
+             status = 'completed',
+             ended_at = ?3
+         WHERE id = ?4",
+        params![words_recited, last_word_key, now, session_id],
+    )?;
+
+    if counts_for_mastery != 0 {
+        let mut word_keys = HashSet::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT DISTINCT word_key FROM tasmee_events WHERE session_id = ?1",
+            )?;
+            let rows = stmt.query_map([session_id], |row| row.get::<_, String>(0))?;
+            for key in rows {
+                word_keys.insert(key?);
+            }
+        }
+        for key in word_keys {
+            recompute_weak_spot_for_word(&tx, &key, now)?;
+        }
+    }
+
+    tx.commit()?;
+    fetch_session(conn, session_id)
+}
+
+pub fn dismiss_tasmee_mistake_inner(
+    conn: &mut Connection,
+    event_id: i64,
+) -> Result<(), AppError> {
+    let now = unix_timestamp_secs();
+    let tx = conn.transaction()?;
+
+    let meta: Option<(i64, String, String, i64)> = tx
+        .query_row(
+            "SELECT session_id, word_key, event_type, dismissed
+             FROM tasmee_events
+             WHERE id = ?1",
+            [event_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+
+    let (session_id, word_key, event_type_str, already_dismissed) =
+        meta.ok_or_else(|| AppError::NotFound(format!("tasmee event {event_id} not found")))?;
+
+    if already_dismissed == 0 {
+        tx.execute(
+            "UPDATE tasmee_events SET dismissed = 1 WHERE id = ?1",
+            [event_id],
+        )?;
+
+        let event_type = TasmeeEventType::from_db(&event_type_str)?;
+        if event_type.is_mistake() {
+            tx.execute(
+                "UPDATE tasmee_sessions
+                 SET mistakes_count = CASE WHEN mistakes_count > 0 THEN mistakes_count - 1 ELSE 0 END
+                 WHERE id = ?1",
+                [session_id],
+            )?;
+        }
+
+        recompute_weak_spot_for_word(&tx, &word_key, now)?;
+    }
+
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn list_tasmee_sessions_inner(
+    conn: &Connection,
+    limit: Option<usize>,
+) -> Result<Vec<TasmeeSession>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, mode, range_type, start_page, end_page, start_surah, start_ayah,
+                end_surah, end_ayah, mask_style, sensitivity, hold_on_mistake, detect_tajweed,
+                counts_for_mastery, last_word_key, words_recited, mistakes_count, peeks_count,
+                status, started_at, ended_at
+         FROM tasmee_sessions
+         ORDER BY started_at DESC, id DESC
+         LIMIT ?1",
+    )?;
+
+    let mut rows = stmt.query([clamp_limit(limit)])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        out.push(row_to_session(row)?);
+    }
+    Ok(out)
+}
+
+pub fn list_weak_spots_inner(
+    conn: &Connection,
+    limit: Option<usize>,
+) -> Result<Vec<WeakSpot>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT word_key, surah, ayah, word_index, page_number,
+                mistake_count, peek_count, clean_streak, mastery_state,
+                last_mistake_at, last_reviewed_at, next_review_at
+         FROM weak_spots
+         WHERE mistake_count > 0 OR peek_count > 0
+         ORDER BY mistake_count DESC, peek_count DESC, last_mistake_at DESC
+         LIMIT ?1",
+    )?;
+
+    let mut rows = stmt.query([clamp_limit(limit)])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let state_str: String = row.get(8)?;
+        out.push(WeakSpot {
+            word_key: row.get(0)?,
+            surah: row.get(1)?,
+            ayah: row.get(2)?,
+            word_index: row.get(3)?,
+            page_number: row.get(4)?,
+            mistake_count: row.get(5)?,
+            peek_count: row.get(6)?,
+            clean_streak: row.get(7)?,
+            mastery_state: MasteryState::from_db(&state_str)?,
+            last_mistake_at: row.get(9)?,
+            last_reviewed_at: row.get(10)?,
+            next_review_at: row.get(11)?,
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn create_tasmee_session(
+    db: State<'_, Mutex<Connection>>,
+    input: CreateTasmeeSessionInput,
+) -> Result<TasmeeSession, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    create_tasmee_session_inner(&conn, input)
+}
+
+#[tauri::command]
+pub fn record_tasmee_event(
+    db: State<'_, Mutex<Connection>>,
+    input: RecordTasmeeEventInput,
+) -> Result<TasmeeEvent, AppError> {
+    let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    record_tasmee_event_inner(&mut conn, input)
+}
+
+#[tauri::command]
+pub fn update_tasmee_session_progress(
+    db: State<'_, Mutex<Connection>>,
+    input: UpdateTasmeeProgressInput,
+) -> Result<TasmeeSession, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    update_tasmee_session_progress_inner(&conn, input)
+}
+
+#[tauri::command]
+pub fn finish_tasmee_session(
+    db: State<'_, Mutex<Connection>>,
+    session_id: i64,
+    words_recited: u32,
+    last_word_key: Option<String>,
+) -> Result<TasmeeSession, AppError> {
+    let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    finish_tasmee_session_inner(&mut conn, session_id, words_recited, last_word_key)
+}
+
+#[tauri::command]
+pub fn dismiss_tasmee_mistake(
+    db: State<'_, Mutex<Connection>>,
+    event_id: i64,
+) -> Result<(), AppError> {
+    let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    dismiss_tasmee_mistake_inner(&mut conn, event_id)
+}
+
+#[tauri::command]
+pub fn list_tasmee_sessions(
+    db: State<'_, Mutex<Connection>>,
+    limit: Option<usize>,
+) -> Result<Vec<TasmeeSession>, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    list_tasmee_sessions_inner(&conn, limit)
+}
+
+#[tauri::command]
+pub fn list_weak_spots(
+    db: State<'_, Mutex<Connection>>,
+    limit: Option<usize>,
+) -> Result<Vec<WeakSpot>, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    list_weak_spots_inner(&conn, limit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::run_migrations;
+
+    fn open_test_db() -> Connection {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.execute_batch("PRAGMA foreign_keys = ON;")
+            .expect("enable foreign keys");
+        run_migrations(&mut conn).expect("run migrations");
+        conn
+    }
+
+    fn sample_session_input(mode: TasmeeMode) -> CreateTasmeeSessionInput {
+        CreateTasmeeSessionInput {
+            mode,
+            range_type: TasmeeRangeType::Page,
+            start_page: Some(1),
+            end_page: Some(1),
+            start_surah: 1,
+            start_ayah: 1,
+            end_surah: 1,
+            end_ayah: 7,
+            mask_style: TasmeeMaskStyle::Hide,
+            sensitivity: TasmeeSensitivity::Strict,
+            hold_on_mistake: false,
+            detect_tajweed: false,
+        }
+    }
+
+    #[test]
+    fn strict_hide_session_persists_events_and_populates_weak_spots() {
+        let mut conn = open_test_db();
+        let session = create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::StrictHide))
+            .expect("create session");
+        assert!(session.counts_for_mastery);
+        assert_eq!(session.status, TasmeeSessionStatus::Active);
+
+        record_tasmee_event_inner(
+            &mut conn,
+            RecordTasmeeEventInput {
+                session_id: session.id,
+                word_key: "1:2:2".to_string(),
+                surah: 1,
+                ayah: 2,
+                word_index: 2,
+                page_number: Some(1),
+                event_type: TasmeeEventType::WrongWord,
+                severity: TasmeeSeverity::Red,
+                tajweed_rule: Some("cons_sub".to_string()),
+                expected_text: None,
+                predicted_text: None,
+                confidence: Some(4.2),
+            },
+        )
+        .expect("record mistake");
+
+        record_tasmee_event_inner(
+            &mut conn,
+            RecordTasmeeEventInput {
+                session_id: session.id,
+                word_key: "1:2:2".to_string(),
+                surah: 1,
+                ayah: 2,
+                word_index: 2,
+                page_number: Some(1),
+                event_type: TasmeeEventType::PeekWord,
+                severity: TasmeeSeverity::Info,
+                tajweed_rule: None,
+                expected_text: None,
+                predicted_text: None,
+                confidence: None,
+            },
+        )
+        .expect("record peek");
+
+        let finished = finish_tasmee_session_inner(
+            &mut conn,
+            session.id,
+            29,
+            Some("1:7:9".to_string()),
+        )
+        .expect("finish session");
+        assert_eq!(finished.status, TasmeeSessionStatus::Completed);
+        assert_eq!(finished.words_recited, 29);
+        assert_eq!(finished.mistakes_count, 1);
+        assert_eq!(finished.peeks_count, 1);
+
+        let weak_spots = list_weak_spots_inner(&conn, None).expect("list weak spots");
+        assert_eq!(weak_spots.len(), 1);
+        assert_eq!(weak_spots[0].word_key, "1:2:2");
+        assert_eq!(weak_spots[0].mistake_count, 1);
+        assert_eq!(weak_spots[0].peek_count, 1);
+    }
+
+    #[test]
+    fn follow_along_session_does_not_affect_weak_spots_mastery() {
+        let mut conn = open_test_db();
+        let session = create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::FollowAlong))
+            .expect("create follow_along session");
+        assert!(!session.counts_for_mastery);
+
+        record_tasmee_event_inner(
+            &mut conn,
+            RecordTasmeeEventInput {
+                session_id: session.id,
+                word_key: "1:3:1".to_string(),
+                surah: 1,
+                ayah: 3,
+                word_index: 1,
+                page_number: Some(1),
+                event_type: TasmeeEventType::WrongWord,
+                severity: TasmeeSeverity::Red,
+                tajweed_rule: Some("vowel_sub".to_string()),
+                expected_text: None,
+                predicted_text: None,
+                confidence: Some(2.8),
+            },
+        )
+        .expect("record event");
+
+        finish_tasmee_session_inner(&mut conn, session.id, 10, Some("1:3:2".to_string()))
+            .expect("finish follow_along");
+
+        let weak_spots = list_weak_spots_inner(&conn, None).expect("list weak spots");
+        assert!(weak_spots.is_empty());
+    }
+
+    #[test]
+    fn dismissing_false_positive_rolls_back_session_count_and_weak_spots() {
+        let mut conn = open_test_db();
+        let session = create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::TestingSheikh))
+            .expect("create testing session");
+
+        let event = record_tasmee_event_inner(
+            &mut conn,
+            RecordTasmeeEventInput {
+                session_id: session.id,
+                word_key: "1:4:1".to_string(),
+                surah: 1,
+                ayah: 4,
+                word_index: 1,
+                page_number: Some(1),
+                event_type: TasmeeEventType::WrongWord,
+                severity: TasmeeSeverity::Red,
+                tajweed_rule: Some("cons_sub".to_string()),
+                expected_text: None,
+                predicted_text: None,
+                confidence: Some(3.1),
+            },
+        )
+        .expect("record mistake");
+
+        finish_tasmee_session_inner(&mut conn, session.id, 12, Some("1:4:3".to_string()))
+            .expect("finish session");
+        assert_eq!(list_weak_spots_inner(&conn, None).expect("list").len(), 1);
+
+        dismiss_tasmee_mistake_inner(&mut conn, event.id).expect("dismiss false positive");
+
+        let sessions = list_tasmee_sessions_inner(&conn, None).expect("list sessions");
+        assert_eq!(sessions[0].mistakes_count, 0);
+        assert!(list_weak_spots_inner(&conn, None).expect("list after dismiss").is_empty());
+    }
+}

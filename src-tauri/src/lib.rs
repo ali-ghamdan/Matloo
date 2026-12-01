@@ -40,6 +40,13 @@ pub fn run() {
             commands::bookmarks::toggle_multi_bookmark,
             commands::search::search_verses,
             commands::search::get_ayah_texts,
+            commands::tasmee::create_tasmee_session,
+            commands::tasmee::record_tasmee_event,
+            commands::tasmee::update_tasmee_session_progress,
+            commands::tasmee::finish_tasmee_session,
+            commands::tasmee::dismiss_tasmee_mistake,
+            commands::tasmee::list_tasmee_sessions,
+            commands::tasmee::list_weak_spots,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
