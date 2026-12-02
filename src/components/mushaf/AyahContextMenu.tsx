@@ -3,6 +3,7 @@ import {
   BookmarkIcon,
   CheckIcon,
   CopyIcon,
+  ImageIcon,
   LayersIcon,
   PlusIcon,
 } from "lucide-react";
@@ -32,6 +33,7 @@ export interface AyahContextMenuProps {
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
+  onCopyAyahsAsImage: (ayahs: readonly SelectedAyah[]) => void;
   onAssignSingleBookmark: (bookmarkId: number, ayah: SelectedAyah) => void;
   onToggleMultiBookmark: (
     bookmarkId: number,
@@ -48,6 +50,7 @@ export function AyahContextMenu({
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
+  onCopyAyahsAsImage,
   onAssignSingleBookmark,
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
@@ -127,6 +130,17 @@ export function AyahContextMenu({
           >
             <CopyIcon aria-hidden="true" />
             <span>{copyLabel}</span>
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={selectedAyahs.length === 0}
+            onClick={() => {
+              if (selectedAyahs.length > 0) {
+                onCopyAyahsAsImage(selectedAyahs);
+              }
+            }}
+          >
+            <ImageIcon aria-hidden="true" />
+            <span>نسخ كصورة...</span>
           </ContextMenuItem>
         </ContextMenuGroup>
 

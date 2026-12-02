@@ -44,6 +44,7 @@ export interface MushafSinglePageViewProps {
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
+  onCopyAyahsAsImage: (ayahs: readonly SelectedAyah[]) => void;
   onAssignSingleBookmark: (bookmarkId: number, ayah: SelectedAyah) => void;
   onToggleMultiBookmark: (
     bookmarkId: number,
@@ -82,6 +83,7 @@ export function MushafSinglePageView({
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
+  onCopyAyahsAsImage,
   onAssignSingleBookmark,
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
@@ -293,6 +295,7 @@ export function MushafSinglePageView({
               onEnsureContextSelection={onEnsureContextSelection}
               onClearSelection={onClearSelection}
               onCopyAyahs={onCopyAyahs}
+              onCopyAyahsAsImage={onCopyAyahsAsImage}
               onAssignSingleBookmark={onAssignSingleBookmark}
               onToggleMultiBookmark={onToggleMultiBookmark}
               onOpenBookmarksSidebar={onOpenBookmarksSidebar}

@@ -25,6 +25,7 @@ export interface MushafSpreadViewProps {
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
+  onCopyAyahsAsImage: (ayahs: readonly SelectedAyah[]) => void;
   onAssignSingleBookmark: (bookmarkId: number, ayah: SelectedAyah) => void;
   onToggleMultiBookmark: (
     bookmarkId: number,
@@ -63,6 +64,7 @@ export function MushafSpreadView({
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
+  onCopyAyahsAsImage,
   onAssignSingleBookmark,
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
@@ -138,6 +140,7 @@ export function MushafSpreadView({
               onEnsureContextSelection={onEnsureContextSelection}
               onClearSelection={onClearSelection}
               onCopyAyahs={onCopyAyahs}
+              onCopyAyahsAsImage={onCopyAyahsAsImage}
               onAssignSingleBookmark={onAssignSingleBookmark}
               onToggleMultiBookmark={onToggleMultiBookmark}
               onOpenBookmarksSidebar={onOpenBookmarksSidebar}
@@ -187,6 +190,7 @@ export function MushafSpreadView({
               onEnsureContextSelection={onEnsureContextSelection}
               onClearSelection={onClearSelection}
               onCopyAyahs={onCopyAyahs}
+              onCopyAyahsAsImage={onCopyAyahsAsImage}
               onAssignSingleBookmark={onAssignSingleBookmark}
               onToggleMultiBookmark={onToggleMultiBookmark}
               onOpenBookmarksSidebar={onOpenBookmarksSidebar}

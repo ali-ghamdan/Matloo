@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Titlebar } from "@/components/chrome/Titlebar";
+import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import {
   MushafSinglePageView,
   type HighlightedAyahTarget,
@@ -72,6 +73,9 @@ function App() {
     useState<HighlightedAyahTarget | null>(null);
   const [isTasmeeSetupOpen, setIsTasmeeSetupOpen] = useState<boolean>(false);
   const [isTasmeeModelOpen, setIsTasmeeModelOpen] = useState<boolean>(false);
+  const [imageExportAyahs, setImageExportAyahs] = useState<
+    SelectedAyah[] | null
+  >(null);
   const {
     bookmarks,
     isLoading: isLoadingBookmarks,
@@ -318,6 +322,16 @@ function App() {
     }
   }, []);
 
+  const handleCopyAyahsAsImage = useCallback(
+    (ayahs: readonly SelectedAyah[]) => {
+      if (ayahs.length === 0) {
+        return;
+      }
+      setImageExportAyahs([...ayahs].sort(compareAyahs));
+    },
+    [],
+  );
+
   const handleAssignSingleBookmark = useCallback(
     (bookmarkId: number, ayah: SelectedAyah) => {
       assignSingleBookmark({
@@ -395,6 +409,7 @@ function App() {
               onEnsureContextSelection={handleEnsureContextSelection}
               onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}
+              onCopyAyahsAsImage={handleCopyAyahsAsImage}
               onAssignSingleBookmark={handleAssignSingleBookmark}
               onToggleMultiBookmark={handleToggleMultiBookmark}
               onOpenBookmarksSidebar={handleOpenBookmarks}
@@ -417,6 +432,7 @@ function App() {
               onEnsureContextSelection={handleEnsureContextSelection}
               onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}
+              onCopyAyahsAsImage={handleCopyAyahsAsImage}
               onAssignSingleBookmark={handleAssignSingleBookmark}
               onToggleMultiBookmark={handleToggleMultiBookmark}
               onOpenBookmarksSidebar={handleOpenBookmarks}
@@ -479,6 +495,11 @@ function App() {
             void tasmee.dismissFlag(key, ruleClass)
           }
           onJumpToPage={handlePageJump}
+        />
+
+        <CopyAsImageDialog
+          ayahs={imageExportAyahs}
+          onClose={() => setImageExportAyahs(null)}
         />
       </div>
     </TooltipProvider>
