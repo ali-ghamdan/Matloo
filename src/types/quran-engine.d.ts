@@ -159,6 +159,18 @@ declare module "@quran.ws/engine" {
     titleY1: number;
   }
 
+  export interface QvpAyahMarkView {
+    decoration: number;
+    surah: number;
+    ayah: number;
+    line: number;
+    cx: number;
+    cy: number;
+    r: number;
+    ornamentPath: number;
+    numeralPath: number;
+  }
+
   export interface QvpPassageSpec {
     width?: number;
     scale?: number;
@@ -232,6 +244,7 @@ declare module "@quran.ws/engine" {
     pathWord(index: number): number;
     colors(): Uint32Array;
     surahHeaders(): QvpSurahHeader[];
+    ayahMarksView(): QvpAyahMarkView[];
     attachWords(json: Record<string, unknown>): number;
     attachLetters(bytes: Uint8Array): boolean;
     hasLetters(): boolean;
@@ -241,6 +254,7 @@ declare module "@quran.ws/engine" {
       color: string | number,
       options?: { ms?: number; layer?: number },
     ): number;
+    removeStyle(handle: number): boolean;
     layoutDrawList(top: number, bottom: number): Uint32Array;
     layout(spec: QvpLayoutSpec): QvpLayout;
     setDefaultColor(color: string | number): void;

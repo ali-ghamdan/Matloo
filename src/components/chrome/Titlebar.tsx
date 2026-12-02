@@ -6,6 +6,7 @@ import {
   CopyIcon,
   MicIcon,
   MinusIcon,
+  PaletteIcon,
   PanelRightIcon,
   SquareIcon,
   XIcon,
@@ -26,9 +27,11 @@ export interface TitlebarProps {
   isSidebarOpen: boolean;
   isBookmarksActive: boolean;
   isTasmeeActive?: boolean;
+  isTajweedEnabled?: boolean;
   onToggleSidebar: () => void;
   onOpenBookmarks: () => void;
   onOpenTasmee: () => void;
+  onToggleTajweed: () => void;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
@@ -39,9 +42,11 @@ export function Titlebar({
   isSidebarOpen,
   isBookmarksActive,
   isTasmeeActive = false,
+  isTajweedEnabled = false,
   onToggleSidebar,
   onOpenBookmarks,
   onOpenTasmee,
+  onToggleTajweed,
   searchQuery = "",
   onSearchQueryChange,
   onSelectSearchVerse,
@@ -223,8 +228,30 @@ export function Titlebar({
         />
       </div>
 
-      {/* Left corner (End in RTL): Tasmee' & Quick Bookmark triggers */}
+      {/* Left corner (End in RTL): Tajweed, Tasmee' & Quick Bookmark triggers */}
       <div className="flex shrink-0 items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onToggleTajweed}
+                aria-label="تلوين التجويد"
+                aria-pressed={isTajweedEnabled}
+                className={cn(
+                  "text-muted-foreground hover:text-foreground",
+                  isTajweedEnabled && "bg-primary/20 text-primary",
+                )}
+              />
+            }
+          >
+            <PaletteIcon />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">تلوين التجويد</TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger
             render={

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
+import { TajweedLegendBar } from "@/components/mushaf/TajweedLegendBar";
 import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import {
   SINGLE_PAGE_HEIGHT,
@@ -32,6 +33,11 @@ export interface MushafSinglePageViewProps {
   jumpToken: number;
   highlightedAyah?: HighlightedAyahTarget | null;
   onHighlightComplete?: (token: number) => void;
+  isTajweedEnabled: boolean;
+  disabledTajweedFamilies: ReadonlySet<string>;
+  onToggleTajweedFamily: (familyId: string) => void;
+  onShowAllTajweed: () => void;
+  onHideAllTajweed: () => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
@@ -71,6 +77,11 @@ export function MushafSinglePageView({
   jumpToken,
   highlightedAyah = null,
   onHighlightComplete,
+  isTajweedEnabled,
+  disabledTajweedFamilies,
+  onToggleTajweedFamily,
+  onShowAllTajweed,
+  onHideAllTajweed,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   bookmarks,
@@ -285,6 +296,8 @@ export function MushafSinglePageView({
                 highlightedAyah?.page === page ? highlightedAyah.token : null
               }
               onHighlightComplete={onHighlightComplete}
+              isTajweedEnabled={isTajweedEnabled}
+              disabledTajweedFamilies={disabledTajweedFamilies}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
@@ -304,6 +317,17 @@ export function MushafSinglePageView({
           </section>
         ))}
       </div>
+
+      {isTajweedEnabled && (
+        <div className="sticky bottom-3 z-10 mt-4 flex justify-center">
+          <TajweedLegendBar
+            disabledFamilies={disabledTajweedFamilies}
+            onToggleFamily={onToggleTajweedFamily}
+            onShowAll={onShowAllTajweed}
+            onHideAll={onHideAllTajweed}
+          />
+        </div>
+      )}
     </div>
   );
 }

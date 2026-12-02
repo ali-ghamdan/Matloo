@@ -35,10 +35,19 @@ import {
   type QuranImageExportOptions,
   type QuranImageFormat,
 } from "@/lib/quran-image-export";
+import type { TajweedVerbosityLevel } from "@/lib/quran-tajweed";
 import { cn } from "@/lib/utils";
+
+const VERBOSITY_LABELS_AR: Readonly<Record<TajweedVerbosityLevel, string>> = {
+  0: "مطابق للمصحف",
+  1: "أساسي",
+  2: "متوسط",
+  3: "شامل",
+};
 
 export interface CopyAsImageDialogProps {
   ayahs: readonly SelectedAyah[] | null;
+  mushafDisabledTajweedFamilies: ReadonlySet<string>;
   onClose: () => void;
 }
 
@@ -112,7 +121,11 @@ async function resolveEditableRangeAyahs(
   return out;
 }
 
-export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
+export function CopyAsImageDialog({
+  ayahs,
+  mushafDisabledTajweedFamilies,
+  onClose,
+}: CopyAsImageDialogProps) {
   const open = ayahs !== null && ayahs.length > 0;
   const [options, setOptions] = useState<QuranImageExportOptions>(
     DEFAULT_QURAN_IMAGE_OPTIONS,
@@ -171,8 +184,12 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
     const rangeSig = isCustomRange
       ? `custom:${activeRange.surah}:${activeRange.from}-${activeRange.to}`
       : `sel:${sourceKey}`;
-    return `${rangeSig}|${JSON.stringify(options)}`;
-  }, [open, ayahs, isCustomRange, activeRange, sourceKey, options]);
+    const mushafSig =
+      options.tajweedColors && options.tajweedVerbosity === 0
+        ? Array.from(mushafDisabledTajweedFamilies).sort().join(",")
+        : "";
+    return `${rangeSig}|${JSON.stringify(options)}|${mushafSig}`;
+  }, [open, ayahs, isCustomRange, activeRange, sourceKey, options, mushafDisabledTajweedFamilies]);
 
   useEffect(() => {
     if (!open || !ayahs || !activeRenderKey) {
@@ -192,7 +209,11 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
         .then((targetAyahs) => {
           if (cancelled) return null;
           resolvedAyahsRef.current = targetAyahs;
-          return renderAyahRangeToCanvas(targetAyahs, options);
+          return renderAyahRangeToCanvas(
+            targetAyahs,
+            options,
+            mushafDisabledTajweedFamilies,
+          );
         })
         .then((canvas) => {
           if (cancelled || !canvas) return;
@@ -219,7 +240,15 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
       cancelled = true;
       window.clearTimeout(timerId);
     };
-  }, [open, ayahs, isCustomRange, activeRange, options, activeRenderKey]);
+  }, [
+    open,
+    ayahs,
+    isCustomRange,
+    activeRange,
+    options,
+    mushafDisabledTajweedFamilies,
+    activeRenderKey,
+  ]);
 
   const isRendering =
     open && activeRenderKey !== null && renderState.key !== activeRenderKey;
@@ -550,6 +579,51 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
                 />
               </label>
 
+              {options.tajweedColors && (
+                <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="quran-img-tajweed-level" className="text-[0.75rem]">
+                      مستوى أحكام التجويد
+                    </Label>
+                    <span className="text-[0.75rem] font-medium text-primary tabular-nums">
+                      {toArabicNumbers(options.tajweedVerbosity)} —{" "}
+                      {VERBOSITY_LABELS_AR[options.tajweedVerbosity]}
+                    </span>
+                  </div>
+                  <input
+                    id="quran-img-tajweed-level"
+                    type="range"
+                    min={0}
+                    max={3}
+                    step={1}
+                    value={options.tajweedVerbosity}
+                    onChange={(e) =>
+                      updateOptions((prev) => ({
+                        ...prev,
+                        tajweedVerbosity: Number(
+                          e.target.value,
+                        ) as TajweedVerbosityLevel,
+                      }))
+                    }
+                    className="h-1.5 w-full cursor-pointer accent-primary"
+                  />
+                  <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[0.75rem]">
+                    <span>إظهار دليل أحكام التجويد في الصورة</span>
+                    <input
+                      type="checkbox"
+                      checked={options.showTajweedLegend}
+                      onChange={(e) =>
+                        updateOptions((prev) => ({
+                          ...prev,
+                          showTajweedLegend: e.target.checked,
+                        }))
+                      }
+                      className="size-4 accent-primary"
+                    />
+                  </label>
+                </div>
+              )}
+
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
                 <span>إظهار الإطار</span>
                 <input
@@ -565,6 +639,51 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
                 />
               </label>
 
+              {options.tajweedColors && (
+                <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="quran-img-tajweed-level" className="text-[0.75rem]">
+                      مستوى أحكام التجويد
+                    </Label>
+                    <span className="text-[0.75rem] font-medium text-primary tabular-nums">
+                      {toArabicNumbers(options.tajweedVerbosity)} —{" "}
+                      {VERBOSITY_LABELS_AR[options.tajweedVerbosity]}
+                    </span>
+                  </div>
+                  <input
+                    id="quran-img-tajweed-level"
+                    type="range"
+                    min={0}
+                    max={3}
+                    step={1}
+                    value={options.tajweedVerbosity}
+                    onChange={(e) =>
+                      updateOptions((prev) => ({
+                        ...prev,
+                        tajweedVerbosity: Number(
+                          e.target.value,
+                        ) as TajweedVerbosityLevel,
+                      }))
+                    }
+                    className="h-1.5 w-full cursor-pointer accent-primary"
+                  />
+                  <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[0.75rem]">
+                    <span>إظهار دليل أحكام التجويد في الصورة</span>
+                    <input
+                      type="checkbox"
+                      checked={options.showTajweedLegend}
+                      onChange={(e) =>
+                        updateOptions((prev) => ({
+                          ...prev,
+                          showTajweedLegend: e.target.checked,
+                        }))
+                      }
+                      className="size-4 accent-primary"
+                    />
+                  </label>
+                </div>
+              )}
+
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
                 <span>تلوين التجويد</span>
                 <input
@@ -579,6 +698,51 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
                   className="size-4 accent-primary"
                 />
               </label>
+
+              {options.tajweedColors && (
+                <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="quran-img-tajweed-level" className="text-[0.75rem]">
+                      مستوى أحكام التجويد
+                    </Label>
+                    <span className="text-[0.75rem] font-medium text-primary tabular-nums">
+                      {toArabicNumbers(options.tajweedVerbosity)} —{" "}
+                      {VERBOSITY_LABELS_AR[options.tajweedVerbosity]}
+                    </span>
+                  </div>
+                  <input
+                    id="quran-img-tajweed-level"
+                    type="range"
+                    min={0}
+                    max={3}
+                    step={1}
+                    value={options.tajweedVerbosity}
+                    onChange={(e) =>
+                      updateOptions((prev) => ({
+                        ...prev,
+                        tajweedVerbosity: Number(
+                          e.target.value,
+                        ) as TajweedVerbosityLevel,
+                      }))
+                    }
+                    className="h-1.5 w-full cursor-pointer accent-primary"
+                  />
+                  <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[0.75rem]">
+                    <span>إظهار دليل أحكام التجويد في الصورة</span>
+                    <input
+                      type="checkbox"
+                      checked={options.showTajweedLegend}
+                      onChange={(e) =>
+                        updateOptions((prev) => ({
+                          ...prev,
+                          showTajweedLegend: e.target.checked,
+                        }))
+                      }
+                      className="size-4 accent-primary"
+                    />
+                  </label>
+                </div>
+              )}
 
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
                 <span>توسيط الأسطر (إعادة توزيع)</span>

@@ -8,97 +8,151 @@ interface TajweedAnnotationsFile {
   >;
 }
 
-interface TajweedFamilyDef {
+export type TajweedVerbosityLevel = 0 | 1 | 2 | 3;
+
+export interface TajweedFamilyDef {
   readonly id: string;
+  readonly labelAr: string;
   readonly lightColor: string;
   readonly darkColor: string;
   readonly prefixes: readonly string[];
+  readonly verbosityTier: 1 | 2 | 3;
 }
 
 /**
  * Official `quran-ws/quran-tajweed` + `quranpedia.net` rule families and colors,
- * with brightened dark-theme variants so deep blues remain legible on dark cards.
+ * with brightened dark-theme variants and verbosity tiers (1 = essential,
+ * 2 = intermediate, 3 = full).
  */
-const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
+export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "ghn",
+    labelAr: "غنّة",
     lightColor: "#FF7E1E",
     darkColor: "#FF9442",
     prefixes: ["noon-mushaddadah", "meem-mushaddadah"],
+    verbosityTier: 1,
   },
   {
     id: "qlq",
+    labelAr: "قلقلة",
     lightColor: "#DD0008",
     darkColor: "#F85149",
     prefixes: ["qalqalah-"],
+    verbosityTier: 1,
   },
   {
     id: "idgh_ghn",
+    labelAr: "إدغام بغنّة",
     lightColor: "#169200",
     darkColor: "#3FB950",
     prefixes: ["idgham-bi-ghunnah"],
+    verbosityTier: 2,
   },
   {
     id: "idgh_w_ghn",
+    labelAr: "إدغام بغير غنّة",
     lightColor: "#0E6B00",
     darkColor: "#2EA043",
     prefixes: ["idgham-bila-ghunnah"],
+    verbosityTier: 2,
   },
   {
     id: "iqlb",
+    labelAr: "إقلاب",
     lightColor: "#26BFFD",
     darkColor: "#38BDF8",
     prefixes: ["iqlab-"],
+    verbosityTier: 2,
   },
   {
     id: "ikhf",
+    labelAr: "إخفاء",
     lightColor: "#9400A8",
     darkColor: "#D946EF",
     prefixes: ["ikhfa-haqiqi", "ikhfa-ghunnah"],
+    verbosityTier: 2,
   },
   {
     id: "ikhf_shfw",
+    labelAr: "إخفاء شفوي",
     lightColor: "#D500B7",
     darkColor: "#F472B6",
     prefixes: ["ikhfa-shafawi", "mutajanisain-ikhfa-shafawi"],
+    verbosityTier: 3,
   },
   {
     id: "idghm_shfw",
+    labelAr: "إدغام شفوي",
     lightColor: "#58B800",
     darkColor: "#84CC16",
     prefixes: ["idgham-shafawi"],
+    verbosityTier: 3,
   },
   {
     id: "madda_necessary",
+    labelAr: "مدّ لازم",
     lightColor: "#000EBC",
     darkColor: "#6366F1",
     prefixes: ["madd-lazim"],
+    verbosityTier: 1,
   },
   {
     id: "madda_obligatory",
+    labelAr: "مدّ واجب متّصل",
     lightColor: "#2144C1",
     darkColor: "#60A5FA",
     prefixes: ["madd-muttasil"],
+    verbosityTier: 1,
   },
   {
     id: "madda_permissible",
+    labelAr: "مدّ جائز",
     lightColor: "#4050FF",
     darkColor: "#818CF8",
     prefixes: ["madd-munfasil", "madd-arid", "madd-silah-kubra"],
+    verbosityTier: 2,
   },
   {
     id: "madda_normal",
+    labelAr: "مدّ طبيعي",
     lightColor: "#537FFF",
     darkColor: "#93C5FD",
     prefixes: ["madd-tabee"],
+    verbosityTier: 3,
   },
   {
     id: "idgh_mus",
+    labelAr: "إدغام متماثلين ومتجانسين",
     lightColor: "#A1A1A1",
     darkColor: "#9CA3AF",
     prefixes: ["mutamathilain-idgham", "mutajanisain-idgham"],
+    verbosityTier: 3,
   },
 ];
+
+export const TAJWEED_FAMILY_BY_ID: ReadonlyMap<string, TajweedFamilyDef> =
+  new Map(TAJWEED_FAMILIES.map((f) => [f.id, f]));
+
+/**
+ * Resolves the disabled Tajweed family ID set for a verbosity level:
+ * `0` mirrors the Mushaf reader's currently shown rules; `1..3` filter by tier.
+ */
+export function getDisabledFamiliesForVerbosity(
+  level: TajweedVerbosityLevel,
+  mushafDisabledFamilies: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (level === 0) {
+    return mushafDisabledFamilies;
+  }
+  const disabled = new Set<string>();
+  for (const fam of TAJWEED_FAMILIES) {
+    if (fam.verbosityTier > level) {
+      disabled.add(fam.id);
+    }
+  }
+  return disabled;
+}
 
 let annotationsPromise: Promise<TajweedAnnotationsFile> | null = null;
 let ruleIdToFamilyCache: number[] | null = null;
@@ -131,42 +185,62 @@ function isArabicNumberOnly(text: string): boolean {
   return /^[\u0660-\u0669\u06F0-\u06F9\d\s]+$/.test(text);
 }
 
+export interface ApplyTajweedOptions {
+  readonly disabledFamilies?: ReadonlySet<string>;
+  readonly selectedWordIndices?: ReadonlySet<number>;
+}
+
+export interface ApplyTajweedResult {
+  readonly applied: boolean;
+  readonly handles: number[];
+  readonly usedFamilyIds: string[];
+}
+
 /**
- * Attaches the page's `.words.json` sidecar and `.qvl` letter layer and applies
- * letter-level Tajweed coloring from `quran-ws/quran-tajweed` via `Sel.wordChars`.
- * Returns `true` when letter-level Tajweed rules were attached and styled.
+ * Attaches `.words.json` + `.qvl` letter layer (if not already attached) and
+ * styles letter-level Tajweed spans via `Sel.wordChars`.
+ * Returns the applied style handles (for clean removal on toggle) and the
+ * ordered list of Tajweed family IDs actually used (scoped to
+ * `selectedWordIndices` when provided).
  */
 export async function applyTajweedToPage(
   page: QvpPage,
   pageNumber: number,
   isDarkBackground: boolean,
-): Promise<boolean> {
+  options?: ApplyTajweedOptions,
+): Promise<ApplyTajweedResult> {
   const safe = clampMushafPage(pageNumber);
   const padded = String(safe).padStart(3, "0");
 
-  const [wordsRes, lettersRes, tajweedData] = await Promise.all([
-    fetch(`/mushaf/words/${padded}.words.json`),
-    fetch(`/mushaf/letters/${padded}.qvl`),
-    loadTajweedAnnotations(),
-  ]);
+  const tajweedData = await loadTajweedAnnotations();
 
-  if (!wordsRes.ok || !lettersRes.ok) {
-    return false;
+  if (!page.hasLetters()) {
+    const [wordsRes, lettersRes] = await Promise.all([
+      fetch(`/mushaf/words/${padded}.words.json`),
+      fetch(`/mushaf/letters/${padded}.qvl`),
+    ]);
+
+    if (!wordsRes.ok || !lettersRes.ok) {
+      return { applied: false, handles: [], usedFamilyIds: [] };
+    }
+
+    const [wordsJson, lettersBuf] = await Promise.all([
+      wordsRes.json() as Promise<Record<string, unknown>>,
+      lettersRes.arrayBuffer(),
+    ]);
+
+    page.attachWords(wordsJson);
+    const attached = page.attachLetters(new Uint8Array(lettersBuf));
+    if (!attached) {
+      return { applied: false, handles: [], usedFamilyIds: [] };
+    }
+    page.buildPaths();
   }
-
-  const [wordsJson, lettersBuf] = await Promise.all([
-    wordsRes.json() as Promise<Record<string, unknown>>,
-    lettersRes.arrayBuffer(),
-  ]);
-
-  page.attachWords(wordsJson);
-  const attached = page.attachLetters(new Uint8Array(lettersBuf));
-  if (!attached) {
-    return false;
-  }
-  page.buildPaths();
 
   const { annotations, ruleToFamily } = tajweedData;
+  const disabledFamilies = options?.disabledFamilies;
+  const selectedWordIndices = options?.selectedWordIndices;
+
   const ayahs = new Map<
     string,
     Array<{ index: number; surah: number; ayah: number; qpc: string }>
@@ -232,7 +306,7 @@ export async function applyTajweedToPage(
   }
 
   // Suppress natural madd (`madd-tabee`) wherever another madd ruling applies
-  // to the same character range (mirrors `quran-ws/quran-engine/web/demo/demo.js`).
+  // to the same character range.
   const isMadd = (m: MarkSpan) =>
     annotations.ruleIds[m.rule]?.startsWith("madd-") ?? false;
   const isNaturalMadd = (m: MarkSpan) =>
@@ -249,15 +323,29 @@ export async function applyTajweedToPage(
       ),
   );
 
+  const handles: number[] = [];
+  const usedFamilySet = new Set<string>();
+
   for (const m of marks) {
     const fam = TAJWEED_FAMILIES[m.fam];
     if (!fam) continue;
+    if (disabledFamilies?.has(fam.id)) continue;
+
     const color = isDarkBackground ? fam.darkColor : fam.lightColor;
-    page.style(Sel.wordChars(m.word, m.from, m.to), color, {
+    const handle = page.style(Sel.wordChars(m.word, m.from, m.to), color, {
       ms: 0,
       layer: LAYER.THEME,
     });
+    handles.push(handle);
+
+    if (!selectedWordIndices || selectedWordIndices.has(m.word)) {
+      usedFamilySet.add(fam.id);
+    }
   }
 
-  return true;
+  const usedFamilyIds = TAJWEED_FAMILIES.filter((f) =>
+    usedFamilySet.has(f.id),
+  ).map((f) => f.id);
+
+  return { applied: true, handles, usedFamilyIds };
 }

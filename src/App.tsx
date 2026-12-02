@@ -37,6 +37,7 @@ import {
   MUSHAF_MIN_PAGE,
   releaseMushafPage,
 } from "@/lib/quran-engine";
+import { TAJWEED_FAMILIES } from "@/lib/quran-tajweed";
 
 const SAVE_DEBOUNCE_MS = 200;
 
@@ -76,6 +77,10 @@ function App() {
   const [imageExportAyahs, setImageExportAyahs] = useState<
     SelectedAyah[] | null
   >(null);
+  const [isTajweedEnabled, setIsTajweedEnabled] = useState<boolean>(false);
+  const [disabledTajweedFamilies, setDisabledTajweedFamilies] = useState<
+    Set<string>
+  >(() => new Set());
   const {
     bookmarks,
     isLoading: isLoadingBookmarks,
@@ -275,6 +280,30 @@ function App() {
     setIsSidebarOpen(true);
   }, []);
 
+  const handleToggleTajweed = useCallback(() => {
+    setIsTajweedEnabled((prev) => !prev);
+  }, []);
+
+  const handleToggleTajweedFamily = useCallback((familyId: string) => {
+    setDisabledTajweedFamilies((prev) => {
+      const next = new Set(prev);
+      if (next.has(familyId)) {
+        next.delete(familyId);
+      } else {
+        next.add(familyId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleShowAllTajweed = useCallback(() => {
+    setDisabledTajweedFamilies(new Set());
+  }, []);
+
+  const handleHideAllTajweed = useCallback(() => {
+    setDisabledTajweedFamilies(new Set(TAJWEED_FAMILIES.map((f) => f.id)));
+  }, []);
+
   const handleCopyAyahs = useCallback(async (ayahs: readonly SelectedAyah[]) => {
     if (ayahs.length === 0) {
       return;
@@ -358,9 +387,11 @@ function App() {
           isSidebarOpen={isSidebarOpen}
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
+          isTajweedEnabled={isTajweedEnabled}
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
+          onToggleTajweed={handleToggleTajweed}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           onSelectSearchVerse={handleSelectSearchVerse}
@@ -398,6 +429,11 @@ function App() {
               pageHeight={spreadPageHeight}
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
+              isTajweedEnabled={isTajweedEnabled}
+              disabledTajweedFamilies={disabledTajweedFamilies}
+              onToggleTajweedFamily={handleToggleTajweedFamily}
+              onShowAllTajweed={handleShowAllTajweed}
+              onHideAllTajweed={handleHideAllTajweed}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}
@@ -420,6 +456,11 @@ function App() {
               jumpToken={jumpToken}
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
+              isTajweedEnabled={isTajweedEnabled}
+              disabledTajweedFamilies={disabledTajweedFamilies}
+              onToggleTajweedFamily={handleToggleTajweedFamily}
+              onShowAllTajweed={handleShowAllTajweed}
+              onHideAllTajweed={handleHideAllTajweed}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}
@@ -499,6 +540,7 @@ function App() {
 
         <CopyAsImageDialog
           ayahs={imageExportAyahs}
+          mushafDisabledTajweedFamilies={disabledTajweedFamilies}
           onClose={() => setImageExportAyahs(null)}
         />
       </div>

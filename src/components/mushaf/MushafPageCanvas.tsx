@@ -21,6 +21,7 @@ import {
   clampMushafPage,
   releaseMushafPage,
 } from "@/lib/quran-engine";
+import { applyTajweedToPage } from "@/lib/quran-tajweed";
 import { cn } from "@/lib/utils";
 
 export interface MushafPageCanvasProps {
@@ -30,6 +31,8 @@ export interface MushafPageCanvasProps {
   highlightedAyahKey?: string | null;
   highlightedAyahToken?: number | null;
   onHighlightComplete?: (token: number) => void;
+  isTajweedEnabled?: boolean;
+  disabledTajweedFamilies?: ReadonlySet<string>;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
@@ -90,6 +93,56 @@ function computeShineAlpha(elapsedMs: number): number {
   return SHINE_PEAK_ALPHA * eased * eased;
 }
 
+/**
+ * Draws matching translucent highlight bands underneath end-of-ayah number
+ * medallions (`page.ayahMarksView()`) so selecting, bookmarking, or shining
+ * an ayah highlights its verse number alongside its words.
+ */
+function drawAyahMarkHighlights(
+  canvas: HTMLCanvasElement,
+  page: QvpPage,
+  view: QvpView,
+  dpr: number,
+  bookmarkColorsByAyah: ReadonlyMap<string, string>,
+  selectedAyahKeySet: ReadonlySet<string>,
+  shineOverlay?: { ayahKey: string; color: string } | null,
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const marks = page.ayahMarksView();
+  if (marks.length === 0) return;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const drawPill = (cx: number, cy: number, r: number, color: string) => {
+    const vx = (view.offsetX + view.scale * cx) * dpr;
+    const vy = (view.offsetY + view.scale * cy) * dpr;
+    const vr = Math.max(4, (view.scale * r + 2.5) * dpr);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(vx, vy, vr, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  for (const mark of marks) {
+    const key = `${mark.surah}:${mark.ayah}`;
+    if (selectedAyahKeySet.has(key)) {
+      drawPill(mark.cx, mark.cy, mark.r, SELECTION_HIGHLIGHT_BAND);
+    }
+    if (shineOverlay && shineOverlay.ayahKey === key) {
+      drawPill(mark.cx, mark.cy, mark.r, shineOverlay.color);
+    }
+    const bookmarkColor = bookmarkColorsByAyah.get(key);
+    if (bookmarkColor) {
+      drawPill(mark.cx, mark.cy, mark.r, withHexAlpha(bookmarkColor, "2B"));
+    }
+  }
+  ctx.restore();
+}
+
 export function MushafPageCanvas({
   pageNumber,
   width,
@@ -97,6 +150,8 @@ export function MushafPageCanvas({
   highlightedAyahKey = null,
   highlightedAyahToken = null,
   onHighlightComplete,
+  isTajweedEnabled = false,
+  disabledTajweedFamilies,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   bookmarks,
@@ -119,11 +174,21 @@ export function MushafPageCanvas({
   const pageRef = useRef<QvpPage | null>(null);
   const viewRef = useRef<QvpView | null>(null);
   const shineHandleRef = useRef<number | null>(null);
+  const tajweedHandlesRef = useRef<number[]>([]);
   const [status, setStatus] = useState<RenderStatus | null>(null);
+  const [tajweedRevision, setTajweedRevision] = useState(0);
 
   const pageBookmarkHighlights = useMemo(
     () => getPageBookmarkHighlights(bookmarks, safePage),
     [bookmarks, safePage],
+  );
+
+  const bookmarkColorsByAyah = useMemo(
+    () =>
+      new Map(
+        pageBookmarkHighlights.map((item) => [item.ayahKey, item.color]),
+      ),
+    [pageBookmarkHighlights],
   );
 
   // Acquire and hold the decoded QvpPage only when safePage changes.
@@ -154,11 +219,69 @@ export function MushafPageCanvas({
       cancelled = true;
       pageRef.current = null;
       viewRef.current = null;
+      tajweedHandlesRef.current = [];
       if (acquired) {
         releaseMushafPage(safePage);
       }
     };
   }, [safePage]);
+
+  // Apply or clear letter-level Tajweed styles when toggled or rule filters change.
+  useEffect(() => {
+    if (status?.kind !== "ready" || status.page !== safePage) {
+      return;
+    }
+    const page = pageRef.current;
+    if (!page) {
+      return;
+    }
+
+    let cancelled = false;
+    const clearHandles = () => {
+      if (tajweedHandlesRef.current.length === 0) {
+        return;
+      }
+      for (const h of tajweedHandlesRef.current) {
+        page.removeStyle(h);
+      }
+      tajweedHandlesRef.current = [];
+    };
+
+    clearHandles();
+
+    if (!isTajweedEnabled) {
+      const rafId = window.requestAnimationFrame(() => {
+        if (!cancelled) {
+          setTajweedRevision((rev) => rev + 1);
+        }
+      });
+      return () => {
+        cancelled = true;
+        window.cancelAnimationFrame(rafId);
+      };
+    }
+
+    applyTajweedToPage(page, safePage, true, {
+      disabledFamilies: disabledTajweedFamilies,
+    })
+      .then((res) => {
+        if (cancelled || pageRef.current !== page) {
+          for (const h of res.handles) {
+            page.removeStyle(h);
+          }
+          return;
+        }
+        tajweedHandlesRef.current = res.handles;
+        setTajweedRevision((rev) => rev + 1);
+      })
+      .catch(() => {
+        // Keep standard Mushaf ink if letter layer fails to load.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [status, safePage, isTajweedEnabled, disabledTajweedFamilies]);
 
   // Synchronously redraw whenever layout dimensions or highlight layers change.
   useEffect(() => {
@@ -301,6 +424,14 @@ export function MushafPageCanvas({
     }
 
     rendererRef.current.draw(page, view, dpr);
+    drawAyahMarkHighlights(
+      canvas,
+      page,
+      view,
+      dpr,
+      bookmarkColorsByAyah,
+      selectedAyahKeySet,
+    );
   }, [
     status,
     safePage,
@@ -310,6 +441,8 @@ export function MushafPageCanvas({
     pageBookmarkHighlights,
     selectedAyahs,
     selectedAyahKeySet,
+    bookmarkColorsByAyah,
+    tajweedRevision,
   ]);
 
   // Layer 1: Transient teleport shine animation that fades out automatically.
@@ -324,9 +457,10 @@ export function MushafPageCanvas({
     }
 
     const page = pageRef.current;
+    const canvas = canvasRef.current;
     const renderer = rendererRef.current;
     const view = viewRef.current;
-    if (!page || !renderer || !view) {
+    if (!page || !canvas || !renderer || !view) {
       return;
     }
 
@@ -344,16 +478,34 @@ export function MushafPageCanvas({
 
     if (prefersReducedMotion) {
       clearShineHandle();
+      const reducedBand = withHexAlpha(SHINE_BASE_HEX, toAlphaHex(0.28));
       shineHandleRef.current = page.highlight(highlightedAyahKey, {
         mode: "band",
-        band: withHexAlpha(SHINE_BASE_HEX, toAlphaHex(0.28)),
+        band: reducedBand,
         layer: 1,
       });
       renderer.draw(page, view, dpr);
+      drawAyahMarkHighlights(
+        canvas,
+        page,
+        view,
+        dpr,
+        bookmarkColorsByAyah,
+        selectedAyahKeySet,
+        { ayahKey: highlightedAyahKey, color: reducedBand },
+      );
 
       const timerId = window.setTimeout(() => {
         clearShineHandle();
         renderer.draw(page, view, dpr);
+        drawAyahMarkHighlights(
+          canvas,
+          page,
+          view,
+          dpr,
+          bookmarkColorsByAyah,
+          selectedAyahKeySet,
+        );
         onHighlightComplete?.(highlightedAyahToken);
       }, SHINE_REDUCED_DURATION_MS);
 
@@ -362,6 +514,14 @@ export function MushafPageCanvas({
         clearShineHandle();
         if (pageRef.current === page && viewRef.current) {
           renderer.draw(page, viewRef.current, dpr);
+          drawAyahMarkHighlights(
+            canvas,
+            page,
+            viewRef.current,
+            dpr,
+            bookmarkColorsByAyah,
+            selectedAyahKeySet,
+          );
         }
       };
     }
@@ -377,20 +537,40 @@ export function MushafPageCanvas({
       const alpha = computeShineAlpha(elapsed);
 
       clearShineHandle();
+      let shineOverlay: { ayahKey: string; color: string } | null = null;
       if (alpha > 0.005) {
+        const bandColor = withHexAlpha(SHINE_BASE_HEX, toAlphaHex(alpha));
         shineHandleRef.current = page.highlight(highlightedAyahKey, {
           mode: "band",
-          band: withHexAlpha(SHINE_BASE_HEX, toAlphaHex(alpha)),
+          band: bandColor,
           layer: 1,
         });
+        shineOverlay = { ayahKey: highlightedAyahKey, color: bandColor };
       }
       renderer.draw(page, viewRef.current, dpr);
+      drawAyahMarkHighlights(
+        canvas,
+        page,
+        viewRef.current,
+        dpr,
+        bookmarkColorsByAyah,
+        selectedAyahKeySet,
+        shineOverlay,
+      );
 
       if (elapsed < SHINE_DURATION_MS) {
         frameId = window.requestAnimationFrame(step);
       } else {
         clearShineHandle();
         renderer.draw(page, viewRef.current, dpr);
+        drawAyahMarkHighlights(
+          canvas,
+          page,
+          viewRef.current,
+          dpr,
+          bookmarkColorsByAyah,
+          selectedAyahKeySet,
+        );
         onHighlightComplete?.(highlightedAyahToken);
       }
     };
@@ -402,6 +582,14 @@ export function MushafPageCanvas({
       clearShineHandle();
       if (pageRef.current === page && viewRef.current) {
         renderer.draw(page, viewRef.current, dpr);
+        drawAyahMarkHighlights(
+          canvas,
+          page,
+          viewRef.current,
+          dpr,
+          bookmarkColorsByAyah,
+          selectedAyahKeySet,
+        );
       }
     };
   }, [
@@ -416,6 +604,8 @@ export function MushafPageCanvas({
     pageBookmarkHighlights,
     selectedAyahs,
     selectedAyahKeySet,
+    bookmarkColorsByAyah,
+    tajweedRevision,
   ]);
 
   const resolveAyahAtClientPoint = useCallback(
@@ -435,21 +625,34 @@ export function MushafPageCanvas({
       }
 
       const { x, y } = page.viewToLayout(view, vx, vy);
-      const hit = page.hitTestExactView(x, y);
-      if (!hit || hit.word < 0 || !hit.ayahKey) {
-        return null;
+      const hit = page.hitTestView(x, y, { maxDistance: 12 });
+      if (hit && hit.word >= 0 && hit.ayahKey) {
+        const parsed = parseAyahKey(hit.ayahKey);
+        if (parsed) {
+          return {
+            surah: parsed.surah,
+            ayah: parsed.ayah,
+            page: safePage,
+          };
+        }
       }
 
-      const parsed = parseAyahKey(hit.ayahKey);
-      if (!parsed) {
-        return null;
+      // Fallback: check if the user clicked directly on an end-of-ayah medallion.
+      const marks = page.ayahMarksView();
+      for (const mark of marks) {
+        const dx = x - mark.cx;
+        const dy = y - mark.cy;
+        const hitR = mark.r + 4;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          return {
+            surah: mark.surah,
+            ayah: mark.ayah,
+            page: safePage,
+          };
+        }
       }
 
-      return {
-        surah: parsed.surah,
-        ayah: parsed.ayah,
-        page: safePage,
-      };
+      return null;
     },
     [safePage],
   );
@@ -468,7 +671,7 @@ export function MushafPageCanvas({
             event.clientX - rect.left,
             event.clientY - rect.top,
           );
-          const hit = page.hitTestExactView(x, y);
+          const hit = page.hitTestView(x, y, { maxDistance: 12 });
           if (hit && hit.wordKey && tasmeeOverlay.flaggedWords.has(hit.wordKey)) {
             onInspectTasmeeFlag(hit.wordKey);
             return;

@@ -17,7 +17,13 @@ import {
   getQuranEngine,
   MUSHAF_MAX_PAGE,
 } from "@/lib/quran-engine";
-import { applyTajweedToPage } from "@/lib/quran-tajweed";
+import {
+  applyTajweedToPage,
+  getDisabledFamiliesForVerbosity,
+  TAJWEED_FAMILIES,
+  TAJWEED_FAMILY_BY_ID,
+  type TajweedVerbosityLevel,
+} from "@/lib/quran-tajweed";
 
 export { toArabicNumbers };
 
@@ -81,6 +87,8 @@ export interface QuranImageExportOptions {
   readonly pageNumberMode: PageNumberMode;
   readonly centerVerses: boolean;
   readonly tajweedColors: boolean;
+  readonly tajweedVerbosity: TajweedVerbosityLevel;
+  readonly showTajweedLegend: boolean;
 }
 
 export const DEFAULT_QURAN_IMAGE_OPTIONS: QuranImageExportOptions = {
@@ -91,6 +99,8 @@ export const DEFAULT_QURAN_IMAGE_OPTIONS: QuranImageExportOptions = {
   pageNumberMode: "canvas_end",
   centerVerses: false,
   tajweedColors: false,
+  tajweedVerbosity: 0,
+  showTajweedLegend: true,
 };
 
 /**
@@ -365,6 +375,108 @@ function drawPageNumberCartouche(
   ctx.restore();
 }
 
+interface MeasuredLegendRow {
+  readonly items: Array<{ label: string; color: string; width: number }>;
+  readonly totalWidth: number;
+}
+
+function layoutTajweedLegendRows(
+  ctx: CanvasRenderingContext2D,
+  familyIds: readonly string[],
+  maxWidth: number,
+  fontSize: number,
+  dark: boolean,
+): MeasuredLegendRow[] {
+  ctx.save();
+  ctx.font = `500 ${fontSize}px "IBM Plex Sans Arabic", sans-serif`;
+  const dotSize = Math.round(fontSize * 0.52);
+  const dotGap = Math.round(fontSize * 0.45);
+  const chipPadX = Math.round(fontSize * 0.85);
+  const itemGap = Math.round(fontSize * 0.75);
+
+  const rows: MeasuredLegendRow[] = [];
+  let currentItems: Array<{ label: string; color: string; width: number }> = [];
+  let currentW = 0;
+
+  for (const id of familyIds) {
+    const fam = TAJWEED_FAMILY_BY_ID.get(id);
+    if (!fam) continue;
+    const textW = ctx.measureText(fam.labelAr).width;
+    const chipW = textW + dotSize + dotGap + chipPadX * 2;
+    const nextW = currentItems.length > 0 ? currentW + itemGap + chipW : chipW;
+
+    if (currentItems.length > 0 && nextW > maxWidth) {
+      rows.push({ items: currentItems, totalWidth: currentW });
+      currentItems = [{ label: fam.labelAr, color: dark ? fam.darkColor : fam.lightColor, width: chipW }];
+      currentW = chipW;
+    } else {
+      currentItems.push({ label: fam.labelAr, color: dark ? fam.darkColor : fam.lightColor, width: chipW });
+      currentW = nextW;
+    }
+  }
+  if (currentItems.length > 0) {
+    rows.push({ items: currentItems, totalWidth: currentW });
+  }
+  ctx.restore();
+  return rows;
+}
+
+function drawTajweedLegendRows(
+  ctx: CanvasRenderingContext2D,
+  rows: readonly MeasuredLegendRow[],
+  centerX: number,
+  topY: number,
+  fontSize: number,
+  rowHeight: number,
+  rowGap: number,
+  inkColor: string,
+  accentColor: string,
+): void {
+  ctx.save();
+  ctx.font = `500 ${fontSize}px "IBM Plex Sans Arabic", sans-serif`;
+  ctx.direction = "rtl";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+
+  const dotRadius = fontSize * 0.28;
+  const dotGap = Math.round(fontSize * 0.45);
+  const chipPadX = Math.round(fontSize * 0.85);
+  const itemGap = Math.round(fontSize * 0.75);
+
+  let y = topY;
+  for (const row of rows) {
+    // Lay chips right-to-left centered on `centerX`.
+    let rightX = centerX + row.totalWidth / 2;
+    const midY = y + rowHeight / 2;
+
+    for (const item of row.items) {
+      const chipX = rightX - item.width;
+      drawRoundedRectPath(ctx, chipX, y, item.width, rowHeight, rowHeight / 2);
+      ctx.fillStyle = accentColor;
+      ctx.globalAlpha = 0.08;
+      ctx.fill();
+      ctx.strokeStyle = accentColor;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      const dotX = rightX - chipPadX - dotRadius;
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.arc(dotX, midY, dotRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = inkColor;
+      ctx.fillText(item.label, dotX - dotRadius - dotGap, midY + fontSize * 0.04);
+
+      rightX -= item.width + itemGap;
+    }
+    y += rowHeight + rowGap;
+  }
+  ctx.restore();
+}
+
 interface PreparedPageVectorSlice {
   readonly page: QvpPage;
   readonly pageNumber: number;
@@ -545,6 +657,7 @@ interface PreparedSegment {
 export async function renderAyahRangeToCanvas(
   ayahs: readonly SelectedAyah[],
   options: QuranImageExportOptions,
+  mushafDisabledTajweedFamilies: ReadonlySet<string> = new Set(),
 ): Promise<HTMLCanvasElement> {
   if (ayahs.length === 0) {
     throw new Error("لا توجد آيات محددة للتصدير.");
@@ -557,6 +670,10 @@ export async function renderAyahRangeToCanvas(
   const dark = isColorDark(options.backgroundColor);
   const inkColor = dark ? "#F5EFE6" : "#1C1917";
   const accentColor = options.accentColor;
+  const effectiveDisabledFamilies = getDisabledFamiliesForVerbosity(
+    options.tajweedVerbosity,
+    mushafDisabledTajweedFamilies,
+  );
 
   const width = EXPORT_WIDTH;
   const outerPadX = Math.round(width * 0.08);
@@ -574,8 +691,16 @@ export async function renderAyahRangeToCanvas(
 
   const pageMap = new Map<number, QvpPage>();
   const passagesToFree: QvpPassage[] = [];
+  const allUsedFamilySet = new Set<string>();
 
-  const getOrLoadPage = async (pageNumber: number): Promise<QvpPage> => {
+  const selectedAyahKeySet = new Set(
+    ordered.map((a) => `${a.surah}:${a.ayah}`),
+  );
+
+  const getOrLoadPage = async (
+    pageNumber: number,
+    forSelectedContent = true,
+  ): Promise<QvpPage> => {
     const safe = clampMushafPage(pageNumber);
     const existing = pageMap.get(safe);
     if (existing) {
@@ -586,8 +711,23 @@ export async function renderAyahRangeToCanvas(
       safe,
       inkColor,
       dark,
-      options.tajweedColors,
+      false,
     );
+    if (forSelectedContent && options.tajweedColors) {
+      const selectedWordsOnPage = new Set<number>();
+      for (const w of loaded.words) {
+        if (selectedAyahKeySet.has(`${w.surah}:${w.ayah}`)) {
+          selectedWordsOnPage.add(w.index);
+        }
+      }
+      const res = await applyTajweedToPage(loaded, safe, dark, {
+        disabledFamilies: effectiveDisabledFamilies,
+        selectedWordIndices: selectedWordsOnPage,
+      });
+      for (const id of res.usedFamilyIds) {
+        allUsedFamilySet.add(id);
+      }
+    }
     pageMap.set(safe, loaded);
     return loaded;
   };
@@ -706,7 +846,7 @@ export async function renderAyahRangeToCanvas(
       if (options.showHeader) {
         const surahMeta = SURAHS[spec.surah - 1];
         if (surahMeta) {
-          headerPage = await getOrLoadPage(surahMeta.startPage);
+          headerPage = await getOrLoadPage(surahMeta.startPage, false);
           const hdrLayout = headerPage.layout({
             viewportW: headerPage.width,
             viewportH: headerPage.height,
@@ -742,6 +882,37 @@ export async function renderAyahRangeToCanvas(
       });
     }
 
+    // Measure optional used-rules Tajweed legend below the verses
+    const usedFamilyIds = TAJWEED_FAMILIES.filter((f) =>
+      allUsedFamilySet.has(f.id),
+    ).map((f) => f.id);
+    const legendFontSize = Math.round(width * 0.017);
+    const legendRowHeight = Math.round(legendFontSize * 1.9);
+    const legendRowGap = Math.round(legendFontSize * 0.55);
+    const legendTopGap = Math.round(width * 0.038);
+    let legendRows: MeasuredLegendRow[] = [];
+    let legendBlockHeight = 0;
+
+    if (options.tajweedColors && options.showTajweedLegend && usedFamilyIds.length > 0) {
+      const measureCanvas = document.createElement("canvas");
+      const measureCtx = measureCanvas.getContext("2d");
+      if (measureCtx) {
+        legendRows = layoutTajweedLegendRows(
+          measureCtx,
+          usedFamilyIds,
+          contentWidth,
+          legendFontSize,
+          dark,
+        );
+        if (legendRows.length > 0) {
+          legendBlockHeight =
+            legendTopGap +
+            legendRows.length * legendRowHeight +
+            (legendRows.length - 1) * legendRowGap;
+        }
+      }
+    }
+
     const canvasEndFooterBlock =
       options.pageNumberMode === "canvas_end"
         ? cartoucheHeight + Math.round(width * 0.05)
@@ -764,7 +935,7 @@ export async function renderAyahRangeToCanvas(
 
     const totalHeight = Math.max(
       Math.round(width * 0.36),
-      outerPadY * 2 + bodyHeight + canvasEndFooterBlock,
+      outerPadY * 2 + bodyHeight + legendBlockHeight + canvasEndFooterBlock,
     );
 
     const canvas = document.createElement("canvas");
@@ -907,6 +1078,21 @@ export async function renderAyahRangeToCanvas(
       if (i < prepared.length - 1) {
         cursorY += segmentGap;
       }
+    }
+
+    // Optional used-rules Tajweed legend below the verses
+    if (legendRows.length > 0) {
+      drawTajweedLegendRows(
+        ctx,
+        legendRows,
+        width / 2,
+        cursorY + legendTopGap,
+        legendFontSize,
+        legendRowHeight,
+        legendRowGap,
+        inkColor,
+        accentColor,
+      );
     }
 
     // Single page-number cartouche at canvas end

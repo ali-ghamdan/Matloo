@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
 import type { HighlightedAyahTarget } from "@/components/mushaf/MushafSinglePageView";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
+import { TajweedLegendBar } from "@/components/mushaf/TajweedLegendBar";
 import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import { getSpreadPages } from "@/hooks/useReadingMode";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
@@ -14,6 +15,11 @@ export interface MushafSpreadViewProps {
   pageHeight: number;
   highlightedAyah?: HighlightedAyahTarget | null;
   onHighlightComplete?: (token: number) => void;
+  isTajweedEnabled: boolean;
+  disabledTajweedFamilies: ReadonlySet<string>;
+  onToggleTajweedFamily: (familyId: string) => void;
+  onShowAllTajweed: () => void;
+  onHideAllTajweed: () => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
@@ -53,6 +59,11 @@ export function MushafSpreadView({
   pageHeight,
   highlightedAyah = null,
   onHighlightComplete,
+  isTajweedEnabled,
+  disabledTajweedFamilies,
+  onToggleTajweedFamily,
+  onShowAllTajweed,
+  onHideAllTajweed,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   bookmarks,
@@ -107,9 +118,10 @@ export function MushafSpreadView({
   return (
     <div
       onClick={onClearSelection}
-      className="flex h-full w-full items-center justify-center overflow-hidden bg-background px-8 py-6"
+      className="flex h-full w-full flex-col items-center justify-center gap-3 overflow-auto bg-background px-8 py-4"
       aria-label={`عرض المصحف بصفحتين: الصفحة ${rightPage} والصفحة ${leftPage}`}
     >
+      <div className="flex items-start justify-center">
       <div className="flex items-start justify-center">
         {/* Odd page — right side (start in RTL) */}
         <section
@@ -130,6 +142,8 @@ export function MushafSpreadView({
                 highlightedAyah?.page === rightPage ? highlightedAyah.token : null
               }
               onHighlightComplete={onHighlightComplete}
+              isTajweedEnabled={isTajweedEnabled}
+              disabledTajweedFamilies={disabledTajweedFamilies}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
@@ -180,6 +194,8 @@ export function MushafSpreadView({
                 highlightedAyah?.page === leftPage ? highlightedAyah.token : null
               }
               onHighlightComplete={onHighlightComplete}
+              isTajweedEnabled={isTajweedEnabled}
+              disabledTajweedFamilies={disabledTajweedFamilies}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
@@ -204,6 +220,16 @@ export function MushafSpreadView({
           <QuranicPageNumber pageNumber={leftPage} onPageJump={onPageChange} />
         </section>
       </div>
+      </div>
+
+      {isTajweedEnabled && (
+        <TajweedLegendBar
+          disabledFamilies={disabledTajweedFamilies}
+          onToggleFamily={onToggleTajweedFamily}
+          onShowAll={onShowAllTajweed}
+          onHideAll={onHideAllTajweed}
+        />
+      )}
     </div>
   );
 }
