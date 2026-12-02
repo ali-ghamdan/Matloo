@@ -269,6 +269,23 @@ export function MushafPageCanvas({
         }
       }
 
+      if (
+        tasmeeOverlay.pendingWarningWordKey &&
+        !tasmeeOverlay.flaggedWords.has(tasmeeOverlay.pendingWarningWordKey)
+      ) {
+        const parts = tasmeeOverlay.pendingWarningWordKey.split(":").map(Number);
+        if (parts.length === 3) {
+          const pendingIdx = page.findWord(parts[0], parts[1], parts[2]);
+          if (pendingIdx >= 0) {
+            page.highlight([pendingIdx], {
+              mode: "band",
+              band: TASMEE_AMBER_BAND,
+              layer: 4,
+            });
+          }
+        }
+      }
+
       for (const flag of tasmeeOverlay.flaggedWords.values()) {
         const idx = page.findWord(flag.surah, flag.ayah, flag.wordNumber);
         if (idx >= 0) {

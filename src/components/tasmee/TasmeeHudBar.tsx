@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   EyeIcon,
   Loader2Icon,
@@ -20,16 +21,17 @@ export interface TasmeeHudBarProps {
   isListening: boolean;
   isPaused: boolean;
   speechDetected: boolean;
+  heardText: string;
   wordsRecited: number;
   totalWords: number;
   mistakesCount: number;
-  inspectedFlag: TasmeeFlagItem | null;
+  inspectedFlags: readonly TasmeeFlagItem[];
   error: TajweedUserError | null;
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
   onPeekWord: () => void;
-  onDismissFlag: (wordKey: string) => void;
+  onDismissFlag: (wordKey: string, ruleClass?: string) => void;
   onCloseFlagInspector: () => void;
   onDismissError: () => void;
 }
@@ -39,10 +41,11 @@ export function TasmeeHudBar({
   isListening,
   isPaused,
   speechDetected,
+  heardText,
   wordsRecited,
   totalWords,
   mistakesCount,
-  inspectedFlag,
+  inspectedFlags,
   error,
   onPause,
   onResume,
@@ -52,6 +55,15 @@ export function TasmeeHudBar({
   onCloseFlagInspector,
   onDismissError,
 }: TasmeeHudBarProps) {
+  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = transcriptScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [heardText]);
+
   const statusLabel = isStarting
     ? "جارٍ تشغيل الميكروفون..."
     : isListening
@@ -85,35 +97,80 @@ export function TasmeeHudBar({
         </div>
       )}
 
-      {inspectedFlag && (
-        <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-lg border border-border bg-popover px-3 py-2 text-[0.8125rem] text-popover-foreground shadow-lg">
-          <div className="flex-1 space-y-0.5">
-            <p className="font-medium text-foreground">
-              {getRuleLabelAr(inspectedFlag.ruleClass)}
-            </p>
+      {inspectedFlags.length > 0 && (
+        <div className="pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-[0.8125rem] text-popover-foreground shadow-lg">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-muted-foreground tabular-nums">
-              آية {inspectedFlag.ayah} · كلمة {inspectedFlag.wordNumber}
+              آية {inspectedFlags[0].ayah} · كلمة {inspectedFlags[0].wordNumber}
             </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={onCloseFlagInspector}
+              aria-label="إغلاق تفاصيل التنبيه"
+            >
+              <XIcon className="size-3.5" />
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => onDismissFlag(inspectedFlag.wordKey)}
-          >
-            تجاهل (ليس خطأ)
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onCloseFlagInspector}
-            aria-label="إغلاق تفاصيل الخطأ"
-          >
-            <XIcon className="size-3.5" />
-          </Button>
+          <div className="flex flex-col gap-1.5">
+            {inspectedFlags.map((flag) => (
+              <div
+                key={`${flag.wordKey}::${flag.ruleClass}`}
+                className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-secondary/20 px-2.5 py-1.5"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`size-2 shrink-0 rounded-full ${
+                      flag.severity === "red"
+                        ? "bg-destructive"
+                        : "bg-bookmark-multi"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-medium text-foreground">
+                    {getRuleLabelAr(flag.ruleClass)}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onDismissFlag(flag.wordKey, flag.ruleClass)}
+                >
+                  تجاهل
+                </Button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
+
+      <div
+        role="region"
+        aria-label="الكلمات المسموعة إملائياً"
+        className="pointer-events-auto flex w-full max-w-xl flex-col gap-1 rounded-xl border border-border bg-popover/95 px-3.5 py-2 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
+      >
+        <div className="flex items-center justify-between gap-2 text-[0.75rem] text-muted-foreground">
+          <span>ما سُمع من التلاوة (إملاء)</span>
+          {isListening && speechDetected && (
+            <span className="text-primary">مباشر</span>
+          )}
+        </div>
+        <div
+          ref={transcriptScrollRef}
+          aria-live="polite"
+          className="max-h-20 overflow-y-auto text-start leading-[1.7] text-foreground"
+        >
+          {heardText.length > 0 ? (
+            <p>{heardText}</p>
+          ) : (
+            <p className="text-[0.8125rem] text-muted-foreground">
+              ابدأ التلاوة لتظهر الكلمات المسموعة هنا...
+            </p>
+          )}
+        </div>
+      </div>
 
       <div
         role="region"

@@ -119,6 +119,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const [isListening, setIsListening] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [speechDetected, setSpeechDetected] = useState(false);
+  const [heardText, setHeardText] = useState<string>("");
   const [activeConfig, setActiveConfig] = useState<TasmeeStartConfig | null>(
     null,
   );
@@ -146,6 +147,16 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
   const isStartingRef = useRef<boolean>(false);
+  const completedHeardSegmentsRef = useRef<string[]>([]);
+  const currentTakeHeardRef = useRef<string>("");
+
+  const syncHeardText = useCallback(() => {
+    const parts = [
+      ...completedHeardSegmentsRef.current,
+      currentTakeHeardRef.current.trim(),
+    ].filter((segment) => segment.length > 0);
+    setHeardText(parts.join(" "));
+  }, []);
 
   const refreshHistory = useCallback(async () => {
     if (!isTauri()) {
@@ -228,6 +239,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
       setIsStarting(true);
       setIsPaused(false);
       setSpeechDetected(false);
+      currentTakeHeardRef.current = "";
       setSessionError(null);
 
       try {
@@ -269,6 +281,11 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
             break;
           }
           setSpeechDetected(Boolean(chunk.speech));
+          const decodedText = chunk.decoded.text.trim();
+          if (decodedText.length > 0) {
+            currentTakeHeardRef.current = decodedText;
+            syncHeardText();
+          }
           const snap = tracker.pushChunk(chunk);
           setCursorSnapshot(snap);
         }
@@ -278,6 +295,12 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         }
 
         const heads = await take.finish();
+        const finishedText = currentTakeHeardRef.current.trim();
+        if (finishedText.length > 0) {
+          completedHeardSegmentsRef.current.push(finishedText);
+          currentTakeHeardRef.current = "";
+          syncHeardText();
+        }
         sdkSessionRef.current = null;
         setIsListening(false);
         setSpeechDetected(false);
@@ -305,9 +328,11 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
 
         if (newFlags.length > 0) {
           setFlags((prev) => {
-            const merged = new Map(prev.map((x) => [x.wordKey, x]));
+            const merged = new Map(
+              prev.map((x) => [`${x.wordKey}::${x.ruleClass}`, x]),
+            );
             for (const item of newFlags) {
-              merged.set(item.wordKey, item);
+              merged.set(`${item.wordKey}::${item.ruleClass}`, item);
             }
             return Array.from(merged.values());
           });
@@ -339,7 +364,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         setIsStarting(false);
       }
     },
-    [],
+    [syncHeardText],
   );
 
   const startSession = useCallback(
@@ -348,6 +373,9 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
       setSummary(null);
       setFlags([]);
       setInspectedFlagKey(null);
+      completedHeardSegmentsRef.current = [];
+      currentTakeHeardRef.current = "";
+      setHeardText("");
       peeksCountRef.current = 0;
 
       try {
@@ -429,6 +457,12 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         // Ignore cancel errors on already closed sessions.
       }
     }
+    const partialText = currentTakeHeardRef.current.trim();
+    if (partialText.length > 0) {
+      completedHeardSegmentsRef.current.push(partialText);
+      currentTakeHeardRef.current = "";
+      syncHeardText();
+    }
     setIsStarting(false);
     setIsListening(false);
     setSpeechDetected(false);
@@ -443,7 +477,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         status: "paused",
       }).catch(() => {});
     }
-  }, []);
+  }, [syncHeardText]);
 
   const resumeSession = useCallback(async () => {
     if (!slice || !activeConfig || isListening || isStartingRef.current) {
@@ -500,6 +534,9 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     setTempUnmaskedAyahKey(null);
     setInspectedFlagKey(null);
     sessionRecordIdRef.current = null;
+    completedHeardSegmentsRef.current = [];
+    currentTakeHeardRef.current = "";
+    setHeardText("");
     trackerRef.current = null;
 
     void refreshHistory();
@@ -588,29 +625,41 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   );
 
   const dismissFlag = useCallback(
-    async (wordKey: string) => {
-      const target = flags.find((f) => f.wordKey === wordKey);
-      setFlags((prev) => prev.filter((f) => f.wordKey !== wordKey));
-      setSummary((prev) =>
-        prev
-          ? {
-              ...prev,
-              flags: prev.flags.filter((f) => f.wordKey !== wordKey),
-              mistakesCount: Math.max(0, prev.mistakesCount - 1),
-            }
-          : null,
+    async (wordKey: string, ruleClass?: string) => {
+      const matchesTarget = (f: TasmeeFlagItem) =>
+        f.wordKey === wordKey &&
+        (ruleClass === undefined || f.ruleClass === ruleClass);
+
+      const targets = flags.filter(matchesTarget);
+      const remainingForWord = flags.filter(
+        (f) => f.wordKey === wordKey && !matchesTarget(f),
       );
-      if (inspectedFlagKey === wordKey) {
+
+      setFlags((prev) => prev.filter((f) => !matchesTarget(f)));
+      setSummary((prev) => {
+        if (!prev) return null;
+        const nextFlags = prev.flags.filter((f) => !matchesTarget(f));
+        return {
+          ...prev,
+          flags: nextFlags,
+          mistakesCount: nextFlags.length,
+        };
+      });
+      if (inspectedFlagKey === wordKey && remainingForWord.length === 0) {
         setInspectedFlagKey(null);
       }
 
-      if (isTauri() && target?.eventId !== null && target?.eventId !== undefined) {
-        try {
-          await dismissTasmeeMistake(target.eventId);
-          void refreshHistory();
-        } catch {
-          // Ignore dismissal sync errors.
+      for (const target of targets) {
+        if (isTauri() && target.eventId !== null) {
+          try {
+            await dismissTasmeeMistake(target.eventId);
+          } catch {
+            // Ignore dismissal sync errors.
+          }
         }
+      }
+      if (isTauri() && targets.some((t) => t.eventId !== null)) {
+        void refreshHistory();
       }
     },
     [flags, inspectedFlagKey, refreshHistory],
@@ -670,7 +719,10 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     const revealedSet = new Set(cursorSnapshot?.revealedWordKeys ?? []);
     const flagMap = new Map<string, TasmeeFlagItem>();
     for (const f of flags) {
-      flagMap.set(f.wordKey, f);
+      const existing = flagMap.get(f.wordKey);
+      if (!existing || (existing.severity !== "red" && f.severity === "red")) {
+        flagMap.set(f.wordKey, f);
+      }
     }
     return {
       active: true,
@@ -685,8 +737,11 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     };
   }, [isActive, slice, activeConfig, cursorSnapshot, flags, tempUnmaskedAyahKey]);
 
-  const inspectedFlag = useMemo(
-    () => (inspectedFlagKey ? flags.find((f) => f.wordKey === inspectedFlagKey) ?? null : null),
+  const inspectedFlags = useMemo(
+    () =>
+      inspectedFlagKey
+        ? flags.filter((f) => f.wordKey === inspectedFlagKey)
+        : [],
     [flags, inspectedFlagKey],
   );
 
@@ -703,11 +758,12 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     isListening,
     isPaused,
     speechDetected,
+    heardText,
     activeConfig,
     slice,
     cursorSnapshot,
     flags,
-    inspectedFlag,
+    inspectedFlags,
     setInspectedFlagKey,
     summary,
     dismissSummary: () => setSummary(null),

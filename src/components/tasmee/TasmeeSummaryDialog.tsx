@@ -18,7 +18,7 @@ import {
 export interface TasmeeSummaryDialogProps {
   summary: TasmeeSessionSummary | null;
   onClose: () => void;
-  onDismissFlag: (wordKey: string) => void;
+  onDismissFlag: (wordKey: string, ruleClass?: string) => void;
   onJumpToPage: (page: number) => void;
 }
 
@@ -71,7 +71,7 @@ export function TasmeeSummaryDialog({
                     const surah = SURAHS[flag.surah - 1];
                     return (
                       <div
-                        key={flag.wordKey}
+                        key={`${flag.wordKey}::${flag.ruleClass}`}
                         className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/20 px-3 py-2 text-[0.8125rem]"
                       >
                         <button
@@ -96,7 +96,7 @@ export function TasmeeSummaryDialog({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => onDismissFlag(flag.wordKey)}
+                          onClick={() => onDismissFlag(flag.wordKey, flag.ruleClass)}
                         >
                           تجاهل
                         </Button>

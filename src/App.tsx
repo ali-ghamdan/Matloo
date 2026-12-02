@@ -429,16 +429,17 @@ function App() {
               isListening={tasmee.isListening}
               isPaused={tasmee.isPaused}
               speechDetected={tasmee.speechDetected}
+              heardText={tasmee.heardText}
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
               mistakesCount={tasmee.flags.length}
-              inspectedFlag={tasmee.inspectedFlag}
+              inspectedFlags={tasmee.inspectedFlags}
               error={tasmee.sessionError}
               onPause={() => void tasmee.pauseSession()}
               onResume={() => void tasmee.resumeSession()}
               onStop={() => void tasmee.stopSession()}
               onPeekWord={tasmee.peekNextWord}
-              onDismissFlag={(key) => void tasmee.dismissFlag(key)}
+              onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
               onCloseFlagInspector={() => tasmee.setInspectedFlagKey(null)}
               onDismissError={tasmee.clearSessionError}
             />
@@ -474,7 +475,9 @@ function App() {
         <TasmeeSummaryDialog
           summary={tasmee.summary}
           onClose={tasmee.dismissSummary}
-          onDismissFlag={(key) => void tasmee.dismissFlag(key)}
+          onDismissFlag={(key, ruleClass) =>
+            void tasmee.dismissFlag(key, ruleClass)
+          }
           onJumpToPage={handlePageJump}
         />
       </div>
