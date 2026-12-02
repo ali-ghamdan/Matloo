@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import {
   CheckIcon,
   CopyIcon,
@@ -18,7 +19,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import type { SelectedAyah } from "@/hooks/useAyahSelection";
+import { SURAHS } from "@/data/quran-metadata";
+import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { getAyahRange } from "@/lib/ipc";
 import {
   buildImageFilename,
   copyCanvasPngToClipboard,
@@ -43,12 +47,80 @@ interface PreviewRenderState {
   error: string | null;
 }
 
+interface EditableRange {
+  surah: number;
+  from: number;
+  to: number;
+}
+
+function getInitialRange(ayahs: readonly SelectedAyah[] | null): EditableRange {
+  if (!ayahs || ayahs.length === 0) {
+    return { surah: 1, from: 1, to: 1 };
+  }
+  const ordered = [...ayahs].sort(compareAyahs);
+  const first = ordered[0];
+  const lastSameSurah =
+    ordered.filter((a) => a.surah === first.surah).pop() ?? first;
+  return {
+    surah: first.surah,
+    from: first.ayah,
+    to: lastSameSurah.ayah,
+  };
+}
+
+function normalizeInputDigits(raw: string): number {
+  const ascii = raw
+    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
+  return Number.parseInt(ascii, 10);
+}
+
+async function resolveEditableRangeAyahs(
+  range: EditableRange,
+): Promise<SelectedAyah[]> {
+  if (isTauri()) {
+    try {
+      const rows = await getAyahRange(
+        { surah: range.surah, ayah: range.from },
+        { surah: range.surah, ayah: range.to },
+      );
+      if (rows.length > 0) {
+        return rows;
+      }
+    } catch {
+      // Fall through to metadata fallback.
+    }
+  }
+
+  const surahMeta = SURAHS[range.surah - 1];
+  const nextSurahMeta = SURAHS[range.surah];
+  const startPage = surahMeta?.startPage ?? 1;
+  const maxPage = nextSurahMeta ? nextSurahMeta.startPage : 604;
+  const out: SelectedAyah[] = [];
+  for (let ayah = range.from; ayah <= range.to; ayah += 1) {
+    const ratio =
+      surahMeta && surahMeta.ayahCount > 1
+        ? (ayah - 1) / (surahMeta.ayahCount - 1)
+        : 0;
+    const estPage = Math.min(
+      maxPage,
+      Math.max(startPage, Math.round(startPage + ratio * (maxPage - startPage))),
+    );
+    out.push({ surah: range.surah, ayah, page: estPage });
+  }
+  return out;
+}
+
 export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
   const open = ayahs !== null && ayahs.length > 0;
   const [options, setOptions] = useState<QuranImageExportOptions>(
     DEFAULT_QURAN_IMAGE_OPTIONS,
   );
   const [saveFormat, setSaveFormat] = useState<QuranImageFormat>("image/png");
+  const [rangeOverride, setRangeOverride] = useState<{
+    sourceKey: string;
+    range: EditableRange;
+  } | null>(null);
   const [renderState, setRenderState] = useState<PreviewRenderState>({
     key: null,
     url: null,
@@ -58,34 +130,71 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [isBusyAction, setIsBusyAction] = useState(false);
   const renderedCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const resolvedAyahsRef = useRef<SelectedAyah[]>([]);
 
-  const rangeTitle = useMemo(
-    () => (ayahs ? formatAyahRangeTitle(ayahs) : ""),
-    [ayahs],
-  );
+  const sourceKey = useMemo(() => {
+    if (!open || !ayahs) {
+      return "";
+    }
+    return ayahs.map((a) => `${a.surah}:${a.ayah}:${a.page}`).join(",");
+  }, [open, ayahs]);
+
+  const initialRange = useMemo(() => getInitialRange(ayahs), [ayahs]);
+  const activeRange =
+    rangeOverride && rangeOverride.sourceKey === sourceKey
+      ? rangeOverride.range
+      : initialRange;
+  const isCustomRange =
+    rangeOverride !== null && rangeOverride.sourceKey === sourceKey;
+
+  const selectedSurahMeta = SURAHS[activeRange.surah - 1] ?? SURAHS[0];
+
+  const rangeTitle = useMemo(() => {
+    if (!open || !ayahs) {
+      return "";
+    }
+    if (!isCustomRange) {
+      return formatAyahRangeTitle(ayahs);
+    }
+    const startPage = selectedSurahMeta.startPage;
+    return formatAyahRangeTitle([
+      { surah: activeRange.surah, ayah: activeRange.from, page: startPage },
+      { surah: activeRange.surah, ayah: activeRange.to, page: startPage },
+    ]);
+  }, [open, ayahs, isCustomRange, activeRange, selectedSurahMeta]);
 
   const activeRenderKey = useMemo(() => {
     if (!open || !ayahs) {
       return null;
     }
-    const ayahSignature = ayahs
-      .map((a) => `${a.surah}:${a.ayah}:${a.page}`)
-      .join(",");
-    return `${ayahSignature}|${JSON.stringify(options)}`;
-  }, [open, ayahs, options]);
+    const rangeSig = isCustomRange
+      ? `custom:${activeRange.surah}:${activeRange.from}-${activeRange.to}`
+      : `sel:${sourceKey}`;
+    return `${rangeSig}|${JSON.stringify(options)}`;
+  }, [open, ayahs, isCustomRange, activeRange, sourceKey, options]);
 
   useEffect(() => {
     if (!open || !ayahs || !activeRenderKey) {
       renderedCanvasRef.current = null;
+      resolvedAyahsRef.current = [];
       return;
     }
 
     let cancelled = false;
 
     const timerId = window.setTimeout(() => {
-      renderAyahRangeToCanvas(ayahs, options)
+      const targetPromise = isCustomRange
+        ? resolveEditableRangeAyahs(activeRange)
+        : Promise.resolve([...ayahs]);
+
+      targetPromise
+        .then((targetAyahs) => {
+          if (cancelled) return null;
+          resolvedAyahsRef.current = targetAyahs;
+          return renderAyahRangeToCanvas(targetAyahs, options);
+        })
         .then((canvas) => {
-          if (cancelled) return;
+          if (cancelled || !canvas) return;
           renderedCanvasRef.current = canvas;
           setRenderState({
             key: activeRenderKey,
@@ -109,7 +218,7 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
       cancelled = true;
       window.clearTimeout(timerId);
     };
-  }, [open, ayahs, options, activeRenderKey]);
+  }, [open, ayahs, isCustomRange, activeRange, options, activeRenderKey]);
 
   const isRendering =
     open && activeRenderKey !== null && renderState.key !== activeRenderKey;
@@ -126,9 +235,29 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
     setOptions(updater);
   };
 
+  const updateRange = (nextRange: EditableRange) => {
+    const meta = SURAHS[nextRange.surah - 1] ?? SURAHS[0];
+    const clampedFrom = Math.min(meta.ayahCount, Math.max(1, nextRange.from));
+    const clampedTo = Math.min(
+      meta.ayahCount,
+      Math.max(clampedFrom, nextRange.to),
+    );
+    setActionError(null);
+    setActionFeedback(null);
+    setRangeOverride({
+      sourceKey,
+      range: {
+        surah: meta.number,
+        from: clampedFrom,
+        to: clampedTo,
+      },
+    });
+  };
+
   const handleDialogClose = () => {
     setActionError(null);
     setActionFeedback(null);
+    setRangeOverride(null);
     onClose();
   };
 
@@ -152,12 +281,16 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
 
   const handleSave = async () => {
     const canvas = renderedCanvasRef.current;
-    if (!canvas || !ayahs) return;
+    const exportAyahs =
+      resolvedAyahsRef.current.length > 0
+        ? resolvedAyahsRef.current
+        : (ayahs ?? []);
+    if (!canvas || exportAyahs.length === 0) return;
     setIsBusyAction(true);
     setActionError(null);
     setActionFeedback(null);
     try {
-      const filename = buildImageFilename(ayahs, saveFormat);
+      const filename = buildImageFilename(exportAyahs, saveFormat);
       await downloadCanvasImage(canvas, filename, saveFormat);
       setActionFeedback("تم حفظ الصورة بنجاح");
     } catch (err: unknown) {
@@ -233,7 +366,77 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
           </div>
 
           {/* Customization Controls */}
-          <div className="flex flex-col gap-4 text-[0.8125rem]">
+          <div className="flex flex-col gap-3.5 text-[0.8125rem]">
+            {/* Editable Surah & Ayah From–To Range */}
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="quran-img-surah">نطاق الآيات</Label>
+              <select
+                id="quran-img-surah"
+                value={activeRange.surah}
+                onChange={(e) => {
+                  const nextSurah = Number(e.target.value);
+                  const meta = SURAHS[nextSurah - 1] ?? SURAHS[0];
+                  updateRange({
+                    surah: meta.number,
+                    from: 1,
+                    to: Math.min(meta.ayahCount, 5),
+                  });
+                }}
+                className="h-8 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {SURAHS.map((s) => (
+                  <option key={s.number} value={s.number}>
+                    {toArabicNumbers(s.number)}. {s.nameAr}
+                  </option>
+                ))}
+              </select>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="quran-img-from">من الآية</Label>
+                  <Input
+                    id="quran-img-from"
+                    type="number"
+                    min={1}
+                    max={selectedSurahMeta.ayahCount}
+                    value={activeRange.from}
+                    onChange={(e) => {
+                      const val = normalizeInputDigits(e.target.value);
+                      if (Number.isFinite(val)) {
+                        updateRange({
+                          surah: activeRange.surah,
+                          from: val,
+                          to: Math.max(val, activeRange.to),
+                        });
+                      }
+                    }}
+                    className="h-8 tabular-nums"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="quran-img-to">إلى الآية</Label>
+                  <Input
+                    id="quran-img-to"
+                    type="number"
+                    min={activeRange.from}
+                    max={selectedSurahMeta.ayahCount}
+                    value={activeRange.to}
+                    onChange={(e) => {
+                      const val = normalizeInputDigits(e.target.value);
+                      if (Number.isFinite(val)) {
+                        updateRange({
+                          surah: activeRange.surah,
+                          from: activeRange.from,
+                          to: val,
+                        });
+                      }
+                    }}
+                    className="h-8 tabular-nums"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="flex flex-col gap-2">
               <Label>الألوان الجاهزة</Label>
               <div className="grid grid-cols-3 gap-1.5">
@@ -344,9 +547,7 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
                     className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2.5 py-1.5"
                   >
                     <RadioGroupItem value={String(w)} />
-                    <span dir="ltr" className="tabular-nums [unicode-bidi:isolate]">
-                      {w}px
-                    </span>
+                    <span className="tabular-nums">{toArabicNumbers(w)}</span>
                   </label>
                 ))}
               </RadioGroup>
@@ -354,7 +555,7 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
 
             <div className="flex flex-col gap-1.5">
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
-                <span>إظهار عنوان السورة والآيات</span>
+                <span>إظهار اسم السورة</span>
                 <input
                   type="checkbox"
                   checked={options.showHeader}
@@ -369,7 +570,7 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
               </label>
 
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
-                <span>إظهار الإطار الزخرفي</span>
+                <span>إظهار الإطار</span>
                 <input
                   type="checkbox"
                   checked={options.showFrame}

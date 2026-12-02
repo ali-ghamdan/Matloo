@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { MUSHAF_MAX_PAGE, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
 import { cn } from "@/lib/utils";
 
@@ -144,7 +145,7 @@ export function QuranicPageNumber({
         <button
           type="button"
           onClick={startEditing}
-          aria-label={`الصفحة ${pageNumber}، اضغط للانتقال إلى صفحة أخرى`}
+          aria-label={`الصفحة ${toArabicNumbers(pageNumber)}، اضغط للانتقال إلى صفحة أخرى`}
           className={cn(
             "group relative flex h-9 w-28 cursor-pointer items-center justify-center rounded-md",
             "text-[0.8125rem] leading-[1.45] font-medium tabular-nums text-muted-foreground",
@@ -153,7 +154,7 @@ export function QuranicPageNumber({
           )}
         >
           <QuranicMedallionFrame />
-          <span className="relative z-10">{pageNumber}</span>
+          <span className="relative z-10">{toArabicNumbers(pageNumber)}</span>
         </button>
       )}
     </div>

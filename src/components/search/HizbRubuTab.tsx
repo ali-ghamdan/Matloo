@@ -10,6 +10,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { RUBU_LIST, type RubuMeta } from "@/data/hizb-metadata";
 import { normalizeArabicFilter, SURAH_BY_NUMBER } from "@/data/quran-metadata";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 
 export interface AyahTeleportTarget {
   surah: number;
@@ -110,7 +111,7 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
             </EmptyMedia>
             <EmptyTitle>لا توجد أحزاب أو أرباع مطابقة</EmptyTitle>
             <EmptyDescription>
-              ابحث برقم الحزب (1–60) أو اسم السورة أو أول كلمات الربع.
+              ابحث برقم الحزب (١–٦٠) أو اسم السورة أو أول كلمات الربع.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -122,8 +123,10 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
     <ScrollArea className="h-[340px]">
       <div className="flex flex-col gap-1 p-2">
         <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
-          <span>الأحزاب والأرباع (60 حزباً · 240 ربعاً)</span>
-          <span className="tabular-nums">{filteredItems.length}</span>
+          <span>الأحزاب والأرباع (٦٠ حزباً · ٢٤٠ ربعاً)</span>
+          <span className="tabular-nums">
+            {toArabicNumbers(filteredItems.length)}
+          </span>
         </div>
 
         {filteredItems.map((item) => (
@@ -143,7 +146,7 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
               <div className="flex min-w-0 items-center gap-2">
                 <RubuCircleIcon quarterInHizb={item.quarterInHizb} />
                 <span className="font-medium text-primary">
-                  الحزب {item.hizb}
+                  الحزب {toArabicNumbers(item.hizb)}
                 </span>
                 <span className="text-muted-foreground">·</span>
                 <span className="truncate text-popover-foreground">
@@ -151,14 +154,14 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
                 </span>
               </div>
               <span className="shrink-0 text-muted-foreground">
-                ص {item.startPage}
+                ص {toArabicNumbers(item.startPage)}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] text-muted-foreground">
               <span className="truncate">{item.snippet}...</span>
               <span className="shrink-0 tabular-nums">
-                {item.surahName} ({item.ayah})
+                {item.surahName} ({toArabicNumbers(item.ayah)})
               </span>
             </div>
           </button>

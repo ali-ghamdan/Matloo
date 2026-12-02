@@ -9,6 +9,7 @@ import {
   normalizeArabicFilter,
   SURAHS,
 } from "@/data/quran-metadata";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { cn } from "@/lib/utils";
 
 export interface SidebarIndexTabProps {
@@ -84,7 +85,7 @@ export function SidebarIndexTab({
                 السور
               </h2>
               <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                {filteredSurahs.length}
+                {toArabicNumbers(filteredSurahs.length)}
               </span>
             </div>
 
@@ -117,7 +118,7 @@ export function SidebarIndexTab({
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-[0.8125rem] leading-[1.45] font-medium tabular-nums text-muted-foreground">
-                          {surah.number}
+                          {toArabicNumbers(surah.number)}
                         </span>
                         <div className="flex min-w-0 flex-col">
                           <span className="truncate text-[0.9375rem] leading-[1.6] font-medium text-sidebar-foreground">
@@ -125,13 +126,13 @@ export function SidebarIndexTab({
                           </span>
                           <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
                             {surah.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
-                            {surah.ayahCount} آية
+                            {toArabicNumbers(surah.ayahCount)} آية
                           </span>
                         </div>
                       </div>
 
                       <span className="shrink-0 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                        ص {surah.startPage}
+                        ص {toArabicNumbers(surah.startPage)}
                       </span>
                     </button>
                   );
@@ -146,7 +147,7 @@ export function SidebarIndexTab({
                 الأجزاء
               </h2>
               <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                {JUZ_LIST.length}
+                {toArabicNumbers(JUZ_LIST.length)}
               </span>
             </div>
 
@@ -175,7 +176,7 @@ export function SidebarIndexTab({
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-[0.8125rem] leading-[1.45] font-medium tabular-nums text-muted-foreground">
-                        {juz.number}
+                        {toArabicNumbers(juz.number)}
                       </span>
                       <span className="truncate text-[0.9375rem] leading-[1.6] font-medium text-sidebar-foreground">
                         {juz.nameAr}
@@ -183,7 +184,7 @@ export function SidebarIndexTab({
                     </div>
 
                     <span className="shrink-0 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                      ص {juz.startPage}
+                      ص {toArabicNumbers(juz.startPage)}
                     </span>
                   </button>
                 );

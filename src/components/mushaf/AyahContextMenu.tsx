@@ -23,6 +23,7 @@ import {
   toAyahKey,
   type SelectedAyah,
 } from "@/hooks/useAyahSelection";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { BookmarkWithItems } from "@/lib/ipc";
 
 export interface AyahContextMenuProps {
@@ -106,7 +107,7 @@ export function AyahContextMenu({
 
   const copyLabel =
     selectedAyahs.length > 1
-      ? `نسخ الآيات (${selectedAyahs.length})`
+      ? `نسخ الآيات (${toArabicNumbers(selectedAyahs.length)})`
       : "نسخ الآية";
 
   return (
@@ -260,7 +261,7 @@ export function AyahContextMenu({
                         </span>
                         {partiallyChecked && (
                           <span className="text-[0.75rem] tabular-nums text-muted-foreground">
-                            ({matchedCount}/{selectedAyahs.length})
+                            ({toArabicNumbers(matchedCount)}/{toArabicNumbers(selectedAyahs.length)})
                           </span>
                         )}
                       </ContextMenuCheckboxItem>

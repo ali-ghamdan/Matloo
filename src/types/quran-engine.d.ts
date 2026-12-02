@@ -96,6 +96,77 @@ declare module "@quran.ws/engine" {
     reverse?: boolean;
   }
 
+  export interface QvpDecoration {
+    index: number;
+    decoration: number;
+    surah: number;
+    ayah: number;
+    line: number;
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    text: string;
+    firstPath: number;
+    nPaths: number;
+  }
+
+  export interface QvpSurahHeader {
+    decoration: number;
+    surah: number;
+    line: number;
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    titleX0: number;
+    titleY0: number;
+    titleX1: number;
+    titleY1: number;
+  }
+
+  export interface QvpPassageSpec {
+    width?: number;
+    scale?: number;
+    lineSpacing?: number;
+    padding?: number;
+    align?: "right" | "center" | "centre" | "justified";
+    maxRows?: number;
+    keepAyahMark?: boolean;
+    omitAyahMarks?: boolean;
+    ellipsisWidth?: number;
+    maxStretch?: number;
+  }
+
+  export interface QvpPassageDraw {
+    page: number;
+    path: number;
+    placement: number;
+  }
+
+  export interface QvpPassageLayout {
+    width: number;
+    height: number;
+    scale: number;
+    lineSpacing: number;
+    isTruncated: boolean;
+    rows: Array<{ x0: number; y0: number; x1: number; y1: number; baseline: number }>;
+    draws: QvpPassageDraw[];
+    placements: Array<{ dx: number; dy: number; kx: number; ky: number }>;
+  }
+
+  export class QvpPassage {
+    readonly ayahs: Array<{ surah: number; ayah: number; text: string }>;
+    readonly lineSpacing: number;
+    currentLayout: QvpPassageLayout | null;
+
+    free(): void;
+    layout(spec?: QvpPassageSpec): QvpPassageLayout | null;
+    styledDrawList(
+      pages: QvpPage[] | Map<number, QvpPage> | Record<number, QvpPage>,
+    ): QvpPassageDraw[];
+  }
+
   export class QvpPage {
     readonly width: number;
     readonly height: number;
@@ -108,9 +179,12 @@ declare module "@quran.ws/engine" {
     readonly lineSpacing: number;
     readonly defaultInk: number;
     currentLayout: QvpLayout | null;
+    readonly decorations: QvpDecoration[];
 
     free(): void;
     buildPaths(): Path2D[];
+    pathEvenOdd(index: number): boolean;
+    surahHeaders(): QvpSurahHeader[];
     layout(spec: QvpLayoutSpec): QvpLayout;
     setDefaultColor(color: string | number): void;
     theme(options: QvpThemeOptions): number;
@@ -154,11 +228,24 @@ declare module "@quran.ws/engine" {
     version(): string;
     formatVersion(): number;
     loadPage(bytes: Uint8Array): QvpPage;
+    loadPassage(
+      pages: QvpPage[],
+      surah: number,
+      from: number,
+      to?: number,
+    ): QvpPassage;
+    loadBasmalah(pages: QvpPage[], surah: number): QvpPassage;
   }
 
   export class CanvasRenderer {
     constructor(canvas: HTMLCanvasElement);
     draw(page: QvpPage, view: QvpView, dpr: number): void;
+    static drawPassage(
+      ctx: CanvasRenderingContext2D,
+      layout: QvpPassageLayout,
+      pages: Map<number, QvpPage> | Record<number, QvpPage>,
+      options?: { x?: number; y?: number; dpr?: number; ink?: string | number; draws?: QvpPassageDraw[] },
+    ): void;
   }
 
   export const wasmUrl: URL;

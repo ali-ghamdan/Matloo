@@ -22,6 +22,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SURAHS } from "@/data/quran-metadata";
 import type { ModelStatus, TasmeeStartConfig } from "@/hooks/useTasmeeSession";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type {
   TasmeeMaskStyle,
   TasmeeMode,
@@ -175,7 +176,7 @@ export function TasmeeSetupDialog({
                 >
                   {SURAHS.map((s) => (
                     <option key={s.number} value={s.number}>
-                      {s.number}. {s.nameAr}
+                      {toArabicNumbers(s.number)}. {s.nameAr}
                     </option>
                   ))}
                 </select>
@@ -260,7 +261,7 @@ export function TasmeeSetupDialog({
               <div className="space-y-4">
                 <section className="space-y-2">
                   <h3 className="text-[0.8125rem] font-semibold text-muted-foreground">
-                    المواضع الضعيفة ({weakSpots.length})
+                    المواضع الضعيفة ({toArabicNumbers(weakSpots.length)})
                   </h3>
                   {weakSpots.length === 0 ? (
                     <p className="text-[0.8125rem] text-muted-foreground">
@@ -270,7 +271,7 @@ export function TasmeeSetupDialog({
                     <div className="space-y-1.5">
                       {weakSpots.map((spot) => {
                         const surahName =
-                          SURAHS[spot.surah - 1]?.nameAr ?? `سورة ${spot.surah}`;
+                          SURAHS[spot.surah - 1]?.nameAr ?? `سورة ${toArabicNumbers(spot.surah)}`;
                         const page =
                           spot.pageNumber ?? SURAHS[spot.surah - 1]?.startPage ?? 1;
                         return (
@@ -288,10 +289,12 @@ export function TasmeeSetupDialog({
                             className="flex w-full items-center justify-between rounded-md border border-border bg-secondary/30 px-3 py-2 text-start text-[0.8125rem] hover:bg-accent"
                           >
                             <span>
-                              {surahName} — آية {spot.ayah} (كلمة {spot.wordIndex})
+                              {surahName} — آية {toArabicNumbers(spot.ayah)} (كلمة{" "}
+                              {toArabicNumbers(spot.wordIndex)})
                             </span>
                             <span className="text-muted-foreground tabular-nums">
-                              أخطاء: {spot.mistakeCount} · تلميحات: {spot.peekCount}
+                              أخطاء: {toArabicNumbers(spot.mistakeCount)} · تلميحات:{" "}
+                              {toArabicNumbers(spot.peekCount)}
                             </span>
                           </button>
                         );
@@ -302,7 +305,7 @@ export function TasmeeSetupDialog({
 
                 <section className="space-y-2">
                   <h3 className="text-[0.8125rem] font-semibold text-muted-foreground">
-                    أحدث الجلسات ({recentSessions.length})
+                    أحدث الجلسات ({toArabicNumbers(recentSessions.length)})
                   </h3>
                   {recentSessions.length === 0 ? (
                     <p className="text-[0.8125rem] text-muted-foreground">
@@ -313,17 +316,19 @@ export function TasmeeSetupDialog({
                       {recentSessions.map((sess) => {
                         const surahName =
                           SURAHS[sess.startSurah - 1]?.nameAr ??
-                          `سورة ${sess.startSurah}`;
+                          `سورة ${toArabicNumbers(sess.startSurah)}`;
                         return (
                           <div
                             key={sess.id}
                             className="flex items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2 text-[0.8125rem]"
                           >
                             <span>
-                              {surahName} ({sess.startAyah}–{sess.endAyah})
+                              {surahName} ({toArabicNumbers(sess.startAyah)}–
+                              {toArabicNumbers(sess.endAyah)})
                             </span>
                             <span className="text-muted-foreground tabular-nums">
-                              كلمات: {sess.wordsRecited} · أخطاء: {sess.mistakesCount}
+                              كلمات: {toArabicNumbers(sess.wordsRecited)} · أخطاء:{" "}
+                              {toArabicNumbers(sess.mistakesCount)}
                             </span>
                           </div>
                         );

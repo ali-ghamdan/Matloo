@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SURAH_BY_NUMBER } from "@/data/quran-metadata";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { searchVerses, type VerseSearchResult } from "@/lib/ipc";
 
 export interface VersesSearchTabProps {
@@ -146,12 +147,14 @@ export function VersesSearchTab({
       <div className="flex flex-col gap-1 p-2">
         <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
           <span>نتائج البحث</span>
-          <span className="tabular-nums">{snapshot.results.length}</span>
+          <span className="tabular-nums">
+            {toArabicNumbers(snapshot.results.length)}
+          </span>
         </div>
 
         {snapshot.results.map((result) => {
           const surah = SURAH_BY_NUMBER.get(result.surah);
-          const surahName = surah ? surah.nameAr : `سورة ${result.surah}`;
+          const surahName = surah ? surah.nameAr : `سورة ${toArabicNumbers(result.surah)}`;
 
           return (
             <button
@@ -162,9 +165,9 @@ export function VersesSearchTab({
             >
               <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
                 <span className="font-medium text-primary">
-                  {surahName} · آية {result.ayah}
+                  {surahName} · آية {toArabicNumbers(result.ayah)}
                 </span>
-                <span>ص {result.page}</span>
+                <span>ص {toArabicNumbers(result.page)}</span>
               </div>
               <p className="line-clamp-2 text-[0.9375rem] leading-[1.6] text-popover-foreground">
                 {result.textDisplay}

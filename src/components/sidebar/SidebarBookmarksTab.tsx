@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SURAH_BY_NUMBER } from "@/data/quran-metadata";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type {
   BookmarkItem,
   BookmarkType,
@@ -49,8 +50,8 @@ export interface SidebarBookmarksTabProps {
 
 function formatBookmarkLocation(item: BookmarkItem): string {
   const surah = SURAH_BY_NUMBER.get(item.surah);
-  const surahLabel = surah ? surah.nameAr : `سورة ${item.surah}`;
-  return `${surahLabel} · آية ${item.ayah}`;
+  const surahLabel = surah ? surah.nameAr : `سورة ${toArabicNumbers(item.surah)}`;
+  return `${surahLabel} · آية ${toArabicNumbers(item.ayah)}`;
 }
 
 export function SidebarBookmarksTab({
@@ -139,7 +140,7 @@ export function SidebarBookmarksTab({
                   فواصل متحركة
                 </h2>
                 <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                  {singleBookmarks.length}
+                  {toArabicNumbers(singleBookmarks.length)}
                 </span>
               </div>
 
@@ -184,7 +185,7 @@ export function SidebarBookmarksTab({
                             </span>
                             <span className="truncate text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
                               {activeItem
-                                ? `${formatBookmarkLocation(activeItem)} · ص ${activeItem.page}`
+                                ? `${formatBookmarkLocation(activeItem)} · ص ${toArabicNumbers(activeItem.page)}`
                                 : "غير معيّن على آية بعد"}
                             </span>
                           </div>
@@ -225,7 +226,7 @@ export function SidebarBookmarksTab({
                   فواصل متعددة
                 </h2>
                 <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                  {multiBookmarks.length}
+                  {toArabicNumbers(multiBookmarks.length)}
                 </span>
               </div>
 
@@ -251,7 +252,7 @@ export function SidebarBookmarksTab({
                             {bookmark.name}
                           </span>
                           <span className="shrink-0 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                            ({bookmark.items.length})
+                            ({toArabicNumbers(bookmark.items.length)})
                           </span>
                         </div>
 
@@ -301,7 +302,7 @@ export function SidebarBookmarksTab({
                                 {formatBookmarkLocation(item)}
                               </span>
                               <span className="shrink-0 tabular-nums text-muted-foreground">
-                                ص {item.page}
+                                ص {toArabicNumbers(item.page)}
                               </span>
                             </button>
                           ))}

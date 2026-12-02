@@ -14,6 +14,7 @@ import {
   getRuleLabelAr,
   type TasmeeSessionSummary,
 } from "@/hooks/useTasmeeSession";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 
 export interface TasmeeSummaryDialogProps {
   summary: TasmeeSessionSummary | null;
@@ -47,19 +48,19 @@ export function TasmeeSummaryDialog({
               <div className="rounded-md border border-border bg-secondary/30 p-2.5">
                 <p className="text-[0.8125rem] text-muted-foreground">الكلمات</p>
                 <p className="text-[1.125rem] font-semibold tabular-nums">
-                  {summary.wordsRecited}/{summary.totalWords}
+                  {toArabicNumbers(summary.wordsRecited)}/{toArabicNumbers(summary.totalWords)}
                 </p>
               </div>
               <div className="rounded-md border border-border bg-secondary/30 p-2.5">
                 <p className="text-[0.8125rem] text-muted-foreground">التنبيهات</p>
                 <p className="text-[1.125rem] font-semibold text-destructive tabular-nums">
-                  {summary.mistakesCount}
+                  {toArabicNumbers(summary.mistakesCount)}
                 </p>
               </div>
               <div className="rounded-md border border-border bg-secondary/30 p-2.5">
                 <p className="text-[0.8125rem] text-muted-foreground">التلميحات</p>
                 <p className="text-[1.125rem] font-semibold tabular-nums">
-                  {summary.peeksCount}
+                  {toArabicNumbers(summary.peeksCount)}
                 </p>
               </div>
             </div>
@@ -85,8 +86,9 @@ export function TasmeeSummaryDialog({
                           className="text-start hover:underline"
                         >
                           <p className="font-medium text-foreground">
-                            {surah?.nameAr ?? `سورة ${flag.surah}`} — آية{" "}
-                            {flag.ayah} (كلمة {flag.wordNumber})
+                            {surah?.nameAr ?? `سورة ${toArabicNumbers(flag.surah)}`} — آية{" "}
+                            {toArabicNumbers(flag.ayah)} (كلمة{" "}
+                            {toArabicNumbers(flag.wordNumber)})
                           </p>
                           <p className="text-muted-foreground">
                             {getRuleLabelAr(flag.ruleClass)}

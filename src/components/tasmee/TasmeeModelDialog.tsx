@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { ModelStatus } from "@/hooks/useTasmeeSession";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type {
   TajweedDownloadProgress,
   TajweedStorageSummary,
@@ -27,7 +28,7 @@ export interface TasmeeModelDialogProps {
 }
 
 function formatMegabytes(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} ميجابايت`;
+  return `${toArabicNumbers((bytes / (1024 * 1024)).toFixed(1))} ميجابايت`;
 }
 
 export function TasmeeModelDialog({
@@ -73,7 +74,7 @@ export function TasmeeModelDialog({
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[0.8125rem] text-muted-foreground tabular-nums">
                 <span>جارٍ تنزيل النموذج والتحقق منه...</span>
-                <span>{progress.percent}%</span>
+                <span>{toArabicNumbers(progress.percent)}٪</span>
               </div>
               <div
                 role="progressbar"

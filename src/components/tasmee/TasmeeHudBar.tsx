@@ -14,6 +14,7 @@ import {
   getRuleLabelAr,
   type TasmeeFlagItem,
 } from "@/hooks/useTasmeeSession";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { TajweedUserError } from "@/lib/tajweedformer";
 
 export interface TasmeeHudBarProps {
@@ -101,7 +102,8 @@ export function TasmeeHudBar({
         <div className="pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-[0.8125rem] text-popover-foreground shadow-lg">
           <div className="flex items-center justify-between gap-2">
             <p className="text-muted-foreground tabular-nums">
-              آية {inspectedFlags[0].ayah} · كلمة {inspectedFlags[0].wordNumber}
+              آية {toArabicNumbers(inspectedFlags[0].ayah)} · كلمة{" "}
+              {toArabicNumbers(inspectedFlags[0].wordNumber)}
             </p>
             <Button
               type="button"
@@ -193,11 +195,11 @@ export function TasmeeHudBar({
           <MicIcon className="size-4 text-primary" />
           <span className="font-medium">{statusLabel}</span>
           <span className="text-muted-foreground tabular-nums">
-            {wordsRecited}/{totalWords}
+            {toArabicNumbers(wordsRecited)}/{toArabicNumbers(totalWords)}
           </span>
           {mistakesCount > 0 && (
             <span className="text-destructive tabular-nums">
-              · {mistakesCount} تنبيه
+              · {toArabicNumbers(mistakesCount)} تنبيه
             </span>
           )}
         </div>
