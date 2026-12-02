@@ -2,43 +2,82 @@
 
 [العربية](./README.md) | **English**
 
-An offline-first, cross-platform desktop Quran reader (**Hafs**) built with **Tauri v2**, **React**, **TypeScript**, **Tailwind CSS v4**, **shadcn/ui**, **SQLite**, and **[Quran Engine (`@quran.ws/engine`)](https://github.com/quran-ws/quran-engine)**.
+[![Version](https://img.shields.io/github/v/tag/ali-ghamdan/Matloo?label=version)](https://github.com/ali-ghamdan/Matloo/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/ali-ghamdan/Matloo/ci.yml?branch=main&label=CI)](https://github.com/ali-ghamdan/Matloo/actions/workflows/ci.yml)
+[![License: Waqf-2.0](https://img.shields.io/badge/license-Waqf--2.0-2d6a4f)](./LICENSE-EN.txt)
 
-Designed for calm, distraction-free Arabic RTL reading in a warm dark theme (**Warm Night Mushaf Paper**) on **Windows**, **macOS**, and **Linux**.
+Read the Hafs Mushaf and test your Quran memorization completely on-device — no cloud audio uploads, no subscriptions, and zero background network requests.
 
----
+Built with **Tauri v2**, **React**, **SQLite**, and [`@quran.ws/engine`](https://github.com/quran-ws/quran-engine) (**Arabic-only RTL UI**, dark theme) for **Linux**, **Windows**, and **macOS**. **Status:** experimental preview (`v0.3.0`, Linux-tested primarily). **License:** [Waqf-2.0](./LICENSE-EN.txt) & [Quran-Lab NPL-1.3](./THIRD_PARTY_NOTICES.md) (non-profit/waqf).
 
-## Features (MVP v0.1)
+![Matloo (متلو) dark banner](./docs/assets/banner.jpg)
 
-- **100% Offline:** Zero runtime network requests. The Hafs vector Mushaf, normalized Arabic search index, and `IBM Plex Sans Arabic` font files ship bundled locally.
-- **Lossless Vector Mushaf Rendering:** Powered by `@quran.ws/engine` for sharp calligraphy on standard and HiDPI desktop displays.
-- **Responsive 1-Page & 2-Page Reading:**
-  - Narrow window (`< 1024px`): continuous vertical PDF-like scroll locked at `100%` scale.
-  - Wide window (`>= 1024px`): paginated RTL open-book spread (odd page right, even page left) with `←` (next 2 pages) and `→` (previous 2 pages) keyboard navigation.
-- **Under-Page Editable Page Number:** Centered beneath each page inside a custom Quranic ornamental medallion (`1–604`) for direct page jumps.
-- **Session Continuity:** Automatically persists your last viewed page in local SQLite and opens directly to it (defaults to Page `1` on first launch).
-- **Minimal Desktop Chrome & Floating Sidebar:**
-  - Slim `40px` custom Tauri titlebar with OS window controls, sidebar toggle (`Ctrl/Cmd+B`), center search popover, and quick Bookmarks trigger.
-  - Right-anchored floating sidebar (**Index**: Surah filter, 114 Surahs, 30 Juz; **Bookmarks**: Single & Multi bookmarks) that overlays without shifting the Mushaf.
-- **Ayah Selection, Context Menu & Dual-Mode Bookmarks:**
-  - `Click` selects a single ayah; `Shift+Click` multi-selects ayahs (including across spread pages); `Escape` or clicking outside clears selection.
-  - `Right-Click` opens an RTL context menu to copy full Uthmanic ayah text (`نسخ الآية` / `نسخ الآيات`), assign colored **Single-Bookmarks (`فاصل متحرك`)** atomically, or toggle **Multi-Bookmarks (`فاصل متعدد`)**.
-  - Bookmarked ayahs display subtle translucent on-page highlight tints.
-- **Offline Normalized Arabic Search:** Search verses without tashkeel/diacritics (`أ إ آ ٱ` → `ا`, `ة` → `ه`, `ى` → `ي`) or browse/filter all 60 Hizbs and 240 quarters (`الأحزاب والأرباع`).
+![Matloo two-page Mushaf during Local AI Tasmee' with masked words and bottom HUD](./docs/assets/feature-tasmee.webp)
 
 ---
 
-## Downloads
+## Why Matloo
 
-Pre-built desktop installers are published automatically on [GitHub Releases](https://github.com/ali-ghamdan/Matloo/releases) whenever a version tag (`v*`) is pushed:
-
-| Platform | Architectures | Packages |
+| Alternative | Pick it instead if you need… | Why pick Matloo |
 | :--- | :--- | :--- |
-| **Windows** | `x86_64`, `ARM64` | `.exe` (NSIS) |
-| **macOS** | Apple Silicon (`aarch64`), Intel (`x86_64`) | `.dmg` |
-| **Linux** | `x86_64`, `ARM64` | `.deb`, `.rpm`, `.AppImage` |
+| **Tarteel AI** | Mobile apps or mature multi-accent tracking today. | Desktop (`Tauri v2`), local **TajweedFormer v4** (`~55.5 MB` once) — no cloud audio or subscription. |
+| **Ayat / Quran Companion / Zekr** | Tafsir, translations, multi-riwayat, or Qari audio. | On-device AI Tasmee' (word masking, mistake flags, weak spots) + vector Hafs Mushaf. |
+| **Quran.com / PDFs** | Zero install in a browser. | Bundled SQLite workspace (`~103 MB` Mushaf + `3.0 MB` text), zero reading traffic. |
 
-> **macOS note:** Releases are currently ad-hoc signed. If macOS Gatekeeper warns on first launch, right-click the app in Applications and choose **Open** (or allow it under **System Settings → Privacy & Security**).
+**Not built:** Hafs-only; no tafsir, translations, audio playback, zoom, or mobile builds.
+
+---
+
+## Status & Licensing
+
+- **Preview:** Experimental (`v0.3.0`, Linux-tested primarily; breaking changes possible).
+- **Tasmee' backend:** Native `tajweedformer-c 4.0.3` + `cpal` on **Linux/Windows `x86_64`**; `@quran-lab/tajweedformer` Web SDK on **macOS** and **ARM64**.
+- **Offline & NPL-1.3:** Reading, search, bookmarks, Tajweed colors, and export use zero network. Tasmee' fetches `~55.5 MB` once from Quran Lab; automated feedback is a practice aid only — not a religious ruling or teacher substitute.
+
+---
+
+## Download & First Run
+
+Preview bundles publish to [GitHub Releases](https://github.com/ali-ghamdan/Matloo/releases) on `v*` tags:
+
+| OS | Targets & Packages | Tasmee' Backend |
+| :--- | :--- | :--- |
+| **Linux** *(primary)* | `x86_64`, `ARM64` (`.deb`, `.rpm`, `.AppImage`) | Native (`x86_64`), Web SDK (`ARM64`) |
+| **Windows** *(preview)* | `x86_64`, `ARM64` (`.exe` NSIS) | Native (`x86_64`), Web SDK (`ARM64`) |
+| **macOS** *(preview)* | `aarch64`, `x86_64` (`.dmg`, right-click → Open) | Web SDK fallback |
+
+Opens offline to Page `1` (restores last page later); click the mic icon to download the `~55.5 MB` model once.
+
+---
+
+## Build from Source
+
+Requires **Node.js (LTS)**, **pnpm 10**, and **Rust `>= 1.92`**. Frontend lint/tests/build run directly; Rust tests and `tauri dev` on Linux/Windows `x86_64` need `src-tauri/vendor/` + `.env.quranlab` first ([`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md)).
+
+```bash
+pnpm install --frozen-lockfile
+pnpm lint && node --test src/lib/tasmee-feedback.test.ts && pnpm build
+cargo test --manifest-path src-tauri/Cargo.toml   # expects 22 Rust tests to pass
+pnpm tauri dev
+```
+
+---
+
+## Features (`v0.3.0`)
+
+- **Local AI Tasmee' (`TajweedFormer v4`):** Choose **Strict Hide** (`blur` or full word hiding), **Testing**, or **Follow-Along** over any Surah or ayah range. Tracks active cursor, flags mistakes with calibrated sensitivity profiles plus opt-in experimental Qalqalah/verse checks, and records weak spots locally (`Strict Hide` and `Testing` sessions only, excluding dismissed false positives).
+- **Responsive Vector Mushaf:** Lossless `@quran.ws/engine` rendering in a **Warm Night Mushaf Paper** dark RTL UI. Narrow windows (`< 1024px`) scroll vertically at `100%` scale; wide windows (`>= 1024px`) show a paginated 2-page RTL spread with an editable under-page page number (`1–604`).
+- **Tajweed Color-Coding:** Toggleable per-letter Tajweed highlighting across the Mushaf canvas with a rule legend below each page.
+
+![Matloo two-page opening spread of Surah Al-Fatihah and Al-Baqarah with Tajweed rule color-coding and legend bar enabled](./docs/assets/feature-tajweed.webp)
+
+- **Dual Bookmarks & Normalized Search:** Floating right sidebar (`Ctrl+B` / `Cmd+B`) with Surahs/Juz index and color-coded **Single** (atomic move) & **Multi** bookmarks. Center search matches Arabic without tashkeel/tatweel (`أ إ آ ٱ` → `ا`, `ة` → `ه`, `ى` → `ي`) and browses all 60 Hizbs / 240 quarters.
+
+![Matloo spread on Surah Al-Anbiya with the floating right-hand Bookmarks sidebar open and green/teal translucent ayah highlights on the canvas](./docs/assets/feature-bookmarks.webp)
+
+- **Copy Ayah as Text or Image:** Right-click any selected ayah (or `Shift+Click` range) to copy Uthmanic text or open **Copy as Image** (`PNG`, `JPEG`, `WebP`) with customizable light/dark themes, borders, and optional Tajweed legend.
+
+![Matloo Copy Ayahs as Image dialog showing Surah An-Nas rendered on a crisp white card preview with theme presets, Tajweed legend, and JPEG/PNG/WebP export buttons](./docs/assets/feature-copy-image.webp)
 
 ---
 
@@ -47,63 +86,21 @@ Pre-built desktop installers are published automatically on [GitHub Releases](ht
 | Action | Shortcut |
 | :--- | :--- |
 | Toggle floating sidebar | `Ctrl+B` / `Cmd+B` |
-| Next spread (2-page mode) | `←` |
-| Previous spread (2-page mode) | `→` |
-| Select single ayah | `Click` |
-| Multi-select ayahs | `Shift+Click` |
-| Open ayah context menu | `Right-Click` |
+| Next / previous 2 pages (spread mode) | `←` / `→` |
+| Select single / range of ayahs | `Click` / `Shift+Click` |
+| Open ayah context menu (copy text/image, bookmarks) | `Right-Click` |
+| Peek next word / next ayah first word (during Tasmee') | `Space` / `Shift+Space` |
+| Temporarily unmask active ayah (during Tasmee') | Hold `Tab` |
 | Clear selection / close search | `Escape` |
 
 ---
 
-## Development
+## Roadmap & License
 
-### Prerequisites
+Planned milestones (details in [`docs/IMPLEMENTATION.md`](./docs/IMPLEMENTATION.md) and [`DESIGN.md`](./DESIGN.md)):
 
-- **Node.js** (LTS) & **pnpm** (`v10`)
-- **Rust** (`>= 1.92`, `stable` toolchain)
-- Platform prerequisites for [Tauri v2](https://v2.tauri.app/start/prerequisites/) (on Ubuntu/Debian: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils`)
+- **Next — Resource Manager & Multi-Riwayat:** On-demand downloads for additional Quranic riwayat layouts.
+- **Later — Study Layer & Audio:** Classical tafsir and linguistic analysis, followed by offline/downloadable recitations with word/letter highlighting.
+- **Future — Mobile:** iOS & Android builds via Tauri after desktop stabilizes.
 
-### Commands
-
-```bash
-# Install frontend dependencies
-pnpm install
-
-# Run desktop app in development mode
-pnpm tauri dev
-
-# Lint and build frontend
-pnpm lint
-pnpm build
-
-# Run Rust backend unit tests
-cargo test --manifest-path src-tauri/Cargo.toml
-
-# Build production desktop bundle for the current OS
-pnpm tauri build
-```
-
----
-
-## Roadmap
-
-See [`docs/IMPLEMENTATION.md`](./docs/IMPLEMENTATION.md) and [`DESIGN.md`](./DESIGN.md) for the implementation plan and design specification:
-
-- **v0.2 (Next) — Local AI Tasmee' (TajweedFormer v4):** On-device memorization testing powered by [`@quran-lab/tajweedformer`](https://sdk.quranlab.ai/docs/quickstart/web) (word-by-word masking and reveal on the Mushaf canvas, calibrated mistake detection, desktop peek shortcuts, and SQLite weak-spot tracking) with a one-time ~55.5 MB SDK model download and offline reuse.
-- **v0.3 — Resource Manager & Multi-Riwayat:** On-demand downloads for additional Quranic riwayat layouts.
-- **v0.4 — Scholarly Study Layer:** Classical tafsir books and linguistic morphology/syntax integration.
-- **v0.5 — Precision Audio:** Offline/downloadable recitations with word- and letter-level highlighting.
-- **v1.0 — Cross-Platform Expansion:** Mobile builds (iOS & Android) via Tauri once desktop is mature.
-
----
-
-## License
-
-Matloo is released as a waqf under the **"Waqf" General Public License 2.0**:
-
-- Official Arabic license text: [`LICENSE`](./LICENSE)
-- Informal English translation: [`LICENSE-EN.txt`](./LICENSE-EN.txt)
-- Third-party software, font, dataset, and model notices: [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)
-
-The Waqf General Public License 2.0 is chosen to remain compatible with **Quran Engine (`@quran.ws/engine`)** and planned **TajweedFormer v4** (**Quran-Lab No-Profit License v1.3 / NPL-1.3**) integration.
+Licensed as a waqf under the **Waqf General Public License 2.0**: [`LICENSE`](./LICENSE) (authoritative Arabic text), [`LICENSE-EN.txt`](./LICENSE-EN.txt) (informal English translation), and [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) (Quran Engine MIT/CC-BY-4.0, IBM Plex Sans Arabic SIL OFL 1.1, TajweedFormer v4 NPL-1.3).
