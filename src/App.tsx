@@ -213,6 +213,9 @@ function App() {
   const handleOpenTasmee = useCallback(() => {
     setIsTasmeeSetupOpen(true);
     void tasmee.refreshHistory();
+    if (tasmee.modelStatus === "idle") {
+      void tasmee.checkModelStatus();
+    }
   }, [tasmee]);
 
   const handleSelectSearchVerse = useCallback(
@@ -422,8 +425,10 @@ function App() {
 
           {tasmee.isActive && (
             <TasmeeHudBar
+              isStarting={tasmee.isStarting}
               isListening={tasmee.isListening}
               isPaused={tasmee.isPaused}
+              speechDetected={tasmee.speechDetected}
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
               mistakesCount={tasmee.flags.length}

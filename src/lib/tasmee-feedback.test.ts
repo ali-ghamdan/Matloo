@@ -332,3 +332,65 @@ test("TasmeeStreamTracker advances on matches, holds on silence, and clears on s
   assert.equal(snap.pendingWarningWordKey, null);
   assert.deepEqual(snap.selfCorrectedWordKeys, ["1:1:1"]);
 });
+
+test("TasmeeStreamTracker.beginTake resets decoded offset while preserving cursor across resumed takes", () => {
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31, 1, 5, 32],
+    [0, 0, 0, 1, 1],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const tracker = new TasmeeStreamTracker(slice, { holdOnMistake: false });
+
+  const mkFinalChunk = (wordTokenLists: number[][]): TajweedChunk =>
+    ({
+      index: 0,
+      startMs: 0,
+      endMs: 320,
+      firstFrame: 0,
+      backend: { kind: "cpu", name: "cpu", stage: "cpu", reason: null },
+      speech: true,
+      heads: makeMockHeads({}),
+      decoded: {
+        text: "",
+        tokens: [],
+        frames: [],
+        settled: 0,
+        isFinal: true,
+        words: wordTokenLists.map((ids, idx) => ({
+          index: idx,
+          text: "",
+          firstMs: idx * 320,
+          lastMs: (idx + 1) * 320,
+          confidence: 0.9,
+          tokens: ids.map((id) => ({
+            id,
+            name: String(id),
+            firstMs: 0,
+            peakMs: 0,
+            lastMs: 0,
+            confidence: 0.9,
+          })),
+        })),
+      },
+    }) as unknown as TajweedChunk;
+
+  let snap = tracker.pushChunk(mkFinalChunk([[3, 31]]));
+  assert.equal(snap.cursorWordIndex, 1);
+  assert.deepEqual(snap.revealedWordKeys, ["1:1:1"]);
+
+  tracker.beginTake();
+  snap = tracker.pushChunk(mkFinalChunk([[5, 32]]));
+  assert.equal(snap.cursorWordIndex, 2);
+  assert.equal(snap.isComplete, true);
+  assert.deepEqual(snap.revealedWordKeys, ["1:1:1", "1:1:2"]);
+});

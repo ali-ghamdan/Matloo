@@ -1,5 +1,6 @@
 import {
   EyeIcon,
+  Loader2Icon,
   MicIcon,
   PauseIcon,
   PlayIcon,
@@ -15,8 +16,10 @@ import {
 import type { TajweedUserError } from "@/lib/tajweedformer";
 
 export interface TasmeeHudBarProps {
+  isStarting: boolean;
   isListening: boolean;
   isPaused: boolean;
+  speechDetected: boolean;
   wordsRecited: number;
   totalWords: number;
   mistakesCount: number;
@@ -32,8 +35,10 @@ export interface TasmeeHudBarProps {
 }
 
 export function TasmeeHudBar({
+  isStarting,
   isListening,
   isPaused,
+  speechDetected,
   wordsRecited,
   totalWords,
   mistakesCount,
@@ -47,6 +52,16 @@ export function TasmeeHudBar({
   onCloseFlagInspector,
   onDismissError,
 }: TasmeeHudBarProps) {
+  const statusLabel = isStarting
+    ? "جارٍ تشغيل الميكروفون..."
+    : isListening
+      ? speechDetected
+        ? "يسمع التلاوة..."
+        : "يستمع (ابدأ التلاوة)..."
+      : isPaused
+        ? "متوقف مؤقتاً"
+        : "التسميع";
+
   return (
     <div
       dir="rtl"
@@ -108,14 +123,18 @@ export function TasmeeHudBar({
         <div className="flex items-center gap-2 ps-1">
           <span
             className={`size-2 rounded-full ${
-              isListening ? "animate-pulse bg-primary" : "bg-muted-foreground"
+              isListening
+                ? speechDetected
+                  ? "animate-ping bg-primary"
+                  : "animate-pulse bg-primary"
+                : isStarting
+                  ? "animate-pulse bg-bookmark-multi"
+                  : "bg-muted-foreground"
             }`}
             aria-hidden="true"
           />
           <MicIcon className="size-4 text-primary" />
-          <span className="font-medium">
-            {isListening ? "يستمع..." : isPaused ? "متوقف مؤقتاً" : "التسميع"}
-          </span>
+          <span className="font-medium">{statusLabel}</span>
           <span className="text-muted-foreground tabular-nums">
             {wordsRecited}/{totalWords}
           </span>
@@ -141,7 +160,18 @@ export function TasmeeHudBar({
             </Kbd>
           </Button>
 
-          {isListening ? (
+          {isStarting ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled
+              aria-busy="true"
+              aria-label="جارٍ تشغيل الميكروفون"
+            >
+              <Loader2Icon className="size-4 animate-spin" />
+            </Button>
+          ) : isListening ? (
             <Button
               type="button"
               variant="ghost"

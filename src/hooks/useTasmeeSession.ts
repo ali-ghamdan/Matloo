@@ -115,8 +115,10 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const [modelError, setModelError] = useState<TajweedUserError | null>(null);
 
   const [isActive, setIsActive] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  const [speechDetected, setSpeechDetected] = useState(false);
   const [activeConfig, setActiveConfig] = useState<TasmeeStartConfig | null>(
     null,
   );
@@ -143,6 +145,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const trackerRef = useRef<TasmeeStreamTracker | null>(null);
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
+  const isStartingRef = useRef<boolean>(false);
 
   const refreshHistory = useCallback(async () => {
     if (!isTauri()) {
@@ -216,36 +219,56 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
       currentSlice: TasmeeReferenceSlice,
       config: TasmeeStartConfig,
     ): Promise<void> => {
-      const model = await getTajweedModel();
-      const contextName = model.defaultContext;
-      const tracker =
-        trackerRef.current ??
-        new TasmeeStreamTracker(currentSlice, {
-          holdOnMistake: config.holdOnMistake,
-        });
-      trackerRef.current = tracker;
-      abortTakeRef.current = false;
+      if (isStartingRef.current || sdkSessionRef.current) {
+        return;
+      }
 
-      const take = await model.listen({
-        context: contextName,
-        heads: [
-          "log_probs",
-          "inter1_log_probs",
-          "timing_log_probs",
-          "attr_qalqalah",
-          "gem",
-        ],
-        endOnSilenceMs: 2500,
-      });
-      sdkSessionRef.current = take;
-      setIsListening(true);
+      isStartingRef.current = true;
+      abortTakeRef.current = false;
+      setIsStarting(true);
       setIsPaused(false);
+      setSpeechDetected(false);
+      setSessionError(null);
 
       try {
+        const model = await getTajweedModel();
+        const contextName = model.defaultContext;
+        const tracker =
+          trackerRef.current ??
+          new TasmeeStreamTracker(currentSlice, {
+            holdOnMistake: config.holdOnMistake,
+          });
+        tracker.beginTake();
+        trackerRef.current = tracker;
+
+        const take = await model.listen({
+          context: contextName,
+          heads: [
+            "log_probs",
+            "inter1_log_probs",
+            "timing_log_probs",
+            "attr_qalqalah",
+            "gem",
+          ],
+          endOnSilenceMs: 8000,
+        });
+
+        if (abortTakeRef.current) {
+          await take.cancel().catch(() => {});
+          return;
+        }
+
+        sdkSessionRef.current = take;
+        isStartingRef.current = false;
+        setIsStarting(false);
+        setIsListening(true);
+        setIsPaused(false);
+
         for await (const chunk of take.chunks) {
           if (abortTakeRef.current) {
             break;
           }
+          setSpeechDetected(Boolean(chunk.speech));
           const snap = tracker.pushChunk(chunk);
           setCursorSnapshot(snap);
         }
@@ -257,6 +280,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         const heads = await take.finish();
         sdkSessionRef.current = null;
         setIsListening(false);
+        setSpeechDetected(false);
 
         const evaluation = evaluateTakeWithCalibration(
           heads,
@@ -302,11 +326,17 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         setIsPaused(true);
       } catch (error: unknown) {
         sdkSessionRef.current = null;
+        isStartingRef.current = false;
+        setIsStarting(false);
         setIsListening(false);
+        setSpeechDetected(false);
         if (!abortTakeRef.current) {
           setSessionError(mapTajweedErrorToArabic(error));
           setIsPaused(true);
         }
+      } finally {
+        isStartingRef.current = false;
+        setIsStarting(false);
       }
     },
     [],
@@ -389,6 +419,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
 
   const pauseSession = useCallback(async () => {
     abortTakeRef.current = true;
+    isStartingRef.current = false;
     const activeTake = sdkSessionRef.current;
     sdkSessionRef.current = null;
     if (activeTake) {
@@ -398,7 +429,9 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         // Ignore cancel errors on already closed sessions.
       }
     }
+    setIsStarting(false);
     setIsListening(false);
+    setSpeechDetected(false);
     setIsPaused(true);
 
     const snap = trackerRef.current?.snapshot();
@@ -413,7 +446,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   }, []);
 
   const resumeSession = useCallback(async () => {
-    if (!slice || !activeConfig || isListening) {
+    if (!slice || !activeConfig || isListening || isStartingRef.current) {
       return;
     }
     setSessionError(null);
@@ -422,6 +455,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
 
   const stopSession = useCallback(async () => {
     abortTakeRef.current = true;
+    isStartingRef.current = false;
     const activeTake = sdkSessionRef.current;
     sdkSessionRef.current = null;
     if (activeTake) {
@@ -458,7 +492,9 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
       flags,
     });
 
+    setIsStarting(false);
     setIsListening(false);
+    setSpeechDetected(false);
     setIsPaused(false);
     setIsActive(false);
     setTempUnmaskedAyahKey(null);
@@ -663,8 +699,10 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     downloadModel,
     clearCachedModel,
     isActive,
+    isStarting,
     isListening,
     isPaused,
+    speechDetected,
     activeConfig,
     slice,
     cursorSnapshot,

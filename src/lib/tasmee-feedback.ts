@@ -596,6 +596,15 @@ export class TasmeeStreamTracker {
     this.lookback = options?.selfCorrectionLookback ?? 3;
   }
 
+  /**
+   * Resets per-take decoded word offset before starting a new `model.listen()`
+   * take while preserving the reciter's cursor and revealed words across
+   * pause/resume boundaries.
+   */
+  beginTake(): void {
+    this.processedDecodedWords = 0;
+  }
+
   pushChunk(chunk: TajweedChunk): StreamCursorSnapshot {
     const decoded = chunk.decoded;
     if (!chunk.speech && !decoded.isFinal) {

@@ -4,7 +4,7 @@ mod error;
 
 use std::sync::Mutex;
 
-use tauri::{Manager, path::BaseDirectory};
+use tauri::{Manager, WebviewWindowBuilder, path::BaseDirectory};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -26,6 +26,57 @@ pub fn run() {
 
             let conn = db::init_database(&db_path, &hafs_resource_path)?;
             app.manage(Mutex::new(conn));
+
+            let webview_data_dir = app.path().config_dir()?.join("matloo").join("webview");
+            std::fs::create_dir_all(&webview_data_dir)?;
+
+            if let Some(window_config) = app.config().app.windows.first() {
+                let window = WebviewWindowBuilder::from_config(app.handle(), window_config)?
+                    .data_directory(webview_data_dir.clone())
+                    .build()?;
+
+                #[cfg(target_os = "linux")]
+                {
+                    use webkit2gtk::glib::object::ObjectExt;
+                    use webkit2gtk::{
+                        CookieAcceptPolicy, CookieManagerExt, CookiePersistentStorage,
+                        PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt,
+                        WebsiteDataManagerExt,
+                    };
+
+                    let cookies_path = webview_data_dir.join("cookies.sqlite");
+                    let _ = window.with_webview(move |webview| {
+                        let wk = webview.inner();
+
+                        if let Some(settings) = wk.settings() {
+                            settings.set_enable_media_stream(true);
+                            settings.set_enable_webaudio(true);
+                        }
+
+                        if let Some(data_manager) = wk.website_data_manager() {
+                            data_manager.set_itp_enabled(false);
+                            if let Some(cookie_manager) = data_manager.cookie_manager() {
+                                cookie_manager.set_accept_policy(CookieAcceptPolicy::Always);
+                                if let Some(path_str) = cookies_path.to_str() {
+                                    cookie_manager.set_persistent_storage(
+                                        path_str,
+                                        CookiePersistentStorage::Sqlite,
+                                    );
+                                }
+                            }
+                        }
+
+                        wk.connect_permission_request(|_wv, request| {
+                            if request.is::<UserMediaPermissionRequest>() {
+                                request.allow();
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                    });
+                }
+            }
 
             Ok(())
         })
