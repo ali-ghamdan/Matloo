@@ -1,6 +1,9 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { SearchIcon, XIcon } from "lucide-react";
-import { HizbRubuTab } from "@/components/search/HizbRubuTab";
+import {
+  HizbRubuTab,
+  type AyahTeleportTarget,
+} from "@/components/search/HizbRubuTab";
 import { VersesSearchTab } from "@/components/search/VersesSearchTab";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,14 +17,14 @@ export interface CenterSearchPopoverProps {
   query: string;
   onQueryChange: (value: string) => void;
   onSelectVerse: (result: VerseSearchResult) => void;
-  onJumpToPage: (page: number) => void;
+  onJumpToAyah: (target: AyahTeleportTarget) => void;
 }
 
 export function CenterSearchPopover({
   query,
   onQueryChange,
   onSelectVerse,
-  onJumpToPage,
+  onJumpToAyah,
 }: CenterSearchPopoverProps) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SearchPanelTab>("verses");
@@ -121,8 +124,8 @@ export function CenterSearchPopover({
           <TabsContent value="hizb" className="mt-0 flex min-h-[220px] flex-col">
             <HizbRubuTab
               query={query}
-              onJumpToPage={(page) => {
-                onJumpToPage(page);
+              onJumpToAyah={(target) => {
+                onJumpToAyah(target);
                 handleClose();
               }}
             />

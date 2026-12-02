@@ -11,6 +11,7 @@ import {
   DeleteBookmarkDialog,
   RenameBookmarkDialog,
 } from "@/components/sidebar/BookmarkDialogs";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -32,7 +33,7 @@ export interface SidebarBookmarksTabProps {
   bookmarks: BookmarkWithItems[];
   isLoading: boolean;
   error: string | null;
-  onJumpToPage: (page: number) => void;
+  onJumpToAyah: (target: AyahTeleportTarget) => void;
   onCreateBookmark: (input: {
     name: string;
     bookmarkType: BookmarkType;
@@ -56,7 +57,7 @@ export function SidebarBookmarksTab({
   bookmarks,
   isLoading,
   error,
-  onJumpToPage,
+  onJumpToAyah,
   onCreateBookmark,
   onUpdateBookmark,
   onDeleteBookmark,
@@ -160,7 +161,11 @@ export function SidebarBookmarksTab({
                           disabled={!activeItem}
                           onClick={() => {
                             if (activeItem) {
-                              onJumpToPage(activeItem.page);
+                              onJumpToAyah({
+                                surah: activeItem.surah,
+                                ayah: activeItem.ayah,
+                                page: activeItem.page,
+                              });
                             }
                           }}
                           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:cursor-default disabled:opacity-75"
@@ -283,7 +288,13 @@ export function SidebarBookmarksTab({
                             <button
                               key={item.id}
                               type="button"
-                              onClick={() => onJumpToPage(item.page)}
+                              onClick={() =>
+                                onJumpToAyah({
+                                  surah: item.surah,
+                                  ayah: item.ayah,
+                                  page: item.page,
+                                })
+                              }
                               className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-[0.8125rem] leading-[1.45] transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none"
                             >
                               <span className="truncate text-sidebar-foreground">

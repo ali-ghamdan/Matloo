@@ -44,6 +44,12 @@ export interface AyahTextResult {
   textDisplay: string;
 }
 
+export interface AyahPageRef {
+  surah: number;
+  ayah: number;
+  page: number;
+}
+
 export interface CreateBookmarkInput {
   name: string;
   bookmarkType: BookmarkType;
@@ -133,6 +139,13 @@ export function searchVerses(
 
 export function getAyahTexts(ayahs: AyahRefInput[]): Promise<AyahTextResult[]> {
   return invoke<AyahTextResult[]>("get_ayah_texts", { ayahs });
+}
+
+export function getAyahRange(
+  start: AyahRefInput,
+  end: AyahRefInput,
+): Promise<AyahPageRef[]> {
+  return invoke<AyahPageRef[]>("get_ayah_range", { start, end });
 }
 
 export type TasmeeMode = "strict_hide" | "testing_sheikh" | "follow_along";

@@ -6,6 +6,7 @@ import {
   type HighlightedAyahTarget,
 } from "@/components/mushaf/MushafSinglePageView";
 import { MushafSpreadView } from "@/components/mushaf/MushafSpreadView";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import {
   FloatingSidebar,
   type SidebarTab,
@@ -85,11 +86,12 @@ function App() {
     selectedAyahs,
     selectedAyahKeySet,
     selectSingleAyah,
-    toggleMultiSelectAyah,
+    selectRangeToAyah,
     ensureContextMenuSelection,
     clearSelection,
   } = useAyahSelection();
   const lastPersistedPageRef = useRef<number | null>(null);
+  const highlightTokenRef = useRef<number>(0);
 
   // Restore last viewed page from SQLite on mount; default to Page 1 on first run.
   useEffect(() => {
@@ -161,6 +163,18 @@ function App() {
     };
   }, []);
 
+  // Safety cleanup so a teleport shine never sticks if the target page unmounts.
+  useEffect(() => {
+    if (!highlightedAyah) {
+      return;
+    }
+    const activeToken = highlightedAyah.token;
+    const timerId = window.setTimeout(() => {
+      setHighlightedAyah((prev) => (prev?.token === activeToken ? null : prev));
+    }, 2500);
+    return () => window.clearTimeout(timerId);
+  }, [highlightedAyah]);
+
   const handleVisiblePageChange = useCallback((page: number) => {
     setCurrentPage(clampMushafPage(page));
   }, []);
@@ -173,6 +187,27 @@ function App() {
     setJumpToken((token) => token + 1);
   }, [clearSelection]);
 
+  const handleJumpToAyah = useCallback(
+    (target: AyahTeleportTarget) => {
+      const safePage = clampMushafPage(target.page);
+      const nextToken = ++highlightTokenRef.current;
+      setCurrentPage(safePage);
+      clearSelection();
+      setHighlightedAyah({
+        surah: target.surah,
+        ayah: target.ayah,
+        page: safePage,
+        token: nextToken,
+      });
+      setJumpToken((token) => token + 1);
+    },
+    [clearSelection],
+  );
+
+  const handleHighlightComplete = useCallback((token: number) => {
+    setHighlightedAyah((prev) => (prev?.token === token ? null : prev));
+  }, []);
+
   const tasmee = useTasmeeSession(handlePageJump);
 
   const handleOpenTasmee = useCallback(() => {
@@ -180,16 +215,44 @@ function App() {
     void tasmee.refreshHistory();
   }, [tasmee]);
 
-  const handleSelectSearchVerse = useCallback((result: VerseSearchResult) => {
-    const safePage = clampMushafPage(result.page);
-    setCurrentPage(safePage);
+  const handleSelectSearchVerse = useCallback(
+    (result: VerseSearchResult) => {
+      handleJumpToAyah({
+        surah: result.surah,
+        ayah: result.ayah,
+        page: result.page,
+      });
+    },
+    [handleJumpToAyah],
+  );
+
+  const handleSelectSingleAyah = useCallback(
+    (ayah: SelectedAyah) => {
+      setHighlightedAyah(null);
+      selectSingleAyah(ayah);
+    },
+    [selectSingleAyah],
+  );
+
+  const handleSelectRangeToAyah = useCallback(
+    (ayah: SelectedAyah) => {
+      setHighlightedAyah(null);
+      selectRangeToAyah(ayah);
+    },
+    [selectRangeToAyah],
+  );
+
+  const handleEnsureContextSelection = useCallback(
+    (ayah: SelectedAyah) => {
+      setHighlightedAyah(null);
+      return ensureContextMenuSelection(ayah);
+    },
+    [ensureContextMenuSelection],
+  );
+
+  const handleClearSelection = useCallback(() => {
+    setHighlightedAyah(null);
     clearSelection();
-    setHighlightedAyah({
-      surah: result.surah,
-      ayah: result.ayah,
-      page: safePage,
-    });
-    setJumpToken((token) => token + 1);
   }, [clearSelection]);
 
   const handleToggleSidebar = useCallback(() => {
@@ -284,7 +347,7 @@ function App() {
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           onSelectSearchVerse={handleSelectSearchVerse}
-          onJumpToPage={handlePageJump}
+          onJumpToAyah={handleJumpToAyah}
         />
 
         <main className="relative min-h-0 flex-1 overflow-hidden bg-background text-foreground">
@@ -297,7 +360,7 @@ function App() {
             bookmarksError={bookmarksError}
             onClose={handleCloseSidebar}
             onTabChange={setSidebarTab}
-            onJumpToPage={handlePageJump}
+            onJumpToAyah={handleJumpToAyah}
             onCreateBookmark={createBookmark}
             onUpdateBookmark={updateBookmark}
             onDeleteBookmark={deleteBookmark}
@@ -317,16 +380,17 @@ function App() {
               pageWidth={spreadPageWidth}
               pageHeight={spreadPageHeight}
               highlightedAyah={highlightedAyah}
+              onHighlightComplete={handleHighlightComplete}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
               onPageChange={handlePageJump}
-              onSelectSingleAyah={selectSingleAyah}
-              onToggleMultiSelectAyah={toggleMultiSelectAyah}
-              onEnsureContextSelection={ensureContextMenuSelection}
-              onClearSelection={clearSelection}
+              onSelectSingleAyah={handleSelectSingleAyah}
+              onSelectRangeToAyah={handleSelectRangeToAyah}
+              onEnsureContextSelection={handleEnsureContextSelection}
+              onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}
               onAssignSingleBookmark={handleAssignSingleBookmark}
               onToggleMultiBookmark={handleToggleMultiBookmark}
@@ -337,6 +401,7 @@ function App() {
               currentPage={currentPage}
               jumpToken={jumpToken}
               highlightedAyah={highlightedAyah}
+              onHighlightComplete={handleHighlightComplete}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}
@@ -344,10 +409,10 @@ function App() {
               selectedAyahKeySet={selectedAyahKeySet}
               onVisiblePageChange={handleVisiblePageChange}
               onPageJump={handlePageJump}
-              onSelectSingleAyah={selectSingleAyah}
-              onToggleMultiSelectAyah={toggleMultiSelectAyah}
-              onEnsureContextSelection={ensureContextMenuSelection}
-              onClearSelection={clearSelection}
+              onSelectSingleAyah={handleSelectSingleAyah}
+              onSelectRangeToAyah={handleSelectRangeToAyah}
+              onEnsureContextSelection={handleEnsureContextSelection}
+              onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}
               onAssignSingleBookmark={handleAssignSingleBookmark}
               onToggleMultiBookmark={handleToggleMultiBookmark}
@@ -387,7 +452,7 @@ function App() {
             void tasmee.checkModelStatus();
           }}
           onStartSession={(config) => void tasmee.startSession(config)}
-          onJumpToPage={handlePageJump}
+          onJumpToAyah={handleJumpToAyah}
         />
 
         <TasmeeModelDialog

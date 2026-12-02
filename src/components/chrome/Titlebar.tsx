@@ -11,6 +11,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { CenterSearchPopover } from "@/components/search/CenterSearchPopover";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -31,7 +32,7 @@ export interface TitlebarProps {
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
-  onJumpToPage: (page: number) => void;
+  onJumpToAyah: (target: AyahTeleportTarget) => void;
 }
 
 export function Titlebar({
@@ -44,7 +45,7 @@ export function Titlebar({
   searchQuery = "",
   onSearchQueryChange,
   onSelectSearchVerse,
-  onJumpToPage,
+  onJumpToAyah,
 }: TitlebarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -218,7 +219,7 @@ export function Titlebar({
           query={searchQuery}
           onQueryChange={(value) => onSearchQueryChange?.(value)}
           onSelectVerse={onSelectSearchVerse}
-          onJumpToPage={onJumpToPage}
+          onJumpToAyah={onJumpToAyah}
         />
       </div>
 

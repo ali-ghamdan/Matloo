@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { BookmarkWithItems } from "@/lib/ipc";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { SURAHS } from "@/data/quran-metadata";
+import { getAyahRange, type BookmarkWithItems } from "@/lib/ipc";
+import { expandAyahRange } from "@/lib/tasmee-reference";
 
 export interface SelectedAyah {
   surah: number;
@@ -90,17 +93,43 @@ export function getPageBookmarkHighlights(
   }));
 }
 
+function buildFallbackRange(
+  start: SelectedAyah,
+  end: SelectedAyah,
+): SelectedAyah[] {
+  const [from, to] = compareAyahs(start, end) <= 0 ? [start, end] : [end, start];
+  const refs = expandAyahRange({
+    startSurah: from.surah,
+    startAyah: from.ayah,
+    endSurah: to.surah,
+    endAyah: to.ayah,
+  });
+  return refs.map((ref) => {
+    let page = from.page;
+    if (from.page !== to.page) {
+      if (ref.surah === to.surah && ref.ayah === to.ayah) {
+        page = to.page;
+      } else if (ref.surah !== from.surah) {
+        page = SURAHS[ref.surah - 1]?.startPage ?? from.page;
+      }
+    }
+    return { surah: ref.surah, ayah: ref.ayah, page };
+  });
+}
+
 export interface UseAyahSelectionResult {
   selectedAyahs: SelectedAyah[];
   selectedAyahKeySet: Set<string>;
   selectSingleAyah: (ayah: SelectedAyah) => void;
-  toggleMultiSelectAyah: (ayah: SelectedAyah) => void;
+  selectRangeToAyah: (ayah: SelectedAyah) => void;
   ensureContextMenuSelection: (ayah: SelectedAyah) => SelectedAyah[];
   clearSelection: () => void;
 }
 
 export function useAyahSelection(): UseAyahSelectionResult {
   const [selectedAyahs, setSelectedAyahs] = useState<SelectedAyah[]>([]);
+  const anchorAyahRef = useRef<SelectedAyah | null>(null);
+  const rangeRequestIdRef = useRef<number>(0);
 
   const selectedAyahKeySet = useMemo(
     () => new Set(selectedAyahs.map((item) => toAyahKey(item.surah, item.ayah))),
@@ -108,22 +137,49 @@ export function useAyahSelection(): UseAyahSelectionResult {
   );
 
   const selectSingleAyah = useCallback((ayah: SelectedAyah) => {
+    rangeRequestIdRef.current += 1;
+    anchorAyahRef.current = ayah;
     setSelectedAyahs([ayah]);
   }, []);
 
-  const toggleMultiSelectAyah = useCallback((ayah: SelectedAyah) => {
-    const targetKey = toAyahKey(ayah.surah, ayah.ayah);
-    setSelectedAyahs((prev) => {
-      const exists = prev.some(
-        (item) => toAyahKey(item.surah, item.ayah) === targetKey,
-      );
-      if (exists) {
-        return prev.filter(
-          (item) => toAyahKey(item.surah, item.ayah) !== targetKey,
-        );
-      }
-      return [...prev, ayah].sort(compareAyahs);
-    });
+  const selectRangeToAyah = useCallback((target: SelectedAyah) => {
+    const anchor = anchorAyahRef.current;
+    if (!anchor) {
+      rangeRequestIdRef.current += 1;
+      anchorAyahRef.current = target;
+      setSelectedAyahs([target]);
+      return;
+    }
+
+    if (anchor.surah === target.surah && anchor.ayah === target.ayah) {
+      rangeRequestIdRef.current += 1;
+      setSelectedAyahs([anchor]);
+      return;
+    }
+
+    const requestId = ++rangeRequestIdRef.current;
+
+    if (!isTauri()) {
+      setSelectedAyahs(buildFallbackRange(anchor, target));
+      return;
+    }
+
+    getAyahRange(
+      { surah: anchor.surah, ayah: anchor.ayah },
+      { surah: target.surah, ayah: target.ayah },
+    )
+      .then((range) => {
+        if (rangeRequestIdRef.current !== requestId) {
+          return;
+        }
+        setSelectedAyahs(range.length > 0 ? range : buildFallbackRange(anchor, target));
+      })
+      .catch(() => {
+        if (rangeRequestIdRef.current !== requestId) {
+          return;
+        }
+        setSelectedAyahs(buildFallbackRange(anchor, target));
+      });
   }, []);
 
   const ensureContextMenuSelection = useCallback(
@@ -135,6 +191,8 @@ export function useAyahSelection(): UseAyahSelectionResult {
       if (alreadySelected) {
         return selectedAyahs;
       }
+      rangeRequestIdRef.current += 1;
+      anchorAyahRef.current = ayah;
       const next = [ayah];
       setSelectedAyahs(next);
       return next;
@@ -143,6 +201,8 @@ export function useAyahSelection(): UseAyahSelectionResult {
   );
 
   const clearSelection = useCallback(() => {
+    rangeRequestIdRef.current += 1;
+    anchorAyahRef.current = null;
     setSelectedAyahs((prev) => (prev.length === 0 ? prev : []));
   }, []);
 
@@ -154,6 +214,8 @@ export function useAyahSelection(): UseAyahSelectionResult {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
+        rangeRequestIdRef.current += 1;
+        anchorAyahRef.current = null;
         setSelectedAyahs([]);
       }
     };
@@ -168,7 +230,7 @@ export function useAyahSelection(): UseAyahSelectionResult {
     selectedAyahs,
     selectedAyahKeySet,
     selectSingleAyah,
-    toggleMultiSelectAyah,
+    selectRangeToAyah,
     ensureContextMenuSelection,
     clearSelection,
   };

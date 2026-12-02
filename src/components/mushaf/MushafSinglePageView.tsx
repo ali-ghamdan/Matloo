@@ -24,12 +24,14 @@ export interface HighlightedAyahTarget {
   surah: number;
   ayah: number;
   page: number;
+  token: number;
 }
 
 export interface MushafSinglePageViewProps {
   currentPage: number;
   jumpToken: number;
   highlightedAyah?: HighlightedAyahTarget | null;
+  onHighlightComplete?: (token: number) => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
@@ -38,7 +40,7 @@ export interface MushafSinglePageViewProps {
   onVisiblePageChange: (page: number) => void;
   onPageJump: (targetPage: number) => void;
   onSelectSingleAyah: (ayah: SelectedAyah) => void;
-  onToggleMultiSelectAyah: (ayah: SelectedAyah) => void;
+  onSelectRangeToAyah: (ayah: SelectedAyah) => void;
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
@@ -67,6 +69,7 @@ export function MushafSinglePageView({
   currentPage,
   jumpToken,
   highlightedAyah = null,
+  onHighlightComplete,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   bookmarks,
@@ -75,7 +78,7 @@ export function MushafSinglePageView({
   onVisiblePageChange,
   onPageJump,
   onSelectSingleAyah,
-  onToggleMultiSelectAyah,
+  onSelectRangeToAyah,
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
@@ -276,13 +279,17 @@ export function MushafSinglePageView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              highlightedAyahToken={
+                highlightedAyah?.page === page ? highlightedAyah.token : null
+              }
+              onHighlightComplete={onHighlightComplete}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
               onSelectSingleAyah={onSelectSingleAyah}
-              onToggleMultiSelectAyah={onToggleMultiSelectAyah}
+              onSelectRangeToAyah={onSelectRangeToAyah}
               onEnsureContextSelection={onEnsureContextSelection}
               onClearSelection={onClearSelection}
               onCopyAyahs={onCopyAyahs}

@@ -13,6 +13,7 @@ export interface MushafSpreadViewProps {
   pageWidth: number;
   pageHeight: number;
   highlightedAyah?: HighlightedAyahTarget | null;
+  onHighlightComplete?: (token: number) => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
@@ -20,7 +21,7 @@ export interface MushafSpreadViewProps {
   selectedAyahKeySet: ReadonlySet<string>;
   onPageChange: (targetPage: number) => void;
   onSelectSingleAyah: (ayah: SelectedAyah) => void;
-  onToggleMultiSelectAyah: (ayah: SelectedAyah) => void;
+  onSelectRangeToAyah: (ayah: SelectedAyah) => void;
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
@@ -50,6 +51,7 @@ export function MushafSpreadView({
   pageWidth,
   pageHeight,
   highlightedAyah = null,
+  onHighlightComplete,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   bookmarks,
@@ -57,7 +59,7 @@ export function MushafSpreadView({
   selectedAyahKeySet,
   onPageChange,
   onSelectSingleAyah,
-  onToggleMultiSelectAyah,
+  onSelectRangeToAyah,
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
@@ -122,13 +124,17 @@ export function MushafSpreadView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              highlightedAyahToken={
+                highlightedAyah?.page === rightPage ? highlightedAyah.token : null
+              }
+              onHighlightComplete={onHighlightComplete}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
               onSelectSingleAyah={onSelectSingleAyah}
-              onToggleMultiSelectAyah={onToggleMultiSelectAyah}
+              onSelectRangeToAyah={onSelectRangeToAyah}
               onEnsureContextSelection={onEnsureContextSelection}
               onClearSelection={onClearSelection}
               onCopyAyahs={onCopyAyahs}
@@ -167,13 +173,17 @@ export function MushafSpreadView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              highlightedAyahToken={
+                highlightedAyah?.page === leftPage ? highlightedAyah.token : null
+              }
+              onHighlightComplete={onHighlightComplete}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
               onSelectSingleAyah={onSelectSingleAyah}
-              onToggleMultiSelectAyah={onToggleMultiSelectAyah}
+              onSelectRangeToAyah={onSelectRangeToAyah}
               onEnsureContextSelection={onEnsureContextSelection}
               onClearSelection={onClearSelection}
               onCopyAyahs={onCopyAyahs}

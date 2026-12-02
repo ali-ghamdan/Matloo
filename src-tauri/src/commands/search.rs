@@ -34,6 +34,14 @@ pub struct AyahTextResult {
     pub text_display: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AyahPageRef {
+    pub surah: u16,
+    pub ayah: u16,
+    pub page: u16,
+}
+
 /// Searches `quran_search_index` using Arabic diacritic/character normalization.
 #[tauri::command]
 pub fn search_verses(
@@ -54,6 +62,52 @@ pub fn get_ayah_texts(
 ) -> Result<Vec<AyahTextResult>, AppError> {
     let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
     get_ayah_texts_impl(&conn, &ayahs)
+}
+
+/// Returns every `(surah, ayah, page)` in canonical reading order between
+/// `start` and `end` inclusive. Automatically normalizes reversed bounds.
+#[tauri::command]
+pub fn get_ayah_range(
+    start: AyahRefInput,
+    end: AyahRefInput,
+    db: State<'_, Mutex<Connection>>,
+) -> Result<Vec<AyahPageRef>, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    get_ayah_range_impl(&conn, &start, &end)
+}
+
+pub fn get_ayah_range_impl(
+    conn: &Connection,
+    start: &AyahRefInput,
+    end: &AyahRefInput,
+) -> Result<Vec<AyahPageRef>, AppError> {
+    let (from, to) = if (start.surah, start.ayah) <= (end.surah, end.ayah) {
+        (start, end)
+    } else {
+        (end, start)
+    };
+
+    let mut stmt = conn.prepare(
+        "SELECT surah, ayah, page
+         FROM quran_search_index
+         WHERE (surah > ?1 OR (surah = ?1 AND ayah >= ?2))
+           AND (surah < ?3 OR (surah = ?3 AND ayah <= ?4))
+         ORDER BY surah ASC, ayah ASC",
+    )?;
+
+    let rows = stmt.query_map(params![from.surah, from.ayah, to.surah, to.ayah], |row| {
+        Ok(AyahPageRef {
+            surah: row.get(0)?,
+            ayah: row.get(1)?,
+            page: row.get(2)?,
+        })
+    })?;
+
+    let mut results = Vec::new();
+    for row in rows {
+        results.push(row?);
+    }
+    Ok(results)
 }
 
 pub fn get_ayah_texts_impl(
@@ -217,5 +271,40 @@ mod tests {
         assert!(!results[1].text_display.is_empty());
         assert_eq!(results[2].surah, 114);
         assert_eq!(results[2].ayah, 6);
+    }
+
+    #[test]
+    fn returns_contiguous_ayah_range_forward_reversed_and_cross_surah() {
+        let conn = setup_seeded_db();
+
+        let forward = get_ayah_range_impl(
+            &conn,
+            &AyahRefInput { surah: 2, ayah: 20 },
+            &AyahRefInput { surah: 2, ayah: 30 },
+        )
+        .expect("forward range");
+        assert_eq!(forward.len(), 11);
+        assert_eq!((forward[0].surah, forward[0].ayah), (2, 20));
+        assert_eq!((forward[10].surah, forward[10].ayah), (2, 30));
+
+        let reversed = get_ayah_range_impl(
+            &conn,
+            &AyahRefInput { surah: 2, ayah: 30 },
+            &AyahRefInput { surah: 2, ayah: 20 },
+        )
+        .expect("reversed range");
+        assert_eq!(forward, reversed);
+
+        let cross_surah = get_ayah_range_impl(
+            &conn,
+            &AyahRefInput { surah: 1, ayah: 6 },
+            &AyahRefInput { surah: 2, ayah: 2 },
+        )
+        .expect("cross-surah range");
+        assert_eq!(cross_surah.len(), 4);
+        assert_eq!((cross_surah[0].surah, cross_surah[0].ayah, cross_surah[0].page), (1, 6, 1));
+        assert_eq!((cross_surah[1].surah, cross_surah[1].ayah, cross_surah[1].page), (1, 7, 1));
+        assert_eq!((cross_surah[2].surah, cross_surah[2].ayah, cross_surah[2].page), (2, 1, 2));
+        assert_eq!((cross_surah[3].surah, cross_surah[3].ayah, cross_surah[3].page), (2, 2, 2));
     }
 }

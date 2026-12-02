@@ -5,6 +5,7 @@ import {
   HistoryIcon,
   MicIcon,
 } from "lucide-react";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,7 +39,7 @@ export interface TasmeeSetupDialogProps {
   onOpenChange: (open: boolean) => void;
   onOpenModelDialog: () => void;
   onStartSession: (config: TasmeeStartConfig) => void;
-  onJumpToPage: (page: number) => void;
+  onJumpToAyah: (target: AyahTeleportTarget) => void;
 }
 
 export function TasmeeSetupDialog({
@@ -50,7 +51,7 @@ export function TasmeeSetupDialog({
   onOpenChange,
   onOpenModelDialog,
   onStartSession,
-  onJumpToPage,
+  onJumpToAyah,
 }: TasmeeSetupDialogProps) {
   const [mode, setMode] = useState<TasmeeMode>("strict_hide");
   const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("blur");
@@ -277,7 +278,11 @@ export function TasmeeSetupDialog({
                             key={spot.wordKey}
                             type="button"
                             onClick={() => {
-                              onJumpToPage(page);
+                              onJumpToAyah({
+                                surah: spot.surah,
+                                ayah: spot.ayah,
+                                page,
+                              });
                               onOpenChange(false);
                             }}
                             className="flex w-full items-center justify-between rounded-md border border-border bg-secondary/30 px-3 py-2 text-start text-[0.8125rem] hover:bg-accent"

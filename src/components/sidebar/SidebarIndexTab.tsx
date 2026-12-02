@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { SearchIcon } from "lucide-react";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { HIZB_LIST } from "@/data/hizb-metadata";
 import {
   JUZ_LIST,
   normalizeArabicFilter,
@@ -11,8 +13,12 @@ import { cn } from "@/lib/utils";
 
 export interface SidebarIndexTabProps {
   currentPage: number;
-  onJumpToPage: (page: number) => void;
+  onJumpToAyah: (target: AyahTeleportTarget) => void;
 }
+
+const JUZ_START_HIZB_BY_JUZ = new Map(
+  HIZB_LIST.filter((h) => h.number % 2 === 1).map((h) => [h.juz, h]),
+);
 
 const INDEXED_SURAHS = SURAHS.map((surah) => ({
   ...surah,
@@ -27,7 +33,7 @@ function normalizeDigits(value: string): string {
 
 export function SidebarIndexTab({
   currentPage,
-  onJumpToPage,
+  onJumpToAyah,
 }: SidebarIndexTabProps) {
   const [filterQuery, setFilterQuery] = useState("");
 
@@ -94,7 +100,13 @@ export function SidebarIndexTab({
                     <button
                       key={surah.number}
                       type="button"
-                      onClick={() => onJumpToPage(surah.startPage)}
+                      onClick={() =>
+                        onJumpToAyah({
+                          surah: surah.number,
+                          ayah: 1,
+                          page: surah.startPage,
+                        })
+                      }
                       className={cn(
                         "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start transition-colors duration-150 motion-reduce:transition-none",
                         "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
@@ -141,11 +153,18 @@ export function SidebarIndexTab({
             <div className="flex flex-col gap-1">
               {JUZ_LIST.map((juz) => {
                 const isCurrentStart = juz.startPage === currentPage;
+                const startHizb = JUZ_START_HIZB_BY_JUZ.get(juz.number);
                 return (
                   <button
                     key={juz.number}
                     type="button"
-                    onClick={() => onJumpToPage(juz.startPage)}
+                    onClick={() =>
+                      onJumpToAyah({
+                        surah: startHizb?.surah ?? 1,
+                        ayah: startHizb?.ayah ?? 1,
+                        page: juz.startPage,
+                      })
+                    }
                     className={cn(
                       "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start transition-colors duration-150 motion-reduce:transition-none",
                       "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",

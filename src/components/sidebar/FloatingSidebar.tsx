@@ -1,4 +1,5 @@
 import { XIcon } from "lucide-react";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { SidebarBookmarksTab } from "@/components/sidebar/SidebarBookmarksTab";
 import { SidebarIndexTab } from "@/components/sidebar/SidebarIndexTab";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ export interface FloatingSidebarProps {
   bookmarksError: string | null;
   onClose: () => void;
   onTabChange: (tab: SidebarTab) => void;
-  onJumpToPage: (page: number) => void;
+  onJumpToAyah: (target: AyahTeleportTarget) => void;
   onCreateBookmark: (input: {
     name: string;
     bookmarkType: BookmarkType;
@@ -40,7 +41,7 @@ export function FloatingSidebar({
   bookmarksError,
   onClose,
   onTabChange,
-  onJumpToPage,
+  onJumpToAyah,
   onCreateBookmark,
   onUpdateBookmark,
   onDeleteBookmark,
@@ -91,7 +92,7 @@ export function FloatingSidebar({
         >
           <SidebarIndexTab
             currentPage={currentPage}
-            onJumpToPage={onJumpToPage}
+            onJumpToAyah={onJumpToAyah}
           />
         </TabsContent>
 
@@ -103,7 +104,7 @@ export function FloatingSidebar({
             bookmarks={bookmarks}
             isLoading={isLoadingBookmarks}
             error={bookmarksError}
-            onJumpToPage={onJumpToPage}
+            onJumpToAyah={onJumpToAyah}
             onCreateBookmark={onCreateBookmark}
             onUpdateBookmark={onUpdateBookmark}
             onDeleteBookmark={onDeleteBookmark}
