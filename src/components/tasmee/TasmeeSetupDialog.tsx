@@ -4,9 +4,9 @@ import {
   DownloadIcon,
   HistoryIcon,
   MicIcon,
+  Trash2Icon,
   Volume2Icon,
 } from "lucide-react";
-import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,7 +30,6 @@ import type {
   TasmeeMode,
   TasmeeSensitivity,
   TasmeeSessionRecord,
-  WeakSpotRecord,
 } from "@/lib/ipc";
 
 export interface TasmeeSetupDialogProps {
@@ -39,12 +38,23 @@ export interface TasmeeSetupDialogProps {
   modelStatus: ModelStatus;
   calibrationSummary?: CalibrationContextSummary | null;
   recentSessions: readonly TasmeeSessionRecord[];
-  weakSpots: readonly WeakSpotRecord[];
   onOpenChange: (open: boolean) => void;
   onOpenModelDialog: () => void;
   onStartSession: (config: TasmeeStartConfig) => void;
-  onJumpToAyah: (target: AyahTeleportTarget) => void;
   onOpenSessionReview: (sessionId: number) => void;
+  onDeleteAllSessions: () => Promise<void>;
+}
+
+function formatSessionDateAr(unixSecs: number): string {
+  try {
+    const formatted = new Intl.DateTimeFormat("ar", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(unixSecs * 1000));
+    return toArabicNumbers(formatted);
+  } catch {
+    return toArabicNumbers(unixSecs);
+  }
 }
 
 export function TasmeeSetupDialog({
@@ -53,13 +63,14 @@ export function TasmeeSetupDialog({
   modelStatus,
   calibrationSummary = null,
   recentSessions,
-  weakSpots,
   onOpenChange,
   onOpenModelDialog,
   onStartSession,
-  onJumpToAyah,
   onOpenSessionReview,
+  onDeleteAllSessions,
 }: TasmeeSetupDialogProps) {
+  const [confirmDeleteAllOpen, setConfirmDeleteAllOpen] = useState(false);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
   const [mode, setMode] = useState<TasmeeMode>("strict_hide");
   const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("hide");
   const [sensitivity, setSensitivity] = useState<TasmeeSensitivity>("strict");
@@ -114,6 +125,7 @@ export function TasmeeSetupDialog({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg" dir="rtl">
         <DialogHeader>
@@ -128,7 +140,7 @@ export function TasmeeSetupDialog({
             <TabsTrigger value="setup">إعداد الجلسة</TabsTrigger>
             <TabsTrigger value="history">
               <HistoryIcon className="me-1.5 size-3.5" />
-              السجل والمواضع الضعيفة
+              سجل الجلسات
             </TabsTrigger>
           </TabsList>
 
@@ -285,105 +297,81 @@ export function TasmeeSetupDialog({
           </TabsContent>
 
           <TabsContent value="history" className="space-y-3">
-            <ScrollArea className="h-64 pe-2">
-              <div className="space-y-4">
-                <section className="space-y-2">
-                  <h3 className="text-[0.8125rem] font-semibold text-muted-foreground">
-                    المواضع الضعيفة ({toArabicNumbers(weakSpots.length)})
-                  </h3>
-                  {weakSpots.length === 0 ? (
-                    <p className="text-[0.8125rem] text-muted-foreground">
-                      لا توجد مواضع ضعيفة مسجلة بعد.
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {weakSpots.map((spot) => {
-                        const surahName =
-                          SURAHS[spot.surah - 1]?.nameAr ?? `سورة ${toArabicNumbers(spot.surah)}`;
-                        const page =
-                          spot.pageNumber ?? SURAHS[spot.surah - 1]?.startPage ?? 1;
-                        return (
-                          <button
-                            key={spot.wordKey}
-                            type="button"
-                            onClick={() => {
-                              onJumpToAyah({
-                                surah: spot.surah,
-                                ayah: spot.ayah,
-                                page,
-                              });
-                              onOpenChange(false);
-                            }}
-                            className="flex w-full items-center justify-between rounded-md border border-border bg-secondary/30 px-3 py-2 text-start text-[0.8125rem] hover:bg-accent"
-                          >
-                            <span>
-                              {surahName} — آية {toArabicNumbers(spot.ayah)} (كلمة{" "}
-                              {toArabicNumbers(spot.wordIndex)})
-                            </span>
-                            <span className="text-muted-foreground tabular-nums">
-                              أخطاء: {toArabicNumbers(spot.mistakeCount)} · تلميحات:{" "}
-                              {toArabicNumbers(spot.peekCount)}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
+            {(() => {
+              const sortedSessions = [...recentSessions].sort(
+                (a, b) => b.startedAt - a.startedAt || b.id - a.id,
+              );
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[0.8125rem] font-semibold text-muted-foreground">
+                      الجلسات المحفوظة ({toArabicNumbers(sortedSessions.length)})
+                    </h3>
+                    {sortedSessions.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setConfirmDeleteAllOpen(true)}
+                        className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/15 hover:text-destructive"
+                      >
+                        <Trash2Icon className="size-3.5" />
+                        <span>حذف الكل</span>
+                      </Button>
+                    )}
+                  </div>
 
-                <section className="space-y-2">
-                  <h3 className="text-[0.8125rem] font-semibold text-muted-foreground">
-                    أحدث الجلسات ({toArabicNumbers(recentSessions.length)})
-                  </h3>
-                  {recentSessions.length === 0 ? (
-                    <p className="text-[0.8125rem] text-muted-foreground">
-                      لم تُسجّل جلسات تسميع سابقة بعد.
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {recentSessions.map((sess) => {
-                        const surahName =
-                          SURAHS[sess.startSurah - 1]?.nameAr ??
-                          `سورة ${toArabicNumbers(sess.startSurah)}`;
-                        return (
-                          <button
-                            key={sess.id}
-                            type="button"
-                            onClick={() => {
-                              onOpenSessionReview(sess.id);
-                              onOpenChange(false);
-                            }}
-                            className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-secondary/20 px-3 py-2 text-start text-[0.8125rem] transition-colors hover:bg-secondary/40"
-                          >
-                            <span className="flex items-center gap-1.5">
-                              <span>
-                                {surahName} ({toArabicNumbers(sess.startAyah)}–
-                                {toArabicNumbers(sess.endAyah)})
-                              </span>
-                              {sess.hasAudio && (
-                                <Volume2Icon
-                                  className="size-3.5 text-primary"
-                                  aria-label="يوجد تسجيل صوتي"
-                                />
-                              )}
-                            </span>
-                            <span className="flex items-center gap-2">
-                              <span className="text-muted-foreground tabular-nums">
-                                كلمات: {toArabicNumbers(sess.wordsRecited)} ·
-                                أخطاء: {toArabicNumbers(sess.mistakesCount)}
-                              </span>
-                              <span className="text-xs text-primary">
-                                مراجعة الجلسة
-                              </span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              </div>
-            </ScrollArea>
+                  <ScrollArea className="h-64 pe-2">
+                    {sortedSessions.length === 0 ? (
+                      <p className="text-[0.8125rem] text-muted-foreground">
+                        لم تُسجّل جلسات تسميع سابقة بعد.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {sortedSessions.map((sess) => {
+                          const surahName =
+                            SURAHS[sess.startSurah - 1]?.nameAr ??
+                            `سورة ${toArabicNumbers(sess.startSurah)}`;
+                          return (
+                            <button
+                              key={sess.id}
+                              type="button"
+                              onClick={() => {
+                                onOpenSessionReview(sess.id);
+                                onOpenChange(false);
+                              }}
+                              className="flex w-full items-center justify-between gap-3 rounded-md border border-border bg-secondary/20 px-3 py-2.5 text-start text-[0.8125rem] transition-colors hover:bg-accent"
+                            >
+                              <div className="flex flex-col gap-0.5">
+                                <span className="font-medium">
+                                  {surahName} ({toArabicNumbers(sess.startAyah)}–
+                                  {toArabicNumbers(sess.endAyah)})
+                                </span>
+                                <span className="text-[0.75rem] text-muted-foreground">
+                                  {formatSessionDateAr(sess.startedAt)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {sess.hasAudio && (
+                                  <Volume2Icon
+                                    className="size-3.5 text-primary"
+                                    aria-label="يوجد تسجيل صوتي"
+                                  />
+                                )}
+                                <span className="text-muted-foreground tabular-nums">
+                                  كلمات: {toArabicNumbers(sess.wordsRecited)} ·
+                                  أخطاء: {toArabicNumbers(sess.mistakesCount)}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </>
+              );
+            })()}
           </TabsContent>
         </Tabs>
 
@@ -404,5 +392,42 @@ export function TasmeeSetupDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <Dialog open={confirmDeleteAllOpen} onOpenChange={setConfirmDeleteAllOpen}>
+      <DialogContent dir="rtl" className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>حذف جميع الجلسات</DialogTitle>
+          <DialogDescription>
+            هل أنت متأكد من حذف جميع جلسات التسميع المحفوظة وتسجيلاتها الصوتية؟ لا
+            يمكن التراجع عن هذا الإجراء.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={isDeletingAll}
+            onClick={() => setConfirmDeleteAllOpen(false)}
+          >
+            إلغاء
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={isDeletingAll}
+            onClick={() => {
+              setIsDeletingAll(true);
+              void onDeleteAllSessions().finally(() => {
+                setIsDeletingAll(false);
+                setConfirmDeleteAllOpen(false);
+              });
+            }}
+          >
+            حذف الكل
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }

@@ -793,7 +793,7 @@ test("formatCopiedAyahsText formats single and multi-verse ranges with Arabic-In
   ]);
   assert.equal(
     single,
-    "﴾بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ (١)﴿ [الفَاتِحة: ١]",
+    "﴿بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝١﴾ [الفَاتِحة: ١]",
   );
 
   const multi = formatCopiedAyahsText([
@@ -802,7 +802,7 @@ test("formatCopiedAyahsText formats single and multi-verse ranges with Arabic-In
   ]);
   assert.equal(
     multi,
-    "﴾بِسْمِ ٱللَّهِ (١) ٱلْحَمْدُ لِلَّهِ (٢)﴿ [الفَاتِحة: ١-٢]",
+    "﴿بِسْمِ ٱللَّهِ ۝١ ٱلْحَمْدُ لِلَّهِ ۝٢﴾ [الفَاتِحة: ١-٢]",
   );
 });
 

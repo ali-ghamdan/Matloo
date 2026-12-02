@@ -834,6 +834,21 @@ export function MushafPageCanvas({
 
       if (event.shiftKey) {
         onSelectRangeToAyah(hitAyah);
+        const canvasEl = canvasRef.current;
+        const { clientX, clientY } = event;
+        if (canvasEl) {
+          window.requestAnimationFrame(() => {
+            canvasEl.dispatchEvent(
+              new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+                clientX,
+                clientY,
+                button: 2,
+              }),
+            );
+          });
+        }
       } else {
         onSelectSingleAyah(hitAyah);
       }

@@ -394,3 +394,7 @@ export function getTasmeeSessionReview(
     sessionId,
   });
 }
+
+export function deleteAllTasmeeSessions(): Promise<void> {
+  return invoke<void>("delete_all_tasmee_sessions");
+}

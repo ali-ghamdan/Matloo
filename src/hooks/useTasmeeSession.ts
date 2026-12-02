@@ -4,6 +4,7 @@ import type { TajweedHeads, TajweedSession } from "@quran-lab/tajweedformer";
 import { SURAHS } from "@/data/quran-metadata";
 import {
   createTasmeeSession,
+  deleteAllTasmeeSessions,
   dismissTasmeeMistake,
   finishTasmeeSession,
   getAyahTexts,
@@ -1104,6 +1105,14 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     }
   }, []);
 
+  const clearAllSavedSessions = useCallback(async () => {
+    if (isTauri()) {
+      await deleteAllTasmeeSessions();
+    }
+    setRecentSessions([]);
+    setWeakSpots([]);
+  }, []);
+
   return {
     modelStatus,
     downloadProgress,
@@ -1129,6 +1138,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     summary,
     dismissSummary,
     openSavedSessionReview,
+    clearAllSavedSessions,
     sessionError,
     clearSessionError: () => setSessionError(null),
     recentSessions,

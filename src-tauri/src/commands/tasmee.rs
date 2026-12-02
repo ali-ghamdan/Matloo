@@ -1059,6 +1059,40 @@ pub fn save_tasmee_audio(
     Ok(())
 }
 
+pub fn delete_all_tasmee_sessions_inner(
+    conn: &mut Connection,
+) -> Result<Vec<String>, AppError> {
+    let tx = conn.transaction()?;
+    let mut audio_paths = Vec::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT audio_path FROM tasmee_sessions WHERE audio_path IS NOT NULL AND audio_path != ''",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            audio_paths.push(row.get::<_, String>(0)?);
+        }
+    }
+    tx.execute("DELETE FROM tasmee_sessions", [])?;
+    tx.execute("DELETE FROM weak_spots", [])?;
+    tx.commit()?;
+    Ok(audio_paths)
+}
+
+#[tauri::command]
+pub fn delete_all_tasmee_sessions(
+    db: State<'_, Mutex<Connection>>,
+) -> Result<(), AppError> {
+    let audio_paths = {
+        let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+        delete_all_tasmee_sessions_inner(&mut conn)?
+    };
+    for path in audio_paths {
+        let _ = fs::remove_file(path);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_tasmee_session_review(
     db: State<'_, Mutex<Connection>>,
@@ -1169,6 +1203,23 @@ mod tests {
         assert!(review.session.has_summary);
         assert!(!review.session.has_audio);
         assert_eq!(review.summary_json, Some(sample_json));
+    }
+
+    #[test]
+    fn delete_all_tasmee_sessions_clears_sessions_events_and_weak_spots() {
+        let mut conn = open_test_db();
+        let session = create_tasmee_session_inner(&mut conn, sample_session_input(TasmeeMode::StrictHide))
+            .expect("create session");
+        conn.execute(
+            "UPDATE tasmee_sessions SET audio_path = '/tmp/nonexistent_tasmee_audio.webm' WHERE id = ?1",
+            [session.id],
+        )
+        .expect("set audio_path");
+
+        let paths = delete_all_tasmee_sessions_inner(&mut conn).expect("delete all");
+        assert_eq!(paths, vec!["/tmp/nonexistent_tasmee_audio.webm".to_string()]);
+        assert!(list_tasmee_sessions_inner(&conn, None).expect("list sessions").is_empty());
+        assert!(list_weak_spots_inner(&conn, None).expect("list weak spots").is_empty());
     }
 
     #[test]

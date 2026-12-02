@@ -515,15 +515,14 @@ function App() {
           modelStatus={tasmee.modelStatus}
           calibrationSummary={tasmee.calibrationSummary}
           recentSessions={tasmee.recentSessions}
-          weakSpots={tasmee.weakSpots}
           onOpenChange={setIsTasmeeSetupOpen}
           onOpenModelDialog={() => {
             setIsTasmeeModelOpen(true);
             void tasmee.checkModelStatus();
           }}
           onStartSession={(config) => void tasmee.startSession(config)}
-          onJumpToAyah={handleJumpToAyah}
           onOpenSessionReview={(id) => void tasmee.openSavedSessionReview(id)}
+          onDeleteAllSessions={tasmee.clearAllSavedSessions}
         />
 
         <TasmeeModelDialog

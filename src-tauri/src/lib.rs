@@ -104,6 +104,7 @@ pub fn run() {
             commands::tasmee::save_tasmee_session_review,
             commands::tasmee::save_tasmee_audio,
             commands::tasmee::get_tasmee_session_review,
+            commands::tasmee::delete_all_tasmee_sessions,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
