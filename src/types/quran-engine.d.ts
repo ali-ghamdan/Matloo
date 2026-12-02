@@ -96,6 +96,40 @@ declare module "@quran.ws/engine" {
     reverse?: boolean;
   }
 
+  export interface QvpWord {
+    index: number;
+    surah: number;
+    ayah: number;
+    word: number;
+    line: number;
+    ayahIndex: number;
+    lineIndex: number;
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    text: string;
+    firstPath: number;
+    nPaths: number;
+  }
+
+  export interface QvpAyahFragment {
+    index: number;
+    surah: number;
+    ayah: number;
+    fragment: number;
+    fragments: number;
+    flags: number;
+    rubuAlHizb: number;
+    firstWord: number;
+    nWords: number;
+    ayahMarkDecoration: number;
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  }
+
   export interface QvpDecoration {
     index: number;
     decoration: number;
@@ -188,11 +222,14 @@ declare module "@quran.ws/engine" {
     readonly lineSpacing: number;
     readonly defaultInk: number;
     currentLayout: QvpLayout | null;
+    readonly words: QvpWord[];
+    readonly ayahs: QvpAyahFragment[];
     readonly decorations: QvpDecoration[];
 
     free(): void;
     buildPaths(): Path2D[];
     pathEvenOdd(index: number): boolean;
+    colors(): Uint32Array;
     surahHeaders(): QvpSurahHeader[];
     layout(spec: QvpLayoutSpec): QvpLayout;
     setDefaultColor(color: string | number): void;

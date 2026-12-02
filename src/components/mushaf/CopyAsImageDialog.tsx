@@ -31,6 +31,7 @@ import {
   formatAyahRangeTitle,
   QURAN_IMAGE_THEME_PRESETS,
   renderAyahRangeToCanvas,
+  type PageNumberMode,
   type QuranImageExportOptions,
   type QuranImageFormat,
 } from "@/lib/quran-image-export";
@@ -531,30 +532,6 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Label>عرض الصورة</Label>
-              <RadioGroup
-                value={String(options.width)}
-                onValueChange={(value) => {
-                  const parsed = Number(value) as 1080 | 1440 | 1920;
-                  updateOptions((prev) => ({ ...prev, width: parsed }));
-                }}
-                className="grid grid-cols-3 gap-1.5"
-              >
-                {([1080, 1440, 1920] as const).map((w) => (
-                  <label
-                    key={w}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2.5 py-1.5"
-                  >
-                    <RadioGroupItem value={String(w)} />
-                    <span dir="ltr" className="tabular-nums [unicode-bidi:isolate]">
-                      {w}px
-                    </span>
-                  </label>
-                ))}
-              </RadioGroup>
-            </div>
-
             <div className="flex flex-col gap-1.5">
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
                 <span>إظهار اسم السورة</span>
@@ -587,14 +564,14 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
               </label>
 
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
-                <span>إظهار رقم الصفحة</span>
+                <span>تلوين علامات التجويد والوقف</span>
                 <input
                   type="checkbox"
-                  checked={options.showPageNumber}
+                  checked={options.tajweedColors}
                   onChange={(e) =>
                     updateOptions((prev) => ({
                       ...prev,
-                      showPageNumber: e.target.checked,
+                      tajweedColors: e.target.checked,
                     }))
                   }
                   className="size-4 accent-primary"
@@ -618,18 +595,51 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
             </div>
 
             <div className="flex flex-col gap-2">
+              <Label>موضع رقم الصفحة</Label>
+              <RadioGroup
+                value={options.pageNumberMode}
+                onValueChange={(value) =>
+                  updateOptions((prev) => ({
+                    ...prev,
+                    pageNumberMode: value as PageNumberMode,
+                  }))
+                }
+                className="grid grid-cols-3 gap-1.5"
+              >
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2 py-1.5">
+                  <RadioGroupItem value="canvas_end" />
+                  <span className="truncate text-[0.75rem]">نهاية الصورة</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2 py-1.5">
+                  <RadioGroupItem value="after_each_page" />
+                  <span className="truncate text-[0.75rem]">بعد كل صفحة</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2 py-1.5">
+                  <RadioGroupItem value="none" />
+                  <span className="truncate text-[0.75rem]">إخفاء</span>
+                </label>
+              </RadioGroup>
+            </div>
+
+            <div className="flex flex-col gap-2">
               <Label>صيغة الحفظ</Label>
               <RadioGroup
                 value={saveFormat}
                 onValueChange={(value) =>
                   setSaveFormat(value as QuranImageFormat)
                 }
-                className="grid grid-cols-2 gap-1.5"
+                className="grid grid-cols-3 gap-1.5"
               >
                 <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
                   <RadioGroupItem value="image/png" />
                   <span dir="ltr" className="[unicode-bidi:isolate]">
                     PNG
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
+                  <RadioGroupItem value="image/jpeg" />
+                  <span dir="ltr" className="[unicode-bidi:isolate]">
+                    JPEG
                   </span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">

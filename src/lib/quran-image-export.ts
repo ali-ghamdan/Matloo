@@ -18,7 +18,11 @@ import {
 
 export { toArabicNumbers };
 
-export type QuranImageFormat = "image/png" | "image/webp";
+export type QuranImageFormat = "image/png" | "image/jpeg" | "image/webp";
+export type PageNumberMode = "canvas_end" | "after_each_page" | "none";
+
+const EXPORT_WIDTH = 1440;
+const QVP_NONE = 0xffffffff;
 
 export interface QuranImageThemePreset {
   readonly id: string;
@@ -67,23 +71,23 @@ export const QURAN_IMAGE_THEME_PRESETS: readonly QuranImageThemePreset[] = [
 ];
 
 export interface QuranImageExportOptions {
-  readonly width: 1080 | 1440 | 1920;
   readonly backgroundColor: string;
   readonly accentColor: string;
   readonly showHeader: boolean;
   readonly showFrame: boolean;
-  readonly showPageNumber: boolean;
+  readonly pageNumberMode: PageNumberMode;
   readonly centerVerses: boolean;
+  readonly tajweedColors: boolean;
 }
 
 export const DEFAULT_QURAN_IMAGE_OPTIONS: QuranImageExportOptions = {
-  width: 1080,
   backgroundColor: QURAN_IMAGE_THEME_PRESETS[0].backgroundColor,
   accentColor: QURAN_IMAGE_THEME_PRESETS[0].accentColor,
   showHeader: true,
   showFrame: false,
-  showPageNumber: true,
+  pageNumberMode: "canvas_end",
   centerVerses: false,
+  tajweedColors: false,
 };
 
 /**
@@ -110,6 +114,16 @@ export function isColorDark(hexColor: string): boolean {
   return hsp <= 127.5;
 }
 
+function rgbaU32ToCss(color: number): string {
+  const r = (color >>> 24) & 0xff;
+  const g = (color >>> 16) & 0xff;
+  const b = (color >>> 8) & 0xff;
+  const a = (color & 0xff) / 255;
+  return a >= 0.999
+    ? `rgb(${r}, ${g}, ${b})`
+    : `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+}
+
 export function formatAyahRangeTitle(ayahs: readonly SelectedAyah[]): string {
   if (ayahs.length === 0) {
     return "";
@@ -117,8 +131,10 @@ export function formatAyahRangeTitle(ayahs: readonly SelectedAyah[]): string {
   const ordered = [...ayahs].sort(compareAyahs);
   const first = ordered[0];
   const last = ordered[ordered.length - 1];
-  const firstSurah = SURAHS[first.surah - 1]?.nameAr ?? `سورة ${toArabicNumbers(first.surah)}`;
-  const lastSurah = SURAHS[last.surah - 1]?.nameAr ?? `سورة ${toArabicNumbers(last.surah)}`;
+  const firstSurah =
+    SURAHS[first.surah - 1]?.nameAr ?? `سورة ${toArabicNumbers(first.surah)}`;
+  const lastSurah =
+    SURAHS[last.surah - 1]?.nameAr ?? `سورة ${toArabicNumbers(last.surah)}`;
 
   if (first.surah === last.surah) {
     if (first.ayah === last.ayah) {
@@ -134,7 +150,8 @@ export function buildImageFilename(
   ayahs: readonly SelectedAyah[],
   format: QuranImageFormat,
 ): string {
-  const ext = format === "image/webp" ? "webp" : "png";
+  const ext =
+    format === "image/webp" ? "webp" : format === "image/jpeg" ? "jpg" : "png";
   if (ayahs.length === 0) {
     return `matloo.${ext}`;
   }
@@ -189,7 +206,8 @@ async function loadIsolatedQvpPage(
   engine: QvpEngine,
   pageNumber: number,
   inkColor: string,
-  accentColor: string,
+  dark: boolean,
+  tajweedColors: boolean,
 ): Promise<QvpPage> {
   const safePage = clampMushafPage(pageNumber);
   const response = await fetch(`/mushaf/${formatPageFileName(safePage)}`);
@@ -201,12 +219,30 @@ async function loadIsolatedQvpPage(
   const bytes = new Uint8Array(await response.arrayBuffer());
   const page = engine.loadPage(bytes);
   page.setDefaultColor(inkColor);
-  page.theme({
-    ink: inkColor,
-    ayahMark: accentColor,
-    numeral: accentColor,
-    headers: inkColor,
-  });
+
+  if (tajweedColors) {
+    page.theme({
+      ink: inkColor,
+      ayahMark: inkColor,
+      numeral: inkColor,
+      headers: inkColor,
+      diacritics: dark ? "#E2B679" : "#9A6220",
+      waqf: dark ? "#4ECDC4" : "#0F766E",
+      sifr: dark ? "#9CA3AF" : "#6B7280",
+      marks: {
+        maddah: dark ? "#F472B6" : "#BE123C",
+        shaddah: dark ? "#60A5FA" : "#1D4ED8",
+      },
+    });
+  } else {
+    page.theme({
+      ink: inkColor,
+      ayahMark: inkColor,
+      numeral: inkColor,
+      headers: inkColor,
+    });
+  }
+
   page.buildPaths();
   return page;
 }
@@ -339,35 +375,147 @@ function drawPageNumberCartouche(
   ctx.restore();
 }
 
-function loadSvgImage(svgMarkup: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("تعذّر رسم مقطع الآيات."));
-    };
-    img.src = url;
-  });
+interface PreparedPageVectorSlice {
+  readonly page: QvpPage;
+  readonly pageNumber: number;
+  readonly pathIndices: readonly number[];
+  readonly cropX0: number;
+  readonly cropY0: number;
+  readonly scale: number;
+  readonly destX: number;
+  readonly drawHeight: number;
 }
 
-interface PreparedMushafCrop {
-  readonly image: HTMLImageElement;
-  readonly destX: number;
-  readonly drawWidth: number;
-  readonly drawHeight: number;
+/**
+ * Extracts all vector path indices for the selected ayahs on `page` — including
+ * EVERY selected ayah's words AND every selected ayah's end medallion — at their
+ * exact printed Mushaf coordinates.
+ */
+function buildPageVectorSlice(
+  page: QvpPage,
+  surah: number,
+  from: number,
+  to: number,
+  outerPadX: number,
+  canvasWidth: number,
+  contentWidth: number,
+): PreparedPageVectorSlice | null {
+  const pathIndices: number[] = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const expandBox = (x0: number, y0: number, x1: number, y1: number) => {
+    if (x0 < minX) minX = x0;
+    if (y0 < minY) minY = y0;
+    if (x1 > maxX) maxX = x1;
+    if (y1 > maxY) maxY = y1;
+  };
+
+  for (const w of page.words) {
+    if (w.surah === surah && w.ayah >= from && w.ayah <= to) {
+      expandBox(w.x0, w.y0, w.x1, w.y1);
+      const end = w.firstPath + w.nPaths;
+      for (let p = w.firstPath; p < end; p += 1) {
+        pathIndices.push(p);
+      }
+    }
+  }
+
+  const seenDecorations = new Set<number>();
+  for (const a of page.ayahs) {
+    if (
+      a.surah === surah &&
+      a.ayah >= from &&
+      a.ayah <= to &&
+      a.ayahMarkDecoration !== QVP_NONE &&
+      !seenDecorations.has(a.ayahMarkDecoration)
+    ) {
+      seenDecorations.add(a.ayahMarkDecoration);
+      const deco = page.decorations[a.ayahMarkDecoration];
+      if (deco) {
+        expandBox(deco.x0, deco.y0, deco.x1, deco.y1);
+        const end = deco.firstPath + deco.nPaths;
+        for (let p = deco.firstPath; p < end; p += 1) {
+          pathIndices.push(p);
+        }
+      }
+    }
+  }
+
+  if (pathIndices.length === 0 || !Number.isFinite(minX)) {
+    return null;
+  }
+
+  const pad = 2;
+  const cropX0 = Math.max(0, minX - pad);
+  const cropY0 = Math.max(0, minY - pad);
+  const cropX1 = Math.min(page.width, maxX + pad);
+  const cropY1 = Math.min(page.height, maxY + pad);
+
+  const cropW = Math.max(1, cropX1 - cropX0);
+  const cropH = Math.max(1, cropY1 - cropY0);
+  const printedBlockWidth = Math.max(cropW, page.width * 0.86);
+  const pageMarginX = (page.width - printedBlockWidth) / 2;
+  const scale = contentWidth / printedBlockWidth;
+
+  const drawWidth = cropW * scale;
+  const drawHeight = cropH * scale;
+  const rawDestX = outerPadX + (cropX0 - pageMarginX) * scale;
+  const destX = Math.max(
+    outerPadX,
+    Math.min(canvasWidth - outerPadX - drawWidth, rawDestX),
+  );
+
+  return {
+    page,
+    pageNumber: page.page,
+    pathIndices,
+    cropX0,
+    cropY0,
+    scale,
+    destX,
+    drawHeight,
+  };
+}
+
+function drawPageVectorSlice(
+  ctx: CanvasRenderingContext2D,
+  slice: PreparedPageVectorSlice,
+  topY: number,
+): void {
+  const paths = slice.page.buildPaths();
+  const colors = slice.page.colors();
+  ctx.save();
+  ctx.setTransform(
+    slice.scale,
+    0,
+    0,
+    slice.scale,
+    slice.destX - slice.cropX0 * slice.scale,
+    topY - slice.cropY0 * slice.scale,
+  );
+
+  let lastColor = -1;
+  for (const p of slice.pathIndices) {
+    const path2d = paths[p];
+    if (!path2d) continue;
+    const col = colors[p];
+    if (col !== lastColor) {
+      ctx.fillStyle = rgbaU32ToCss(col);
+      lastColor = col;
+    }
+    ctx.fill(path2d, slice.page.pathEvenOdd(p) ? "evenodd" : "nonzero");
+  }
+  ctx.restore();
 }
 
 interface PreparedSegment {
   readonly spec: SurahSegmentSpec;
   readonly passage: QvpPassage | null;
   readonly layout: QvpPassageLayout | null;
-  readonly mushafCrops: readonly PreparedMushafCrop[];
+  readonly vectorSlices: readonly PreparedPageVectorSlice[];
   readonly basmalah: QvpPassage | null;
   readonly basmalahLayout: QvpPassageLayout | null;
   readonly contentHeight: number;
@@ -379,7 +527,7 @@ interface PreparedSegment {
 
 /**
  * Renders the selected contiguous ayah range into a crisp high-resolution
- * `HTMLCanvasElement` completely offline using `@quran.ws/engine` `QvpPassage`.
+ * `HTMLCanvasElement` completely offline using `@quran.ws/engine`.
  */
 export async function renderAyahRangeToCanvas(
   ayahs: readonly SelectedAyah[],
@@ -397,7 +545,7 @@ export async function renderAyahRangeToCanvas(
   const inkColor = dark ? "#F5EFE6" : "#1C1917";
   const accentColor = options.accentColor;
 
-  const width = options.width;
+  const width = EXPORT_WIDTH;
   const outerPadX = Math.round(width * 0.08);
   const outerPadY = Math.round(width * 0.07);
   const contentWidth = width - outerPadX * 2;
@@ -405,8 +553,11 @@ export async function renderAyahRangeToCanvas(
   const targetSurahNameHeight = Math.round(width * 0.068);
   const headerGap = Math.round(width * 0.04);
   const basmalahGap = Math.round(width * 0.025);
-  const cropPageGap = Math.round(width * 0.018);
+  const cropPageGap = Math.round(width * 0.022);
   const segmentGap = Math.round(width * 0.06);
+  const cartoucheWidth = Math.round(width * 0.145);
+  const cartoucheHeight = Math.round(width * 0.044);
+  const perPageCartoucheBlock = cartoucheHeight + Math.round(width * 0.045);
 
   const pageMap = new Map<number, QvpPage>();
   const passagesToFree: QvpPassage[] = [];
@@ -417,7 +568,13 @@ export async function renderAyahRangeToCanvas(
     if (existing) {
       return existing;
     }
-    const loaded = await loadIsolatedQvpPage(engine, safe, inkColor, accentColor);
+    const loaded = await loadIsolatedQvpPage(
+      engine,
+      safe,
+      inkColor,
+      dark,
+      options.tajweedColors,
+    );
     pageMap.set(safe, loaded);
     return loaded;
   };
@@ -451,7 +608,7 @@ export async function renderAyahRangeToCanvas(
 
       let passage: QvpPassage | null = null;
       let layout: QvpPassageLayout | null = null;
-      const mushafCrops: PreparedMushafCrop[] = [];
+      const vectorSlices: PreparedPageVectorSlice[] = [];
       let contentHeight = 0;
       let basmalahScale = targetLineSpacingPx / (segPages[0]?.lineSpacing || 30);
 
@@ -473,43 +630,36 @@ export async function renderAyahRangeToCanvas(
           throw new Error("تعذّر تنسيق الآيات المحددة للتصدير.");
         }
         contentHeight = Math.ceil(layout.height);
+        if (options.pageNumberMode === "after_each_page") {
+          contentHeight += perPageCartoucheBlock;
+        }
       } else {
-        // Exact printed Mushaf layout: crop each page's selected ayahs via cropSvg
-        // so words stay at their exact printed Mushaf x/y positions.
-        const target =
-          spec.from === spec.to
-            ? `${spec.surah}:${spec.from}`
-            : `${spec.surah}:${spec.from}-${spec.to}`;
-
+        // Exact printed Mushaf positions with EVERY selected ayah's end medallion
         for (const page of segPages) {
-          const bounds = page.cropBounds(target, { pad: 2, keepAyahMarks: true });
-          const svg = page.cropSvg(target, { pad: 2, keepAyahMarks: true });
-          if (!bounds || !svg) {
+          const slice = buildPageVectorSlice(
+            page,
+            spec.surah,
+            spec.from,
+            spec.to,
+            outerPadX,
+            width,
+            contentWidth,
+          );
+          if (!slice) {
             continue;
           }
-          const cropW = Math.max(1, bounds.x1 - bounds.x0);
-          const cropH = Math.max(1, bounds.y1 - bounds.y0);
-          const printedBlockWidth = Math.max(cropW, page.width * 0.86);
-          const pageMarginX = (page.width - printedBlockWidth) / 2;
-          const scale = contentWidth / printedBlockWidth;
-          basmalahScale = scale * 0.92;
-
-          const drawWidth = cropW * scale;
-          const drawHeight = cropH * scale;
-          const rawDestX = outerPadX + (bounds.x0 - pageMarginX) * scale;
-          const destX = Math.max(
-            outerPadX,
-            Math.min(width - outerPadX - drawWidth, rawDestX),
-          );
-          const image = await loadSvgImage(svg);
-          mushafCrops.push({ image, destX, drawWidth, drawHeight });
-          if (mushafCrops.length > 1) {
+          basmalahScale = slice.scale * 0.92;
+          if (vectorSlices.length > 0) {
             contentHeight += cropPageGap;
           }
-          contentHeight += Math.ceil(drawHeight);
+          vectorSlices.push(slice);
+          contentHeight += Math.ceil(slice.drawHeight);
+          if (options.pageNumberMode === "after_each_page") {
+            contentHeight += perPageCartoucheBlock;
+          }
         }
 
-        if (mushafCrops.length === 0) {
+        if (vectorSlices.length === 0) {
           throw new Error("تعذّر استخراج الآيات المحددة من صفحات المصحف.");
         }
       }
@@ -568,7 +718,7 @@ export async function renderAyahRangeToCanvas(
         spec,
         passage,
         layout,
-        mushafCrops,
+        vectorSlices,
         basmalah,
         basmalahLayout,
         contentHeight,
@@ -579,11 +729,10 @@ export async function renderAyahRangeToCanvas(
       });
     }
 
-    const cartoucheWidth = Math.round(width * 0.145);
-    const cartoucheHeight = Math.round(width * 0.044);
-    const pageFooterBlock = options.showPageNumber
-      ? cartoucheHeight + Math.round(width * 0.05)
-      : 0;
+    const canvasEndFooterBlock =
+      options.pageNumberMode === "canvas_end"
+        ? cartoucheHeight + Math.round(width * 0.05)
+        : 0;
 
     let bodyHeight = 0;
     for (let i = 0; i < prepared.length; i += 1) {
@@ -602,7 +751,7 @@ export async function renderAyahRangeToCanvas(
 
     const totalHeight = Math.max(
       Math.round(width * 0.36),
-      outerPadY * 2 + bodyHeight + pageFooterBlock,
+      outerPadY * 2 + bodyHeight + canvasEndFooterBlock,
     );
 
     const canvas = document.createElement("canvas");
@@ -683,7 +832,7 @@ export async function renderAyahRangeToCanvas(
         cursorY += Math.ceil(seg.basmalahLayout.height) + basmalahGap;
       }
 
-      // 3. Selected ayahs (printed Mushaf crops by default, or centered QvpPassage)
+      // 3. Selected ayahs (exact printed Mushaf vectors or centered QvpPassage)
       if (seg.passage && seg.layout) {
         ctx.save();
         CanvasRenderer.drawPassage(ctx, seg.layout, pageMap, {
@@ -695,29 +844,60 @@ export async function renderAyahRangeToCanvas(
         });
         ctx.restore();
         cursorY += Math.ceil(seg.layout.height);
-      } else {
-        for (let c = 0; c < seg.mushafCrops.length; c += 1) {
-          const crop = seg.mushafCrops[c];
-          ctx.drawImage(
-            crop.image,
-            crop.destX,
-            cursorY,
-            crop.drawWidth,
-            crop.drawHeight,
+
+        if (options.pageNumberMode === "after_each_page") {
+          const pages = seg.spec.pageNumbers;
+          const label =
+            pages.length === 1
+              ? toArabicNumbers(pages[0])
+              : `${toArabicNumbers(pages[0])} – ${toArabicNumbers(pages[pages.length - 1])}`;
+          const w =
+            pages.length === 1 ? cartoucheWidth : Math.round(cartoucheWidth * 1.35);
+          drawPageNumberCartouche(
+            ctx,
+            width / 2,
+            cursorY + perPageCartoucheBlock / 2,
+            w,
+            cartoucheHeight,
+            label,
+            accentColor,
+            inkColor,
           );
-          cursorY += Math.ceil(crop.drawHeight);
-          if (c < seg.mushafCrops.length - 1) {
+          cursorY += perPageCartoucheBlock;
+        }
+      } else {
+        for (let s = 0; s < seg.vectorSlices.length; s += 1) {
+          const slice = seg.vectorSlices[s];
+          drawPageVectorSlice(ctx, slice, cursorY);
+          cursorY += Math.ceil(slice.drawHeight);
+
+          if (options.pageNumberMode === "after_each_page") {
+            drawPageNumberCartouche(
+              ctx,
+              width / 2,
+              cursorY + perPageCartoucheBlock / 2,
+              cartoucheWidth,
+              cartoucheHeight,
+              toArabicNumbers(slice.pageNumber),
+              accentColor,
+              inkColor,
+            );
+            cursorY += perPageCartoucheBlock;
+          }
+
+          if (s < seg.vectorSlices.length - 1) {
             cursorY += cropPageGap;
           }
         }
       }
+
       if (i < prepared.length - 1) {
         cursorY += segmentGap;
       }
     }
 
-    // Optional scalloped Arabic-Indic page number cartouche
-    if (options.showPageNumber) {
+    // Single page-number cartouche at canvas end
+    if (options.pageNumberMode === "canvas_end") {
       const uniquePages = Array.from(
         new Set(ordered.map((a) => a.page)),
       ).sort((a, b) => a - b);
@@ -726,7 +906,9 @@ export async function renderAyahRangeToCanvas(
           ? toArabicNumbers(uniquePages[0])
           : `${toArabicNumbers(uniquePages[0])} – ${toArabicNumbers(uniquePages[uniquePages.length - 1])}`;
       const effectiveCartoucheW =
-        uniquePages.length === 1 ? cartoucheWidth : Math.round(cartoucheWidth * 1.35);
+        uniquePages.length === 1
+          ? cartoucheWidth
+          : Math.round(cartoucheWidth * 1.35);
       const cartoucheCenterY =
         totalHeight - outerPadY * 0.78 - cartoucheHeight / 2;
 
