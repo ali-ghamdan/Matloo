@@ -477,6 +477,9 @@ function App() {
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
               mistakesCount={tasmee.flags.length}
+              attemptsOnCurrentWord={
+                tasmee.cursorSnapshot?.attemptsOnCurrentWord ?? 0
+              }
               inspectedFlags={tasmee.inspectedFlags}
               error={tasmee.sessionError}
               showUnverifiedPrompt={Boolean(

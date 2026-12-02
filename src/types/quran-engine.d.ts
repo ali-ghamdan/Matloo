@@ -185,6 +185,13 @@ declare module "@quran.ws/engine" {
     wordKey?: string;
   }
 
+  export interface QvpWordBounds {
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  }
+
   export interface QvpPassageSpec {
     width?: number;
     scale?: number;
@@ -305,6 +312,7 @@ declare module "@quran.ws/engine" {
       opt?: { maxDistance?: number; gapBias?: number; preferExact?: boolean } | null,
     ): QvpLetterHit | null;
     viewToLayout(view: QvpView, vx: number, vy: number): { x: number; y: number };
+    wordBoundsView(index: number): QvpWordBounds;
     ayahKeys(): [number, number][];
     text(
       target: string | number | number[],

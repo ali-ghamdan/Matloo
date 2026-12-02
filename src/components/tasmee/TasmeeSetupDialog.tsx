@@ -58,12 +58,12 @@ export function TasmeeSetupDialog({
   onJumpToAyah,
 }: TasmeeSetupDialogProps) {
   const [mode, setMode] = useState<TasmeeMode>("strict_hide");
-  const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("blur");
+  const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("hide");
   const [sensitivity, setSensitivity] = useState<TasmeeSensitivity>("strict");
   const [surahNumber, setSurahNumber] = useState<number>(1);
   const [startAyah, setStartAyah] = useState<number>(1);
   const [endAyah, setEndAyah] = useState<number>(7);
-  const [holdOnMistake, setHoldOnMistake] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [detectTajweed, setDetectTajweed] = useState<boolean>(false);
   const [includeUnverifiedChecks, setIncludeUnverifiedChecks] =
     useState<boolean>(false);
@@ -102,9 +102,10 @@ export function TasmeeSetupDialog({
       endAyah: clampedEnd,
       maskStyle: mode === "follow_along" ? "none" : maskStyle,
       sensitivity,
-      holdOnMistake,
+      holdOnMistake: true,
       detectTajweed,
       includeUnverifiedChecks,
+      soundEnabled,
     });
     onOpenChange(false);
   };
@@ -234,11 +235,11 @@ export function TasmeeSetupDialog({
 
             <div className="space-y-2 text-[0.8125rem]">
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                <span>توقف عند الخطأ حتى التصحيح</span>
+                <span>التنبيه الصوتي عند الخطأ أو التحذير</span>
                 <input
                   type="checkbox"
-                  checked={holdOnMistake}
-                  onChange={(e) => setHoldOnMistake(e.target.checked)}
+                  checked={soundEnabled}
+                  onChange={(e) => setSoundEnabled(e.target.checked)}
                   className="size-4 accent-primary"
                 />
               </label>
@@ -252,7 +253,7 @@ export function TasmeeSetupDialog({
                 />
               </label>
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                <span>تفعيل فحص أخطاء التلاوة غير المُوثَّق بعد (تجريبي)</span>
+                <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
                 <input
                   type="checkbox"
                   checked={includeUnverifiedChecks}

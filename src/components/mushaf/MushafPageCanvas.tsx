@@ -377,9 +377,11 @@ export function MushafPageCanvas({
     }
 
     // Tasmee' word masking & live cursor / mistake overlays (Layers 3 & 4).
+    let maskedWordIndices: number[] = [];
+    let activeWordIndexOnPage = -1;
     if (tasmeeOverlay?.active) {
       if (tasmeeOverlay.maskStyle !== "none") {
-        const maskedWordIndices: number[] = [];
+        maskedWordIndices = [];
         for (const word of tasmeeOverlay.rangeWords) {
           const ayahKey = `${word.surah}:${word.ayah}`;
           if (
@@ -407,10 +409,30 @@ export function MushafPageCanvas({
         if (parts.length === 3) {
           const activeIdx = page.findWord(parts[0], parts[1], parts[2]);
           if (activeIdx >= 0) {
+            activeWordIndexOnPage = activeIdx;
             page.highlight([activeIdx], {
               mode: "band",
               band: TASMEE_CURSOR_BAND,
               layer: 3,
+            });
+          }
+        }
+      }
+
+      for (const [wordKey, wordStatus] of Object.entries(
+        tasmeeOverlay.wordStatuses,
+      )) {
+        if (wordStatus === "correct" || tasmeeOverlay.flaggedWords.has(wordKey)) {
+          continue;
+        }
+        const parts = wordKey.split(":").map(Number);
+        if (parts.length === 3) {
+          const idx = page.findWord(parts[0], parts[1], parts[2]);
+          if (idx >= 0) {
+            page.highlight([idx], {
+              mode: "band",
+              band: wordStatus === "error" ? TASMEE_RED_BAND : TASMEE_AMBER_BAND,
+              layer: 4,
             });
           }
         }
@@ -446,6 +468,33 @@ export function MushafPageCanvas({
     }
 
     rendererRef.current.draw(page, view, dpr);
+
+    if (
+      tasmeeOverlay?.active &&
+      tasmeeOverlay.maskStyle === "hide" &&
+      maskedWordIndices.length > 0
+    ) {
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.lineCap = "round";
+        for (const idx of maskedWordIndices) {
+          const box = page.wordBoundsView(idx);
+          if (box.x1 <= box.x0) continue;
+          const isActive = idx === activeWordIndexOnPage;
+          const y = (box.y1 + 1) * dpr;
+          ctx.strokeStyle = isActive ? "#4BB58E" : "rgba(75, 181, 142, 0.55)";
+          ctx.lineWidth = (isActive ? 2.5 : 1.75) * dpr;
+          ctx.beginPath();
+          ctx.moveTo((box.x0 + 2) * dpr, y);
+          ctx.lineTo((box.x1 - 2) * dpr, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     drawAyahMarkHighlights(
       canvas,
       page,

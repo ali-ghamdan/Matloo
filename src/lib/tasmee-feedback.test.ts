@@ -24,6 +24,7 @@ import {
   sliceReferenceByWordRange,
   type TasmeeReferenceSlice,
 } from "./tasmee-reference.ts";
+import { phonemeIdsToArabic } from "./tasmee-phoneme-arabic.ts";
 
 function makeUniformLogProbs(
   frames: number,
@@ -525,4 +526,93 @@ test("inspectCalibrationContext detects unverified-only calibration and opt-in e
   assert.equal(withOptIn.flags.length, 1);
   assert.equal(withOptIn.flags[0].status, "unverified");
   assert.equal(withOptIn.flags[0].ruleClass, "cons_sub");
+});
+
+test("phonemeIdsToArabic converts phoneme IDs into clean Arabic script without Latin vowels", () => {
+  assert.equal(phonemeIdsToArabic([2, 34, 25, 35, 26]), "آمِين");
+  assert.equal(phonemeIdsToArabic([3, 32, 13, 25]), "بِسم");
+});
+
+test("TasmeeStreamTracker 3-state feedback: correct, warning, and 3-attempt wrong hold/skip", () => {
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31, 1, 5, 34, 1, 7, 31, 1, 9, 33],
+    [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const tracker = new TasmeeStreamTracker(slice);
+  tracker.beginTake();
+
+  const mkTokenChunk = (
+    speech: boolean,
+    tokenIds: number[],
+    isFinal = false,
+  ): TajweedChunk =>
+    ({
+      index: 0,
+      startMs: 0,
+      endMs: 320,
+      firstFrame: 0,
+      backend: { kind: "cpu", name: "cpu", stage: "cpu", reason: null },
+      speech,
+      heads: makeMockHeads({}),
+      decoded: {
+        text: "",
+        tokens: tokenIds.map((id, idx) => ({
+          id,
+          name: String(id),
+          firstMs: idx * 50,
+          peakMs: idx * 50 + 20,
+          lastMs: idx * 50 + 40,
+          confidence: 0.9,
+        })),
+        frames: [],
+        settled: 0,
+        isFinal,
+        words: [],
+      },
+    }) as unknown as TajweedChunk;
+
+  // Case 1: Correct word 1
+  let snap = tracker.pushChunk(mkTokenChunk(true, [3, 31]));
+  assert.equal(snap.cursorWordIndex, 1);
+  assert.equal(snap.wordStatuses["1:1:1"], "correct");
+  assert.equal(snap.lastEvent?.kind, "correct");
+
+  // Case 2: Warning on word 2 (consonant 5 matches, long vowel 34 -> short vowel 31)
+  snap = tracker.pushChunk(mkTokenChunk(true, [3, 31, 5, 31, 1]));
+  assert.equal(snap.cursorWordIndex, 2);
+  assert.equal(snap.wordStatuses["1:1:2"], "warning");
+  assert.equal(snap.lastEvent?.kind, "warning");
+
+  // Case 3: Wrong word 3 — 2 failed attempts stay stuck on cursor 2
+  snap = tracker.pushChunk(mkTokenChunk(true, [3, 31, 5, 31, 1, 20, 32, 1]));
+  assert.equal(snap.cursorWordIndex, 2);
+  assert.equal(snap.attemptsOnCurrentWord, 1);
+  assert.equal(snap.lastEvent?.kind, "wrong_retry");
+
+  snap = tracker.pushChunk(
+    mkTokenChunk(true, [3, 31, 5, 31, 1, 20, 32, 1, 21, 33, 1]),
+  );
+  assert.equal(snap.cursorWordIndex, 2);
+  assert.equal(snap.attemptsOnCurrentWord, 2);
+  assert.equal(snap.lastEvent?.kind, "wrong_retry");
+
+  // 3rd failed attempt reveals in error and advances cursor to word 4
+  snap = tracker.pushChunk(
+    mkTokenChunk(true, [3, 31, 5, 31, 1, 20, 32, 1, 21, 33, 1, 22, 31, 1]),
+  );
+  assert.equal(snap.cursorWordIndex, 3);
+  assert.equal(snap.attemptsOnCurrentWord, 0);
+  assert.equal(snap.wordStatuses["1:1:3"], "error");
+  assert.equal(snap.lastEvent?.kind, "wrong_skip");
 });

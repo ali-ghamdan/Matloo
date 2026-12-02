@@ -26,6 +26,7 @@ export interface TasmeeHudBarProps {
   wordsRecited: number;
   totalWords: number;
   mistakesCount: number;
+  attemptsOnCurrentWord?: number;
   inspectedFlags: readonly TasmeeFlagItem[];
   error: TajweedUserError | null;
   showUnverifiedPrompt?: boolean;
@@ -48,6 +49,7 @@ export function TasmeeHudBar({
   wordsRecited,
   totalWords,
   mistakesCount,
+  attemptsOnCurrentWord = 0,
   inspectedFlags,
   error,
   showUnverifiedPrompt = false,
@@ -178,28 +180,30 @@ export function TasmeeHudBar({
 
       <div
         role="region"
-        aria-label="الكلمات المسموعة إملائياً"
-        className="pointer-events-auto flex w-full max-w-xl flex-col gap-1 rounded-xl border border-border bg-popover/95 px-3.5 py-2 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
+        aria-label="آخر ما سُمع"
+        className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-border bg-popover/95 px-3.5 py-2 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
       >
-        <div className="flex items-center justify-between gap-2 text-[0.75rem] text-muted-foreground">
-          <span>ما سُمع من التلاوة (إملاء)</span>
-          {isListening && speechDetected && (
-            <span className="text-primary">مباشر</span>
-          )}
-        </div>
+        <span className="shrink-0 text-[0.75rem] text-muted-foreground">
+          آخر ما سُمع:
+        </span>
         <div
           ref={transcriptScrollRef}
           aria-live="polite"
-          className="max-h-20 overflow-y-auto text-start leading-[1.7] text-foreground"
+          className="min-w-0 flex-1 truncate whitespace-nowrap text-start font-medium text-foreground"
         >
           {heardText.length > 0 ? (
-            <p>{heardText}</p>
+            <span>{heardText}</span>
           ) : (
-            <p className="text-[0.8125rem] text-muted-foreground">
-              ابدأ التلاوة لتظهر الكلمات المسموعة هنا...
-            </p>
+            <span className="text-[0.8125rem] font-normal text-muted-foreground">
+              ابدأ التلاوة...
+            </span>
           )}
         </div>
+        {attemptsOnCurrentWord > 0 && (
+          <span className="shrink-0 rounded bg-destructive/15 px-2 py-0.5 text-[0.75rem] font-medium text-destructive tabular-nums">
+            محاولة {toArabicNumbers(attemptsOnCurrentWord)} / {toArabicNumbers(3)}
+          </span>
+        )}
       </div>
 
       <div
