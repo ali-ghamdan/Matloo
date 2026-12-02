@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LAYER, Sel, type QvpPage } from "@quran.ws/engine";
+import {
+  CanvasRenderer,
+  LAYER,
+  Sel,
+  type QvpPage,
+  type QvpPassage,
+  type QvpPassageLayout,
+} from "@quran.ws/engine";
 import type {
   TasmeeFlagItem,
   TasmeeSummaryAyah,
 } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
-import { getQuranEngine } from "@/lib/quran-engine";
+import { getQuranEngine, MUSHAF_MAX_PAGE } from "@/lib/quran-engine";
 import { loadIsolatedQvpPage } from "@/lib/quran-image-export";
 import { ensurePageLettersAttached } from "@/lib/quran-tajweed";
 import { computeLetterHighlightRanges } from "@/lib/tasmee-phoneme-arabic";
@@ -35,31 +42,14 @@ interface RenderedWordRect {
   flagged: boolean;
 }
 
-interface LoadedVerseState {
-  page: QvpPage;
-  totalH: number;
-  selectedWordIndices: Set<number>;
-  wordIndexToKey: Map<number, string>;
-  selectedDecoPathSet: Set<number>;
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
+interface LoadedPassageState {
+  layout: QvpPassageLayout;
+  pageMap: Map<number, QvpPage>;
+  styledDraws: ReturnType<QvpPassage["styledDrawList"]>;
+  wordRects: RenderedWordRect[];
 }
 
 const DEFAULT_WIDTH = 560;
-const PAD_X = 10;
-const PAD_Y = 10;
-
-function argbToCss(argb: number): string {
-  const a = ((argb >>> 24) & 0xff) / 255;
-  const r = (argb >>> 16) & 0xff;
-  const g = (argb >>> 8) & 0xff;
-  const b = argb & 0xff;
-  return a >= 0.999
-    ? `rgb(${r}, ${g}, ${b})`
-    : `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
-}
 
 export function QvpSummaryVerseCanvas({
   ayah,
@@ -72,10 +62,11 @@ export function QvpSummaryVerseCanvas({
 }: QvpSummaryVerseCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const loadedRef = useRef<LoadedPassageState | null>(null);
   const wordRectsRef = useRef<RenderedWordRect[]>([]);
 
   const [containerWidth, setContainerWidth] = useState(DEFAULT_WIDTH);
-  const [loaded, setLoaded] = useState<LoadedVerseState | null>(null);
+  const [renderRev, setRenderRev] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
 
   const ayahWordByKey = useMemo(() => {
@@ -105,60 +96,74 @@ export function QvpSummaryVerseCanvas({
 
   useEffect(() => {
     let cancelled = false;
+    let passage: QvpPassage | null = null;
+    const segPages: QvpPage[] = [];
 
     (async () => {
       try {
         const engine = await getQuranEngine();
-        const page = await loadIsolatedQvpPage(
+        const firstPage = await loadIsolatedQvpPage(
           engine,
           ayah.page,
           "#EDEAE4",
           true,
           false,
         );
+        segPages.push(firstPage);
         if (cancelled) {
           return;
         }
 
-        await ensurePageLettersAttached(page, ayah.page);
+        await ensurePageLettersAttached(firstPage, ayah.page);
         if (cancelled) {
           return;
         }
 
-        page.layout({
-          viewportW: containerWidth,
-          viewportH: Math.round(containerWidth * 1.62),
-          padTop: 8,
-          padBottom: 8,
-          padLeft: 12,
-          padRight: 12,
-          lineSpacing: 1.0,
-          fillHeight: false,
-          gridLines: 0,
-        });
+        const pageMap = new Map<number, QvpPage>([[ayah.page, firstPage]]);
 
-        const selectedWordIndices = new Set<number>();
-        const wordIndexToKey = new Map<number, string>();
-        for (const m of page.words) {
-          if (m.surah === ayah.surah && m.ayah === ayah.ayah) {
-            const idx = m.index;
-            selectedWordIndices.add(idx);
-            const wordKey = `${m.surah}:${m.ayah}:${m.word}`;
-            wordIndexToKey.set(idx, wordKey);
-            const wordObj = ayahWordByKey.get(wordKey);
-            if (wordObj?.status === "unrecited") {
-              page.style(Sel.wordChars(idx, 0, 999), "#EDEAE455", {
+        if (
+          !firstPage.ayahWordCount(ayah.surah, ayah.ayah).isComplete &&
+          ayah.page < MUSHAF_MAX_PAGE
+        ) {
+          const nextPage = await loadIsolatedQvpPage(
+            engine,
+            ayah.page + 1,
+            "#EDEAE4",
+            true,
+            false,
+          );
+          segPages.push(nextPage);
+          if (cancelled) {
+            return;
+          }
+          await ensurePageLettersAttached(nextPage, ayah.page + 1);
+          if (cancelled) {
+            return;
+          }
+          pageMap.set(ayah.page + 1, nextPage);
+        }
+
+        for (const p of segPages) {
+          for (const word of ayah.words) {
+            const wordIndex = p.findWord(ayah.surah, ayah.ayah, word.wordNumber);
+            if (wordIndex < 0) {
+              continue;
+            }
+            if (word.status === "unrecited") {
+              p.style(Sel.wordChars(wordIndex, 0, 999), "#EDEAE455", {
                 layer: LAYER.THEME,
               });
             }
-            const flag = flagsByWordKey.get(wordKey);
+            const flag = flagsByWordKey.get(word.wordKey);
             if (flag) {
-              const qpc = page.wordForm(idx, "qpc");
+              const qpc = p.wordForm(wordIndex, "qpc");
               const ranges =
-                qpc && page.hasLetters()
+                qpc && p.hasLetters()
                   ? computeLetterHighlightRanges(
                       qpc,
-                      flag.expectedUnits ?? wordObj?.expectedTokenIds ?? [],
+                      flag.expectedUnits ??
+                        ayahWordByKey.get(word.wordKey)?.expectedTokenIds ??
+                        [],
                       flag.predictedUnits ?? [],
                       flag.severity,
                       flag.siteConsonantOffset,
@@ -166,15 +171,15 @@ export function QvpSummaryVerseCanvas({
                   : [];
               if (ranges.length > 0) {
                 for (const r of ranges) {
-                  page.style(
-                    Sel.wordChars(idx, r.from, r.to),
+                  p.style(
+                    Sel.wordChars(wordIndex, r.from, r.to),
                     r.status === "error" ? "#EF4444" : "#F59E0B",
                     { layer: LAYER.HIGHLIGHT },
                   );
                 }
               } else {
-                page.style(
-                  Sel.wordChars(idx, 0, 999),
+                p.style(
+                  Sel.wordChars(wordIndex, 0, 999),
                   flag.severity === "red" ? "#EF4444" : "#F59E0B",
                   { layer: LAYER.HIGHLIGHT },
                 );
@@ -183,70 +188,96 @@ export function QvpSummaryVerseCanvas({
           }
         }
 
-        if (selectedWordIndices.size === 0) {
-          if (!cancelled) {
-            setLoadFailed(true);
-          }
-          return;
-        }
-
-        const selectedDecoPathSet = new Set<number>();
-        let minX = Number.POSITIVE_INFINITY;
-        let minY = Number.POSITIVE_INFINITY;
-        let maxX = Number.NEGATIVE_INFINITY;
-        let maxY = Number.NEGATIVE_INFINITY;
-
-        for (const idx of selectedWordIndices) {
-          const b = page.wordBoundsView(idx);
-          if (b && b.x1 > b.x0 && b.y1 > b.y0) {
-            minX = Math.min(minX, b.x0);
-            minY = Math.min(minY, b.y0);
-            maxX = Math.max(maxX, b.x1);
-            maxY = Math.max(maxY, b.y1);
-          }
-        }
-
-        for (const a of page.ayahs) {
-          if (
-            a.surah === ayah.surah &&
-            a.ayah === ayah.ayah &&
-            a.ayahMarkDecoration >= 0
-          ) {
-            const deco = page.decorations[a.ayahMarkDecoration];
-            if (deco) {
-              minX = Math.min(minX, deco.x0);
-              minY = Math.min(minY, deco.y0);
-              maxX = Math.max(maxX, deco.x1);
-              maxY = Math.max(maxY, deco.y1);
-              const end = deco.firstPath + deco.nPaths;
-              for (let p = deco.firstPath; p < end; p += 1) {
-                selectedDecoPathSet.add(p);
-              }
-            }
-          }
-        }
-
-        if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-          if (!cancelled) {
-            setLoadFailed(true);
-          }
-          return;
-        }
-
-        setLoadFailed(false);
-        setLoaded({
-          page,
-          totalH: page.height,
-          selectedWordIndices,
-          wordIndexToKey,
-          selectedDecoPathSet,
-          minX,
-          minY,
-          maxX,
-          maxY,
+        passage = engine.loadPassage(
+          segPages,
+          ayah.surah,
+          ayah.ayah,
+          ayah.ayah,
+        );
+        const targetLineSpacingPx = 44;
+        const passageScale = targetLineSpacingPx / passage.lineSpacing;
+        const layout = passage.layout({
+          width: Math.max(260, containerWidth),
+          scale: passageScale,
+          lineSpacing: 1.22,
+          padding: 12,
+          align: "center",
         });
+        if (!layout) {
+          throw new Error("تعذّر تنسيق الآية للعرض.");
+        }
+
+        const wordBounds = new Map<
+          string,
+          { minX: number; minY: number; maxX: number; maxY: number }
+        >();
+        for (const dr of layout.draws) {
+          const p = pageMap.get(dr.page);
+          const wIdx = p ? p.pathWord(dr.path) : -1;
+          if (!p || wIdx < 0) {
+            continue;
+          }
+          const w = p.words[wIdx];
+          const pl = layout.placements[dr.placement];
+          if (!w || !pl) {
+            continue;
+          }
+          const wordKey = `${w.surah}:${w.ayah}:${w.word}`;
+          const x0 = layout.scale * (w.x0 * pl.kx + pl.dx);
+          const y0 = layout.scale * (w.y0 * pl.ky + pl.dy);
+          const x1 = layout.scale * (w.x1 * pl.kx + pl.dx);
+          const y1 = layout.scale * (w.y1 * pl.ky + pl.dy);
+          const loX = Math.min(x0, x1);
+          const hiX = Math.max(x0, x1);
+          const loY = Math.min(y0, y1);
+          const hiY = Math.max(y0, y1);
+          const existing = wordBounds.get(wordKey);
+          if (existing) {
+            existing.minX = Math.min(existing.minX, loX);
+            existing.minY = Math.min(existing.minY, loY);
+            existing.maxX = Math.max(existing.maxX, hiX);
+            existing.maxY = Math.max(existing.maxY, hiY);
+          } else {
+            wordBounds.set(wordKey, {
+              minX: loX,
+              minY: loY,
+              maxX: hiX,
+              maxY: hiY,
+            });
+          }
+        }
+
+        const wordRects: RenderedWordRect[] = [];
+        for (const [wordKey, b] of wordBounds.entries()) {
+          const bw = b.maxX - b.minX;
+          const bh = b.maxY - b.minY;
+          if (bw <= 0 || bh <= 0) {
+            continue;
+          }
+          wordRects.push({
+            wordKey,
+            x: b.minX,
+            y: b.minY,
+            w: bw,
+            h: bh,
+            flagged: flagsByWordKey.has(wordKey),
+          });
+        }
+
+        const styledDraws = passage.styledDrawList(pageMap);
+        loadedRef.current = {
+          layout,
+          pageMap,
+          styledDraws,
+          wordRects,
+        };
+        wordRectsRef.current = wordRects;
+        setLoadFailed(false);
+        setRenderRev((r) => r + 1);
       } catch {
         if (!cancelled) {
+          loadedRef.current = null;
+          wordRectsRef.current = [];
           setLoadFailed(true);
         }
       }
@@ -254,11 +285,17 @@ export function QvpSummaryVerseCanvas({
 
     return () => {
       cancelled = true;
+      loadedRef.current = null;
+      passage?.free();
+      for (const p of segPages) {
+        p.free();
+      }
     };
   }, [
     ayah.ayah,
     ayah.page,
     ayah.surah,
+    ayah.words,
     ayahWordByKey,
     containerWidth,
     flagsByWordKey,
@@ -266,72 +303,48 @@ export function QvpSummaryVerseCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
+    const loaded = loadedRef.current;
     if (!canvas || !loaded) {
       return;
     }
 
-    const {
-      page,
-      totalH,
-      selectedWordIndices,
-      wordIndexToKey,
-      selectedDecoPathSet,
-      minX,
-      minY,
-      maxX,
-      maxY,
-    } = loaded;
-
-    const cropW = Math.max(1, maxX - minX);
-    const cropH = Math.max(40, maxY - minY + PAD_Y * 2);
-    const offsetX =
-      cropW + PAD_X * 2 <= containerWidth
-        ? minX - (containerWidth - cropW) / 2
-        : minX - PAD_X;
-
+    const { layout, pageMap, styledDraws, wordRects } = loaded;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
-    canvas.width = Math.round(containerWidth * dpr);
-    canvas.height = Math.round(cropH * dpr);
-    canvas.style.width = `${containerWidth}px`;
-    canvas.style.height = `${cropH}px`;
+    canvas.width = Math.ceil(layout.width * dpr);
+    canvas.height = Math.ceil(layout.height * dpr);
+    canvas.style.width = `${layout.width}px`;
+    canvas.style.height = `${layout.height}px`;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       return;
     }
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, containerWidth, cropH);
-    ctx.save();
-    ctx.translate(-offsetX, -minY + PAD_Y);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const rects: RenderedWordRect[] = [];
-    for (const [idx, wordKey] of wordIndexToKey.entries()) {
-      const b = page.wordBoundsView(idx);
-      const bw = b ? b.x1 - b.x0 : 0;
-      const bh = b ? b.y1 - b.y0 : 0;
-      if (!b || bw <= 0 || bh <= 0) {
-        continue;
-      }
-      const flag = flagsByWordKey.get(wordKey);
-      const isPlaybackActive = wordKey === activePlaybackWordKey;
-      const isSelected = wordKey === selectedWordKey;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    for (const wr of wordRects) {
+      const flag = flagsByWordKey.get(wr.wordKey);
+      const isPlaybackActive = wr.wordKey === activePlaybackWordKey;
+      const isSelected = wr.wordKey === selectedWordKey;
 
       if (isPlaybackActive) {
         ctx.fillStyle = "rgba(75, 181, 142, 0.28)";
         ctx.strokeStyle = "#4BB58E";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.roundRect(b.x0 - 2, b.y0 - 2, bw + 4, bh + 4, 5);
+        ctx.roundRect(wr.x - 2, wr.y - 2, wr.w + 4, wr.h + 4, 5);
         ctx.fill();
         ctx.stroke();
       } else if (flag) {
         ctx.fillStyle =
           flag.severity === "red"
-            ? "rgba(239, 68, 68, 0.14)"
-            : "rgba(245, 158, 11, 0.14)";
+            ? "rgba(239, 68, 68, 0.16)"
+            : "rgba(245, 158, 11, 0.16)";
         ctx.beginPath();
-        ctx.roundRect(b.x0 - 2, b.y0 - 2, bw + 4, bh + 4, 5);
+        ctx.roundRect(wr.x - 2, wr.y - 2, wr.w + 4, wr.h + 4, 5);
         ctx.fill();
         if (isSelected) {
           ctx.strokeStyle = flag.severity === "red" ? "#EF4444" : "#F59E0B";
@@ -339,45 +352,19 @@ export function QvpSummaryVerseCanvas({
           ctx.stroke();
         }
       }
-
-      rects.push({
-        wordKey,
-        x: b.x0 - offsetX,
-        y: b.y0 - minY + PAD_Y,
-        w: bw,
-        h: bh,
-        flagged: Boolean(flag),
-      });
     }
-    wordRectsRef.current = rects;
-
-    const paths = page.buildPaths();
-    const colors = page.colors();
-    const drawList = page.layoutDrawList(0, totalH);
-    for (let k = 0; k < drawList.length; k += 2) {
-      const pIdx = drawList[k];
-      const isWord = selectedWordIndices.has(page.pathWord(pIdx));
-      const isMark = selectedDecoPathSet.has(pIdx);
-      if (!isWord && !isMark) {
-        continue;
-      }
-      const p = paths[pIdx];
-      if (!p) {
-        continue;
-      }
-      const col = colors[pIdx];
-      ctx.fillStyle = typeof col === "number" ? argbToCss(col) : "#EDEAE4";
-      ctx.fill(p, page.pathEvenOdd(pIdx) ? "evenodd" : "nonzero");
-    }
-
     ctx.restore();
-  }, [
-    activePlaybackWordKey,
-    containerWidth,
-    flagsByWordKey,
-    loaded,
-    selectedWordKey,
-  ]);
+
+    ctx.save();
+    CanvasRenderer.drawPassage(ctx, layout, pageMap, {
+      x: 0,
+      y: 0,
+      dpr,
+      ink: "page",
+      draws: styledDraws,
+    });
+    ctx.restore();
+  }, [renderRev, activePlaybackWordKey, selectedWordKey, flagsByWordKey]);
 
   const hitTestFlaggedWord = (
     clientX: number,
@@ -404,7 +391,7 @@ export function QvpSummaryVerseCanvas({
     return null;
   };
 
-  if (loadFailed || !loaded) {
+  if (loadFailed || renderRev === 0) {
     return (
       <div
         ref={containerRef}
