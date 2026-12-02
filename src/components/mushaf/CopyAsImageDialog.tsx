@@ -307,7 +307,7 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
       open={open}
       onOpenChange={(nextOpen) => !nextOpen && handleDialogClose()}
     >
-      <DialogContent className="sm:max-w-2xl" dir="rtl">
+      <DialogContent className="max-w-[92vw] sm:max-w-4xl" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ImageIcon className="size-4 text-primary" aria-hidden="true" />
@@ -318,15 +318,15 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4 sm:grid-cols-[1.2fr_1fr]">
+        <div className="grid gap-5 sm:grid-cols-[1.6fr_1fr]">
           {/* Live Preview */}
           <div className="flex flex-col gap-2">
-            <div className="relative flex min-h-64 max-h-96 items-center justify-center overflow-auto rounded-lg border border-border bg-muted/30 p-3">
+            <div className="relative flex min-h-[420px] max-h-[72vh] items-center justify-center overflow-auto rounded-lg border border-border bg-muted/30 p-4">
               {previewUrl ? (
                 <img
                   src={previewUrl}
                   alt={rangeTitle || "معاينة صورة الآيات"}
-                  className="max-h-88 w-auto max-w-full rounded-md object-contain shadow-md"
+                  className="max-h-[68vh] w-auto max-w-full rounded-md object-contain shadow-md"
                 />
               ) : (
                 <span className="text-[0.8125rem] text-muted-foreground">
@@ -547,7 +547,9 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
                     className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary/20 px-2.5 py-1.5"
                   >
                     <RadioGroupItem value={String(w)} />
-                    <span className="tabular-nums">{toArabicNumbers(w)}</span>
+                    <span dir="ltr" className="tabular-nums [unicode-bidi:isolate]">
+                      {w}px
+                    </span>
                   </label>
                 ))}
               </RadioGroup>
@@ -600,7 +602,7 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
               </label>
 
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
-                <span>توسيط الأسطر</span>
+                <span>توسيط الأسطر (إعادة توزيع)</span>
                 <input
                   type="checkbox"
                   checked={options.centerVerses}

@@ -83,7 +83,7 @@ export const DEFAULT_QURAN_IMAGE_OPTIONS: QuranImageExportOptions = {
   showHeader: true,
   showFrame: false,
   showPageNumber: true,
-  centerVerses: true,
+  centerVerses: false,
 };
 
 /**
@@ -339,12 +339,38 @@ function drawPageNumberCartouche(
   ctx.restore();
 }
 
+function loadSvgImage(svgMarkup: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("تعذّر رسم مقطع الآيات."));
+    };
+    img.src = url;
+  });
+}
+
+interface PreparedMushafCrop {
+  readonly image: HTMLImageElement;
+  readonly destX: number;
+  readonly drawWidth: number;
+  readonly drawHeight: number;
+}
+
 interface PreparedSegment {
   readonly spec: SurahSegmentSpec;
-  readonly passage: QvpPassage;
-  readonly layout: QvpPassageLayout;
+  readonly passage: QvpPassage | null;
+  readonly layout: QvpPassageLayout | null;
+  readonly mushafCrops: readonly PreparedMushafCrop[];
   readonly basmalah: QvpPassage | null;
   readonly basmalahLayout: QvpPassageLayout | null;
+  readonly contentHeight: number;
   readonly headerPage: QvpPage | null;
   readonly headerInfo: QvpSurahHeader | null;
   readonly headerOmitted: Set<number> | null;
@@ -379,6 +405,7 @@ export async function renderAyahRangeToCanvas(
   const targetSurahNameHeight = Math.round(width * 0.068);
   const headerGap = Math.round(width * 0.04);
   const basmalahGap = Math.round(width * 0.025);
+  const cropPageGap = Math.round(width * 0.018);
   const segmentGap = Math.round(width * 0.06);
 
   const pageMap = new Map<number, QvpPage>();
@@ -422,20 +449,69 @@ export async function renderAyahRangeToCanvas(
         segPages.push(await getOrLoadPage(maxPage));
       }
 
-      const passage = engine.loadPassage(segPages, spec.surah, spec.from, spec.to);
-      passagesToFree.push(passage);
+      let passage: QvpPassage | null = null;
+      let layout: QvpPassageLayout | null = null;
+      const mushafCrops: PreparedMushafCrop[] = [];
+      let contentHeight = 0;
+      let basmalahScale = targetLineSpacingPx / (segPages[0]?.lineSpacing || 30);
 
-      const passageScale = targetLineSpacingPx / passage.lineSpacing;
-      const layout = passage.layout({
-        width: contentWidth,
-        scale: passageScale,
-        lineSpacing: 1.18,
-        padding: Math.round(width * 0.01),
-        align: options.centerVerses ? "center" : "right",
-      });
+      if (options.centerVerses) {
+        passage = engine.loadPassage(segPages, spec.surah, spec.from, spec.to);
+        passagesToFree.push(passage);
 
-      if (!layout) {
-        throw new Error("تعذّر تنسيق الآيات المحددة للتصدير.");
+        const passageScale = targetLineSpacingPx / passage.lineSpacing;
+        basmalahScale = passageScale * 0.92;
+        layout = passage.layout({
+          width: contentWidth,
+          scale: passageScale,
+          lineSpacing: 1.18,
+          padding: Math.round(width * 0.01),
+          align: "center",
+        });
+
+        if (!layout) {
+          throw new Error("تعذّر تنسيق الآيات المحددة للتصدير.");
+        }
+        contentHeight = Math.ceil(layout.height);
+      } else {
+        // Exact printed Mushaf layout: crop each page's selected ayahs via cropSvg
+        // so words stay at their exact printed Mushaf x/y positions.
+        const target =
+          spec.from === spec.to
+            ? `${spec.surah}:${spec.from}`
+            : `${spec.surah}:${spec.from}-${spec.to}`;
+
+        for (const page of segPages) {
+          const bounds = page.cropBounds(target, { pad: 2, keepAyahMarks: true });
+          const svg = page.cropSvg(target, { pad: 2, keepAyahMarks: true });
+          if (!bounds || !svg) {
+            continue;
+          }
+          const cropW = Math.max(1, bounds.x1 - bounds.x0);
+          const cropH = Math.max(1, bounds.y1 - bounds.y0);
+          const printedBlockWidth = Math.max(cropW, page.width * 0.86);
+          const pageMarginX = (page.width - printedBlockWidth) / 2;
+          const scale = contentWidth / printedBlockWidth;
+          basmalahScale = scale * 0.92;
+
+          const drawWidth = cropW * scale;
+          const drawHeight = cropH * scale;
+          const rawDestX = outerPadX + (bounds.x0 - pageMarginX) * scale;
+          const destX = Math.max(
+            outerPadX,
+            Math.min(width - outerPadX - drawWidth, rawDestX),
+          );
+          const image = await loadSvgImage(svg);
+          mushafCrops.push({ image, destX, drawWidth, drawHeight });
+          if (mushafCrops.length > 1) {
+            contentHeight += cropPageGap;
+          }
+          contentHeight += Math.ceil(drawHeight);
+        }
+
+        if (mushafCrops.length === 0) {
+          throw new Error("تعذّر استخراج الآيات المحددة من صفحات المصحف.");
+        }
       }
 
       // Optional Basmalah when range starts at ayah 1 (except Surah 1 & Surah 9)
@@ -447,7 +523,7 @@ export async function renderAyahRangeToCanvas(
           passagesToFree.push(basmalah);
           basmalahLayout = basmalah.layout({
             width: contentWidth,
-            scale: passageScale * 0.92,
+            scale: basmalahScale,
             lineSpacing: 1.0,
             padding: 4,
             align: "center",
@@ -492,8 +568,10 @@ export async function renderAyahRangeToCanvas(
         spec,
         passage,
         layout,
+        mushafCrops,
         basmalah,
         basmalahLayout,
+        contentHeight,
         headerPage,
         headerInfo,
         headerOmitted,
@@ -516,7 +594,7 @@ export async function renderAyahRangeToCanvas(
       if (seg.basmalahLayout) {
         bodyHeight += Math.ceil(seg.basmalahLayout.height) + basmalahGap;
       }
-      bodyHeight += Math.ceil(seg.layout.height);
+      bodyHeight += seg.contentHeight;
       if (i < prepared.length - 1) {
         bodyHeight += segmentGap;
       }
@@ -605,18 +683,34 @@ export async function renderAyahRangeToCanvas(
         cursorY += Math.ceil(seg.basmalahLayout.height) + basmalahGap;
       }
 
-      // 3. Selected ayahs passage (only selected ayahs + intact ayah medallions)
-      ctx.save();
-      CanvasRenderer.drawPassage(ctx, seg.layout, pageMap, {
-        x: outerPadX,
-        y: cursorY,
-        dpr: 1,
-        ink: "page",
-        draws: seg.passage.styledDrawList(pageMap),
-      });
-      ctx.restore();
-
-      cursorY += Math.ceil(seg.layout.height);
+      // 3. Selected ayahs (printed Mushaf crops by default, or centered QvpPassage)
+      if (seg.passage && seg.layout) {
+        ctx.save();
+        CanvasRenderer.drawPassage(ctx, seg.layout, pageMap, {
+          x: outerPadX,
+          y: cursorY,
+          dpr: 1,
+          ink: "page",
+          draws: seg.passage.styledDrawList(pageMap),
+        });
+        ctx.restore();
+        cursorY += Math.ceil(seg.layout.height);
+      } else {
+        for (let c = 0; c < seg.mushafCrops.length; c += 1) {
+          const crop = seg.mushafCrops[c];
+          ctx.drawImage(
+            crop.image,
+            crop.destX,
+            cursorY,
+            crop.drawWidth,
+            crop.drawHeight,
+          );
+          cursorY += Math.ceil(crop.drawHeight);
+          if (c < seg.mushafCrops.length - 1) {
+            cursorY += cropPageGap;
+          }
+        }
+      }
       if (i < prepared.length - 1) {
         cursorY += segmentGap;
       }

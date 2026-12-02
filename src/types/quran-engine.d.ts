@@ -167,6 +167,15 @@ declare module "@quran.ws/engine" {
     ): QvpPassageDraw[];
   }
 
+  export interface QvpCropBounds {
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    nWords: number;
+    ayahMarkDecoration: number;
+  }
+
   export class QvpPage {
     readonly width: number;
     readonly height: number;
@@ -220,6 +229,14 @@ declare module "@quran.ws/engine" {
       target: string | number | number[],
       options?: { form?: string; wordSep?: string },
     ): string;
+    cropBounds(
+      target: string | number | number[],
+      options?: { pad?: number; keepAyahMarks?: boolean },
+    ): QvpCropBounds | null;
+    cropSvg(
+      target: string | number | number[],
+      options?: { pad?: number; keepAyahMarks?: boolean; background?: string | null },
+    ): string | null;
   }
 
   export class QvpEngine {
