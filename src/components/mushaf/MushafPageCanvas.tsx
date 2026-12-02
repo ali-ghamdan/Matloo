@@ -8,6 +8,7 @@ import {
 } from "react";
 import { CanvasRenderer, type QvpPage, type QvpView } from "@quran.ws/engine";
 import { AyahContextMenu } from "@/components/mushaf/AyahContextMenu";
+import { TajweedPageLegend } from "@/components/mushaf/TajweedLegendBar";
 import {
   getPageBookmarkHighlights,
   parseAyahKey,
@@ -21,7 +22,12 @@ import {
   clampMushafPage,
   releaseMushafPage,
 } from "@/lib/quran-engine";
-import { applyTajweedToPage } from "@/lib/quran-tajweed";
+import {
+  applyTajweedToPage,
+  findTajweedFamilyAtLetter,
+  type AppliedTajweedSpan,
+  type TajweedFamilyDef,
+} from "@/lib/quran-tajweed";
 import { cn } from "@/lib/utils";
 
 export interface MushafPageCanvasProps {
@@ -33,6 +39,7 @@ export interface MushafPageCanvasProps {
   onHighlightComplete?: (token: number) => void;
   isTajweedEnabled?: boolean;
   disabledTajweedFamilies?: ReadonlySet<string>;
+  onToggleTajweedFamily?: (familyId: string) => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
@@ -51,6 +58,12 @@ export interface MushafPageCanvasProps {
   ) => void;
   onOpenBookmarksSidebar: () => void;
   className?: string;
+}
+
+interface TajweedHoverTooltipState {
+  family: TajweedFamilyDef;
+  x: number;
+  y: number;
 }
 
 type RenderStatus =
@@ -152,6 +165,7 @@ export function MushafPageCanvas({
   onHighlightComplete,
   isTajweedEnabled = false,
   disabledTajweedFamilies,
+  onToggleTajweedFamily,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   bookmarks,
@@ -175,8 +189,13 @@ export function MushafPageCanvas({
   const viewRef = useRef<QvpView | null>(null);
   const shineHandleRef = useRef<number | null>(null);
   const tajweedHandlesRef = useRef<number[]>([]);
+  const tajweedSpansRef = useRef<Map<number, AppliedTajweedSpan[]>>(new Map());
+  const hoverTimerRef = useRef<number | null>(null);
+  const hoverTargetKeyRef = useRef<string | null>(null);
   const [status, setStatus] = useState<RenderStatus | null>(null);
   const [tajweedRevision, setTajweedRevision] = useState(0);
+  const [tajweedTooltip, setTajweedTooltip] =
+    useState<TajweedHoverTooltipState | null>(null);
 
   const pageBookmarkHighlights = useMemo(
     () => getPageBookmarkHighlights(bookmarks, safePage),
@@ -220,6 +239,7 @@ export function MushafPageCanvas({
       pageRef.current = null;
       viewRef.current = null;
       tajweedHandlesRef.current = [];
+      tajweedSpansRef.current = new Map();
       if (acquired) {
         releaseMushafPage(safePage);
       }
@@ -248,6 +268,7 @@ export function MushafPageCanvas({
     };
 
     clearHandles();
+    tajweedSpansRef.current = new Map();
 
     if (!isTajweedEnabled) {
       const rafId = window.requestAnimationFrame(() => {
@@ -272,6 +293,7 @@ export function MushafPageCanvas({
           return;
         }
         tajweedHandlesRef.current = res.handles;
+        tajweedSpansRef.current = res.spansByWord;
         setTajweedRevision((rev) => rev + 1);
       })
       .catch(() => {
@@ -657,9 +679,86 @@ export function MushafPageCanvas({
     [safePage],
   );
 
+  const clearTajweedHover = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    hoverTargetKeyRef.current = null;
+    setTajweedTooltip((prev) => (prev === null ? prev : null));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCanvasMouseMove = useCallback(
+    (event: MouseEvent<HTMLCanvasElement>) => {
+      if (!isTajweedEnabled) {
+        return;
+      }
+      const page = pageRef.current;
+      const canvas = canvasRef.current;
+      const view = viewRef.current;
+      if (
+        !page ||
+        !canvas ||
+        !view ||
+        !page.hasLetters() ||
+        tajweedSpansRef.current.size === 0
+      ) {
+        clearTajweedHover();
+        return;
+      }
+
+      const rect = canvas.getBoundingClientRect();
+      const vx = event.clientX - rect.left;
+      const vy = event.clientY - rect.top;
+      const { x, y } = page.viewToLayout(view, vx, vy);
+
+      const letterHit = page.hitTestLetterView(x, y, { maxDistance: 6 });
+      const family =
+        letterHit && letterHit.word >= 0 && letterHit.at >= 0
+          ? findTajweedFamilyAtLetter(
+              tajweedSpansRef.current,
+              letterHit.word,
+              letterHit.at,
+            )
+          : null;
+
+      if (!family || !letterHit) {
+        clearTajweedHover();
+        return;
+      }
+
+      const targetKey = `${letterHit.word}:${family.id}`;
+      if (hoverTargetKeyRef.current === targetKey) {
+        return;
+      }
+
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      hoverTargetKeyRef.current = targetKey;
+      setTajweedTooltip(null);
+
+      hoverTimerRef.current = window.setTimeout(() => {
+        hoverTimerRef.current = null;
+        setTajweedTooltip({ family, x: vx, y: vy });
+      }, 500);
+    },
+    [isTajweedEnabled, clearTajweedHover],
+  );
+
   const handleCanvasClick = useCallback(
     (event: MouseEvent<HTMLCanvasElement>) => {
       event.stopPropagation();
+      clearTajweedHover();
       if (tasmeeOverlay?.active && onInspectTasmeeFlag) {
         const canvas = canvasRef.current;
         const page = pageRef.current;
@@ -691,6 +790,7 @@ export function MushafPageCanvas({
       }
     },
     [
+      clearTajweedHover,
       tasmeeOverlay,
       onInspectTasmeeFlag,
       resolveAyahAtClientPoint,
@@ -702,6 +802,7 @@ export function MushafPageCanvas({
 
   const isLoading = status?.page !== safePage;
   const hasError = status?.kind === "error" && status.page === safePage;
+  const visibleTajweedTooltip = isTajweedEnabled ? tajweedTooltip : null;
 
   return (
     <div
@@ -727,11 +828,44 @@ export function MushafPageCanvas({
         <canvas
           ref={canvasRef}
           onClick={handleCanvasClick}
+          onMouseMove={handleCanvasMouseMove}
+          onMouseLeave={clearTajweedHover}
           className="block size-full"
           style={{ width, height }}
           aria-label={`صفحة المصحف رقم ${safePage}`}
         />
       </AyahContextMenu>
+
+      {visibleTajweedTooltip && (
+        <div
+          dir="rtl"
+          role="tooltip"
+          className="pointer-events-none absolute z-20 flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-popover/95 px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-md"
+          style={{
+            left: Math.min(Math.max(visibleTajweedTooltip.x, 48), width - 48),
+            top: Math.max(8, visibleTajweedTooltip.y - 34),
+            transform: "translateX(-50%)",
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-full"
+            style={{ backgroundColor: visibleTajweedTooltip.family.darkColor }}
+          />
+          <span>{visibleTajweedTooltip.family.labelAr}</span>
+        </div>
+      )}
+
+      {isTajweedEnabled &&
+        onToggleTajweedFamily &&
+        disabledTajweedFamilies &&
+        (safePage === 1 || safePage === 2) && (
+          <TajweedPageLegend
+            pageNumber={safePage}
+            disabledFamilies={disabledTajweedFamilies}
+            onToggleFamily={onToggleTajweedFamily}
+          />
+        )}
 
       {isLoading && (
         <div

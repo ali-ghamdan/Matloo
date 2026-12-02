@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
 import type { HighlightedAyahTarget } from "@/components/mushaf/MushafSinglePageView";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
-import { TajweedLegendBar } from "@/components/mushaf/TajweedLegendBar";
 import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import { getSpreadPages } from "@/hooks/useReadingMode";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
@@ -18,8 +17,6 @@ export interface MushafSpreadViewProps {
   isTajweedEnabled: boolean;
   disabledTajweedFamilies: ReadonlySet<string>;
   onToggleTajweedFamily: (familyId: string) => void;
-  onShowAllTajweed: () => void;
-  onHideAllTajweed: () => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   bookmarks: readonly BookmarkWithItems[];
@@ -62,8 +59,6 @@ export function MushafSpreadView({
   isTajweedEnabled,
   disabledTajweedFamilies,
   onToggleTajweedFamily,
-  onShowAllTajweed,
-  onHideAllTajweed,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   bookmarks,
@@ -144,6 +139,7 @@ export function MushafSpreadView({
               onHighlightComplete={onHighlightComplete}
               isTajweedEnabled={isTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
+              onToggleTajweedFamily={onToggleTajweedFamily}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
@@ -196,6 +192,7 @@ export function MushafSpreadView({
               onHighlightComplete={onHighlightComplete}
               isTajweedEnabled={isTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
+              onToggleTajweedFamily={onToggleTajweedFamily}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               bookmarks={bookmarks}
@@ -221,15 +218,6 @@ export function MushafSpreadView({
         </section>
       </div>
       </div>
-
-      {isTajweedEnabled && (
-        <TajweedLegendBar
-          disabledFamilies={disabledTajweedFamilies}
-          onToggleFamily={onToggleTajweedFamily}
-          onShowAll={onShowAllTajweed}
-          onHideAll={onHideAllTajweed}
-        />
-      )}
     </div>
   );
 }

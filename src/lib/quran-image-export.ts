@@ -19,10 +19,9 @@ import {
 } from "@/lib/quran-engine";
 import {
   applyTajweedToPage,
-  getDisabledFamiliesForVerbosity,
+  resolveExportDisabledTajweedFamilies,
   TAJWEED_FAMILIES,
   TAJWEED_FAMILY_BY_ID,
-  type TajweedVerbosityLevel,
 } from "@/lib/quran-tajweed";
 
 export { toArabicNumbers };
@@ -87,7 +86,8 @@ export interface QuranImageExportOptions {
   readonly pageNumberMode: PageNumberMode;
   readonly centerVerses: boolean;
   readonly tajweedColors: boolean;
-  readonly tajweedVerbosity: TajweedVerbosityLevel;
+  readonly tajweedCustomRules: readonly string[];
+  readonly tajweedHideAll: boolean;
   readonly showTajweedLegend: boolean;
 }
 
@@ -99,7 +99,8 @@ export const DEFAULT_QURAN_IMAGE_OPTIONS: QuranImageExportOptions = {
   pageNumberMode: "canvas_end",
   centerVerses: false,
   tajweedColors: false,
-  tajweedVerbosity: 0,
+  tajweedCustomRules: [],
+  tajweedHideAll: false,
   showTajweedLegend: true,
 };
 
@@ -670,8 +671,9 @@ export async function renderAyahRangeToCanvas(
   const dark = isColorDark(options.backgroundColor);
   const inkColor = dark ? "#F5EFE6" : "#1C1917";
   const accentColor = options.accentColor;
-  const effectiveDisabledFamilies = getDisabledFamiliesForVerbosity(
-    options.tajweedVerbosity,
+  const effectiveDisabledFamilies = resolveExportDisabledTajweedFamilies(
+    options.tajweedCustomRules,
+    options.tajweedHideAll,
     mushafDisabledTajweedFamilies,
   );
 

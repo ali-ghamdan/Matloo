@@ -6,6 +6,7 @@ import {
   DownloadIcon,
   ImageIcon,
   Loader2Icon,
+  XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,15 +36,11 @@ import {
   type QuranImageExportOptions,
   type QuranImageFormat,
 } from "@/lib/quran-image-export";
-import type { TajweedVerbosityLevel } from "@/lib/quran-tajweed";
+import {
+  TAJWEED_FAMILIES,
+  TAJWEED_FAMILY_BY_ID,
+} from "@/lib/quran-tajweed";
 import { cn } from "@/lib/utils";
-
-const VERBOSITY_LABELS_AR: Readonly<Record<TajweedVerbosityLevel, string>> = {
-  0: "مطابق للمصحف",
-  1: "أساسي",
-  2: "متوسط",
-  3: "شامل",
-};
 
 export interface CopyAsImageDialogProps {
   ayahs: readonly SelectedAyah[] | null;
@@ -143,8 +140,49 @@ export function CopyAsImageDialog({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [isBusyAction, setIsBusyAction] = useState(false);
+  const [ruleSearchQuery, setRuleSearchQuery] = useState("");
+  const [ruleDropdownOpen, setRuleDropdownOpen] = useState(false);
+  const rulePickerRef = useRef<HTMLDivElement | null>(null);
   const renderedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const resolvedAyahsRef = useRef<SelectedAyah[]>([]);
+
+  useEffect(() => {
+    if (!ruleDropdownOpen) {
+      return;
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        rulePickerRef.current &&
+        !rulePickerRef.current.contains(event.target as Node)
+      ) {
+        setRuleDropdownOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [ruleDropdownOpen]);
+
+  const selectedRuleSet = useMemo(
+    () => new Set(options.tajweedCustomRules),
+    [options.tajweedCustomRules],
+  );
+  const isDefaultMode =
+    !options.tajweedHideAll && options.tajweedCustomRules.length === 0;
+  const isAllMode =
+    !options.tajweedHideAll &&
+    options.tajweedCustomRules.length === TAJWEED_FAMILIES.length;
+  const filteredSuggestions = useMemo(() => {
+    const q = ruleSearchQuery.trim();
+    return TAJWEED_FAMILIES.filter((family) => {
+      if (selectedRuleSet.has(family.id)) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return family.labelAr.includes(q);
+    });
+  }, [ruleSearchQuery, selectedRuleSet]);
 
   const sourceKey = useMemo(() => {
     if (!open || !ayahs) {
@@ -185,7 +223,9 @@ export function CopyAsImageDialog({
       ? `custom:${activeRange.surah}:${activeRange.from}-${activeRange.to}`
       : `sel:${sourceKey}`;
     const mushafSig =
-      options.tajweedColors && options.tajweedVerbosity === 0
+      options.tajweedColors &&
+      !options.tajweedHideAll &&
+      options.tajweedCustomRules.length === 0
         ? Array.from(mushafDisabledTajweedFamilies).sort().join(",")
         : "";
     return `${rangeSig}|${JSON.stringify(options)}|${mushafSig}`;
@@ -582,31 +622,167 @@ export function CopyAsImageDialog({
               {options.tajweedColors && (
                 <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="quran-img-tajweed-level" className="text-[0.75rem]">
-                      مستوى أحكام التجويد
-                    </Label>
-                    <span className="text-[0.75rem] font-medium text-primary tabular-nums">
-                      {toArabicNumbers(options.tajweedVerbosity)} —{" "}
-                      {VERBOSITY_LABELS_AR[options.tajweedVerbosity]}
-                    </span>
+                    <Label className="text-[0.75rem]">أحكام التجويد</Label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: [],
+                            tajweedHideAll: false,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          isDefaultMode
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        افتراضي
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: TAJWEED_FAMILIES.map(
+                              (f) => f.id,
+                            ),
+                            tajweedHideAll: false,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          isAllMode
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        الكل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: [],
+                            tajweedHideAll: true,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          options.tajweedHideAll
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        إخفاء الكل
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    id="quran-img-tajweed-level"
-                    type="range"
-                    min={0}
-                    max={3}
-                    step={1}
-                    value={options.tajweedVerbosity}
-                    onChange={(e) =>
-                      updateOptions((prev) => ({
-                        ...prev,
-                        tajweedVerbosity: Number(
-                          e.target.value,
-                        ) as TajweedVerbosityLevel,
-                      }))
-                    }
-                    className="h-1.5 w-full cursor-pointer accent-primary"
-                  />
+
+                  <div ref={rulePickerRef} className="relative">
+                    <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1.5 text-xs focus-within:ring-1 focus-within:ring-ring">
+                      {options.tajweedCustomRules.map((familyId) => {
+                        const fam = TAJWEED_FAMILY_BY_ID.get(familyId);
+                        if (!fam) return null;
+                        return (
+                          <span
+                            key={familyId}
+                            className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[0.7rem] text-secondary-foreground"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: fam.darkColor }}
+                            />
+                            <span>{fam.labelAr}</span>
+                            <button
+                              type="button"
+                              aria-label={`إزالة ${fam.labelAr}`}
+                              onClick={() =>
+                                updateOptions((prev) => ({
+                                  ...prev,
+                                  tajweedCustomRules:
+                                    prev.tajweedCustomRules.filter(
+                                      (id) => id !== familyId,
+                                    ),
+                                }))
+                              }
+                              className="cursor-pointer text-muted-foreground hover:text-foreground"
+                            >
+                              <XIcon className="size-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                      <input
+                        type="text"
+                        value={ruleSearchQuery}
+                        onFocus={() => setRuleDropdownOpen(true)}
+                        onChange={(e) => {
+                          setRuleSearchQuery(e.target.value);
+                          setRuleDropdownOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setRuleDropdownOpen(false);
+                          } else if (
+                            e.key === "Backspace" &&
+                            ruleSearchQuery === "" &&
+                            options.tajweedCustomRules.length > 0
+                          ) {
+                            updateOptions((prev) => ({
+                              ...prev,
+                              tajweedCustomRules:
+                                prev.tajweedCustomRules.slice(0, -1),
+                            }));
+                          }
+                        }}
+                        placeholder={
+                          options.tajweedHideAll
+                            ? "تم إخفاء جميع الأحكام — ابحث لإضافة حكم..."
+                            : isDefaultMode
+                              ? "افتراضي (أحكام المصحف) — ابحث لتخصيص..."
+                              : "أضف حكماً..."
+                        }
+                        className="min-w-[120px] flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+                      />
+                    </div>
+
+                    {ruleDropdownOpen && filteredSuggestions.length > 0 && (
+                      <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
+                        {filteredSuggestions.map((family) => (
+                          <button
+                            key={family.id}
+                            type="button"
+                            onClick={() => {
+                              updateOptions((prev) => ({
+                                ...prev,
+                                tajweedHideAll: false,
+                                tajweedCustomRules: [
+                                  ...prev.tajweedCustomRules,
+                                  family.id,
+                                ],
+                              }));
+                              setRuleSearchQuery("");
+                            }}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-start text-xs hover:bg-accent hover:text-accent-foreground"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: family.darkColor }}
+                            />
+                            <span>{family.labelAr}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[0.75rem]">
                     <span>إظهار دليل أحكام التجويد في الصورة</span>
                     <input
@@ -642,31 +818,167 @@ export function CopyAsImageDialog({
               {options.tajweedColors && (
                 <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="quran-img-tajweed-level" className="text-[0.75rem]">
-                      مستوى أحكام التجويد
-                    </Label>
-                    <span className="text-[0.75rem] font-medium text-primary tabular-nums">
-                      {toArabicNumbers(options.tajweedVerbosity)} —{" "}
-                      {VERBOSITY_LABELS_AR[options.tajweedVerbosity]}
-                    </span>
+                    <Label className="text-[0.75rem]">أحكام التجويد</Label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: [],
+                            tajweedHideAll: false,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          isDefaultMode
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        افتراضي
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: TAJWEED_FAMILIES.map(
+                              (f) => f.id,
+                            ),
+                            tajweedHideAll: false,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          isAllMode
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        الكل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: [],
+                            tajweedHideAll: true,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          options.tajweedHideAll
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        إخفاء الكل
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    id="quran-img-tajweed-level"
-                    type="range"
-                    min={0}
-                    max={3}
-                    step={1}
-                    value={options.tajweedVerbosity}
-                    onChange={(e) =>
-                      updateOptions((prev) => ({
-                        ...prev,
-                        tajweedVerbosity: Number(
-                          e.target.value,
-                        ) as TajweedVerbosityLevel,
-                      }))
-                    }
-                    className="h-1.5 w-full cursor-pointer accent-primary"
-                  />
+
+                  <div ref={rulePickerRef} className="relative">
+                    <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1.5 text-xs focus-within:ring-1 focus-within:ring-ring">
+                      {options.tajweedCustomRules.map((familyId) => {
+                        const fam = TAJWEED_FAMILY_BY_ID.get(familyId);
+                        if (!fam) return null;
+                        return (
+                          <span
+                            key={familyId}
+                            className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[0.7rem] text-secondary-foreground"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: fam.darkColor }}
+                            />
+                            <span>{fam.labelAr}</span>
+                            <button
+                              type="button"
+                              aria-label={`إزالة ${fam.labelAr}`}
+                              onClick={() =>
+                                updateOptions((prev) => ({
+                                  ...prev,
+                                  tajweedCustomRules:
+                                    prev.tajweedCustomRules.filter(
+                                      (id) => id !== familyId,
+                                    ),
+                                }))
+                              }
+                              className="cursor-pointer text-muted-foreground hover:text-foreground"
+                            >
+                              <XIcon className="size-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                      <input
+                        type="text"
+                        value={ruleSearchQuery}
+                        onFocus={() => setRuleDropdownOpen(true)}
+                        onChange={(e) => {
+                          setRuleSearchQuery(e.target.value);
+                          setRuleDropdownOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setRuleDropdownOpen(false);
+                          } else if (
+                            e.key === "Backspace" &&
+                            ruleSearchQuery === "" &&
+                            options.tajweedCustomRules.length > 0
+                          ) {
+                            updateOptions((prev) => ({
+                              ...prev,
+                              tajweedCustomRules:
+                                prev.tajweedCustomRules.slice(0, -1),
+                            }));
+                          }
+                        }}
+                        placeholder={
+                          options.tajweedHideAll
+                            ? "تم إخفاء جميع الأحكام — ابحث لإضافة حكم..."
+                            : isDefaultMode
+                              ? "افتراضي (أحكام المصحف) — ابحث لتخصيص..."
+                              : "أضف حكماً..."
+                        }
+                        className="min-w-[120px] flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+                      />
+                    </div>
+
+                    {ruleDropdownOpen && filteredSuggestions.length > 0 && (
+                      <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
+                        {filteredSuggestions.map((family) => (
+                          <button
+                            key={family.id}
+                            type="button"
+                            onClick={() => {
+                              updateOptions((prev) => ({
+                                ...prev,
+                                tajweedHideAll: false,
+                                tajweedCustomRules: [
+                                  ...prev.tajweedCustomRules,
+                                  family.id,
+                                ],
+                              }));
+                              setRuleSearchQuery("");
+                            }}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-start text-xs hover:bg-accent hover:text-accent-foreground"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: family.darkColor }}
+                            />
+                            <span>{family.labelAr}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[0.75rem]">
                     <span>إظهار دليل أحكام التجويد في الصورة</span>
                     <input
@@ -702,31 +1014,167 @@ export function CopyAsImageDialog({
               {options.tajweedColors && (
                 <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="quran-img-tajweed-level" className="text-[0.75rem]">
-                      مستوى أحكام التجويد
-                    </Label>
-                    <span className="text-[0.75rem] font-medium text-primary tabular-nums">
-                      {toArabicNumbers(options.tajweedVerbosity)} —{" "}
-                      {VERBOSITY_LABELS_AR[options.tajweedVerbosity]}
-                    </span>
+                    <Label className="text-[0.75rem]">أحكام التجويد</Label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: [],
+                            tajweedHideAll: false,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          isDefaultMode
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        افتراضي
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: TAJWEED_FAMILIES.map(
+                              (f) => f.id,
+                            ),
+                            tajweedHideAll: false,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          isAllMode
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        الكل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOptions((prev) => ({
+                            ...prev,
+                            tajweedCustomRules: [],
+                            tajweedHideAll: true,
+                          }))
+                        }
+                        className={cn(
+                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          options.tajweedHideAll
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-secondary text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        إخفاء الكل
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    id="quran-img-tajweed-level"
-                    type="range"
-                    min={0}
-                    max={3}
-                    step={1}
-                    value={options.tajweedVerbosity}
-                    onChange={(e) =>
-                      updateOptions((prev) => ({
-                        ...prev,
-                        tajweedVerbosity: Number(
-                          e.target.value,
-                        ) as TajweedVerbosityLevel,
-                      }))
-                    }
-                    className="h-1.5 w-full cursor-pointer accent-primary"
-                  />
+
+                  <div ref={rulePickerRef} className="relative">
+                    <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1.5 text-xs focus-within:ring-1 focus-within:ring-ring">
+                      {options.tajweedCustomRules.map((familyId) => {
+                        const fam = TAJWEED_FAMILY_BY_ID.get(familyId);
+                        if (!fam) return null;
+                        return (
+                          <span
+                            key={familyId}
+                            className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[0.7rem] text-secondary-foreground"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: fam.darkColor }}
+                            />
+                            <span>{fam.labelAr}</span>
+                            <button
+                              type="button"
+                              aria-label={`إزالة ${fam.labelAr}`}
+                              onClick={() =>
+                                updateOptions((prev) => ({
+                                  ...prev,
+                                  tajweedCustomRules:
+                                    prev.tajweedCustomRules.filter(
+                                      (id) => id !== familyId,
+                                    ),
+                                }))
+                              }
+                              className="cursor-pointer text-muted-foreground hover:text-foreground"
+                            >
+                              <XIcon className="size-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                      <input
+                        type="text"
+                        value={ruleSearchQuery}
+                        onFocus={() => setRuleDropdownOpen(true)}
+                        onChange={(e) => {
+                          setRuleSearchQuery(e.target.value);
+                          setRuleDropdownOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setRuleDropdownOpen(false);
+                          } else if (
+                            e.key === "Backspace" &&
+                            ruleSearchQuery === "" &&
+                            options.tajweedCustomRules.length > 0
+                          ) {
+                            updateOptions((prev) => ({
+                              ...prev,
+                              tajweedCustomRules:
+                                prev.tajweedCustomRules.slice(0, -1),
+                            }));
+                          }
+                        }}
+                        placeholder={
+                          options.tajweedHideAll
+                            ? "تم إخفاء جميع الأحكام — ابحث لإضافة حكم..."
+                            : isDefaultMode
+                              ? "افتراضي (أحكام المصحف) — ابحث لتخصيص..."
+                              : "أضف حكماً..."
+                        }
+                        className="min-w-[120px] flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+                      />
+                    </div>
+
+                    {ruleDropdownOpen && filteredSuggestions.length > 0 && (
+                      <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
+                        {filteredSuggestions.map((family) => (
+                          <button
+                            key={family.id}
+                            type="button"
+                            onClick={() => {
+                              updateOptions((prev) => ({
+                                ...prev,
+                                tajweedHideAll: false,
+                                tajweedCustomRules: [
+                                  ...prev.tajweedCustomRules,
+                                  family.id,
+                                ],
+                              }));
+                              setRuleSearchQuery("");
+                            }}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-start text-xs hover:bg-accent hover:text-accent-foreground"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: family.darkColor }}
+                            />
+                            <span>{family.labelAr}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[0.75rem]">
                     <span>إظهار دليل أحكام التجويد في الصورة</span>
                     <input

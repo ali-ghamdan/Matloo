@@ -171,6 +171,20 @@ declare module "@quran.ws/engine" {
     numeralPath: number;
   }
 
+  export interface QvpLetterHit {
+    word: number;
+    letter: number;
+    path: number;
+    at: number;
+    line: number;
+    distance: number;
+    mark: number;
+    markName: string;
+    isExact: boolean;
+    isBody: boolean;
+    wordKey?: string;
+  }
+
   export interface QvpPassageSpec {
     width?: number;
     scale?: number;
@@ -285,6 +299,11 @@ declare module "@quran.ws/engine" {
       options?: { maxDistance?: number; gapBias?: number },
     ): QvpHitResult | null;
     hitTestExactView(viewX: number, viewY: number): QvpHitResult | null;
+    hitTestLetterView(
+      viewX: number,
+      viewY: number,
+      opt?: { maxDistance?: number; gapBias?: number; preferExact?: boolean } | null,
+    ): QvpLetterHit | null;
     viewToLayout(view: QvpView, vx: number, vy: number): { x: number; y: number };
     ayahKeys(): [number, number][];
     text(

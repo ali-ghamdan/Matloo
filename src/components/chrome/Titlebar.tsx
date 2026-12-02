@@ -6,7 +6,6 @@ import {
   CopyIcon,
   MicIcon,
   MinusIcon,
-  PaletteIcon,
   PanelRightIcon,
   SquareIcon,
   XIcon,
@@ -236,20 +235,21 @@ export function Titlebar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="sm"
                 onClick={onToggleTajweed}
                 aria-label="تلوين التجويد"
                 aria-pressed={isTajweedEnabled}
                 className={cn(
-                  "text-muted-foreground hover:text-foreground",
-                  isTajweedEnabled && "bg-primary/20 text-primary",
+                  "h-7 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground",
+                  isTajweedEnabled &&
+                    "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary",
                 )}
               />
             }
           >
-            <PaletteIcon />
+            تجويد
           </TooltipTrigger>
-          <TooltipContent side="bottom">تلوين التجويد</TooltipContent>
+          <TooltipContent side="bottom">إظهار أو إخفاء ألوان التجويد</TooltipContent>
         </Tooltip>
 
         <Tooltip>

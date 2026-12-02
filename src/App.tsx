@@ -37,7 +37,6 @@ import {
   MUSHAF_MIN_PAGE,
   releaseMushafPage,
 } from "@/lib/quran-engine";
-import { TAJWEED_FAMILIES } from "@/lib/quran-tajweed";
 
 const SAVE_DEBOUNCE_MS = 200;
 
@@ -296,14 +295,6 @@ function App() {
     });
   }, []);
 
-  const handleShowAllTajweed = useCallback(() => {
-    setDisabledTajweedFamilies(new Set());
-  }, []);
-
-  const handleHideAllTajweed = useCallback(() => {
-    setDisabledTajweedFamilies(new Set(TAJWEED_FAMILIES.map((f) => f.id)));
-  }, []);
-
   const handleCopyAyahs = useCallback(async (ayahs: readonly SelectedAyah[]) => {
     if (ayahs.length === 0) {
       return;
@@ -432,8 +423,6 @@ function App() {
               isTajweedEnabled={isTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
-              onShowAllTajweed={handleShowAllTajweed}
-              onHideAllTajweed={handleHideAllTajweed}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}
@@ -459,8 +448,6 @@ function App() {
               isTajweedEnabled={isTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
-              onShowAllTajweed={handleShowAllTajweed}
-              onHideAllTajweed={handleHideAllTajweed}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               bookmarks={bookmarks}

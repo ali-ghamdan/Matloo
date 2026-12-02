@@ -8,8 +8,6 @@ interface TajweedAnnotationsFile {
   >;
 }
 
-export type TajweedVerbosityLevel = 0 | 1 | 2 | 3;
-
 export interface TajweedFamilyDef {
   readonly id: string;
   readonly labelAr: string;
@@ -135,20 +133,27 @@ export const TAJWEED_FAMILY_BY_ID: ReadonlyMap<string, TajweedFamilyDef> =
   new Map(TAJWEED_FAMILIES.map((f) => [f.id, f]));
 
 /**
- * Resolves the disabled Tajweed family ID set for a verbosity level:
- * `0` mirrors the Mushaf reader's currently shown rules; `1..3` filter by tier.
+ * Resolves the disabled Tajweed family ID set for image export:
+ * - `hideAll`: all families disabled
+ * - `customRules.length === 0`: inherit Mushaf's currently disabled families
+ * - `customRules.length > 0`: enable only the selected custom families
  */
-export function getDisabledFamiliesForVerbosity(
-  level: TajweedVerbosityLevel,
-  mushafDisabledFamilies: ReadonlySet<string>,
-): ReadonlySet<string> {
-  if (level === 0) {
-    return mushafDisabledFamilies;
+export function resolveExportDisabledTajweedFamilies(
+  customRules: readonly string[],
+  hideAll: boolean,
+  mushafDisabledFamilies?: ReadonlySet<string>,
+): Set<string> {
+  if (hideAll) {
+    return new Set(TAJWEED_FAMILIES.map((family) => family.id));
   }
+  if (customRules.length === 0) {
+    return new Set(mushafDisabledFamilies ?? []);
+  }
+  const enabledSet = new Set(customRules);
   const disabled = new Set<string>();
-  for (const fam of TAJWEED_FAMILIES) {
-    if (fam.verbosityTier > level) {
-      disabled.add(fam.id);
+  for (const family of TAJWEED_FAMILIES) {
+    if (!enabledSet.has(family.id)) {
+      disabled.add(family.id);
     }
   }
   return disabled;
@@ -190,10 +195,36 @@ export interface ApplyTajweedOptions {
   readonly selectedWordIndices?: ReadonlySet<number>;
 }
 
+export interface AppliedTajweedSpan {
+  readonly wordIndex: number;
+  readonly from: number;
+  readonly to: number;
+  readonly familyId: string;
+}
+
 export interface ApplyTajweedResult {
   readonly applied: boolean;
   readonly handles: number[];
   readonly usedFamilyIds: string[];
+  readonly spansByWord: Map<number, AppliedTajweedSpan[]>;
+}
+
+export function findTajweedFamilyAtLetter(
+  spansByWord: ReadonlyMap<number, readonly AppliedTajweedSpan[]>,
+  wordIndex: number,
+  charOffset: number,
+): TajweedFamilyDef | null {
+  const spans = spansByWord.get(wordIndex);
+  if (!spans || spans.length === 0) {
+    return null;
+  }
+  for (let i = spans.length - 1; i >= 0; i -= 1) {
+    const span = spans[i];
+    if (charOffset >= span.from && charOffset <= span.to) {
+      return TAJWEED_FAMILY_BY_ID.get(span.familyId) ?? null;
+    }
+  }
+  return null;
 }
 
 /**
@@ -221,7 +252,7 @@ export async function applyTajweedToPage(
     ]);
 
     if (!wordsRes.ok || !lettersRes.ok) {
-      return { applied: false, handles: [], usedFamilyIds: [] };
+      return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
     }
 
     const [wordsJson, lettersBuf] = await Promise.all([
@@ -232,7 +263,7 @@ export async function applyTajweedToPage(
     page.attachWords(wordsJson);
     const attached = page.attachLetters(new Uint8Array(lettersBuf));
     if (!attached) {
-      return { applied: false, handles: [], usedFamilyIds: [] };
+      return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
     }
     page.buildPaths();
   }
@@ -325,6 +356,7 @@ export async function applyTajweedToPage(
 
   const handles: number[] = [];
   const usedFamilySet = new Set<string>();
+  const spansByWord = new Map<number, AppliedTajweedSpan[]>();
 
   for (const m of marks) {
     const fam = TAJWEED_FAMILIES[m.fam];
@@ -338,6 +370,15 @@ export async function applyTajweedToPage(
     });
     handles.push(handle);
 
+    if (handle >= 0) {
+      let list = spansByWord.get(m.word);
+      if (!list) {
+        list = [];
+        spansByWord.set(m.word, list);
+      }
+      list.push({ wordIndex: m.word, from: m.from, to: m.to, familyId: fam.id });
+    }
+
     if (!selectedWordIndices || selectedWordIndices.has(m.word)) {
       usedFamilySet.add(fam.id);
     }
@@ -347,5 +388,5 @@ export async function applyTajweedToPage(
     usedFamilySet.has(f.id),
   ).map((f) => f.id);
 
-  return { applied: true, handles, usedFamilyIds };
+  return { applied: true, handles, usedFamilyIds, spansByWord };
 }

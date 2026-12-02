@@ -1,86 +1,60 @@
-import { Button } from "@/components/ui/button";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { TAJWEED_FAMILIES } from "@/lib/quran-tajweed";
 import { cn } from "@/lib/utils";
 
-export interface TajweedLegendBarProps {
+export interface TajweedPageLegendProps {
+  pageNumber: number;
   disabledFamilies: ReadonlySet<string>;
   onToggleFamily: (familyId: string) => void;
-  onShowAll: () => void;
-  onHideAll: () => void;
-  className?: string;
 }
 
-export function TajweedLegendBar({
+const HALF_INDEX = Math.ceil(TAJWEED_FAMILIES.length / 2);
+
+export function TajweedPageLegend({
+  pageNumber,
   disabledFamilies,
   onToggleFamily,
-  onShowAll,
-  onHideAll,
-  className,
-}: TajweedLegendBarProps) {
-  const allShown = disabledFamilies.size === 0;
-  const allHidden = disabledFamilies.size >= TAJWEED_FAMILIES.length;
+}: TajweedPageLegendProps) {
+  if (pageNumber !== 1 && pageNumber !== 2) {
+    return null;
+  }
+
+  const families =
+    pageNumber === 1
+      ? TAJWEED_FAMILIES.slice(0, HALF_INDEX)
+      : TAJWEED_FAMILIES.slice(HALF_INDEX);
 
   return (
     <div
       dir="rtl"
-      role="region"
-      aria-label="دليل أحكام التجويد"
       onClick={(event) => event.stopPropagation()}
-      className={cn(
-        "flex w-full max-w-5xl flex-wrap items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-sidebar/90 px-3 py-2 text-[0.75rem] backdrop-blur",
-        className,
-      )}
+      onMouseDown={(event) => event.stopPropagation()}
+      className="absolute inset-x-3 bottom-2.5 z-10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md bg-[#181715]/85 px-2 py-1.5 backdrop-blur-[2px]"
+      role="group"
+      aria-label={`أحكام التجويد — الصفحة ${toArabicNumbers(pageNumber)}`}
     >
-      {TAJWEED_FAMILIES.map((fam) => {
-        const isEnabled = !disabledFamilies.has(fam.id);
+      {families.map((family) => {
+        const isDisabled = disabledFamilies.has(family.id);
         return (
           <button
-            key={fam.id}
+            key={family.id}
             type="button"
-            aria-pressed={isEnabled}
-            onClick={() => onToggleFamily(fam.id)}
+            onClick={() => onToggleFamily(family.id)}
+            aria-pressed={!isDisabled}
             className={cn(
-              "flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-              isEnabled
-                ? "border-border bg-background/80 text-foreground hover:bg-accent"
-                : "border-border/40 bg-transparent text-muted-foreground/60 line-through hover:border-border hover:text-muted-foreground",
+              "inline-flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[11px] leading-tight text-foreground/90 transition-opacity hover:bg-muted/35",
+              isDisabled && "opacity-35",
             )}
           >
             <span
-              className={cn(
-                "size-2.5 shrink-0 rounded-full transition-opacity",
-                !isEnabled && "opacity-35",
-              )}
-              style={{ backgroundColor: fam.darkColor }}
               aria-hidden="true"
+              className="size-2 shrink-0 rounded-full"
+              style={{ backgroundColor: family.darkColor }}
             />
-            <span>{fam.labelAr}</span>
+            <span>{family.labelAr}</span>
           </button>
         );
       })}
-
-      <div className="ms-1 flex items-center gap-1 border-s border-border ps-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={allShown}
-          onClick={onShowAll}
-          className="h-6 px-2 text-[0.75rem]"
-        >
-          الكل
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={allHidden}
-          onClick={onHideAll}
-          className="h-6 px-2 text-[0.75rem]"
-        >
-          إخفاء الكل
-        </Button>
-      </div>
     </div>
   );
 }
