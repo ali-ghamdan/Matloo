@@ -216,3 +216,74 @@ export async function loadTasmeeReferenceSlice(
     words: allWords,
   };
 }
+
+export function sliceReferenceByWordRange(
+  slice: TasmeeReferenceSlice,
+  startWordIndex: number,
+  endWordIndex: number,
+): TasmeeReferenceSlice {
+  const safeStart = Math.max(0, Math.min(slice.words.length, startWordIndex));
+  const safeEnd = Math.max(safeStart, Math.min(slice.words.length, endWordIndex));
+  const selectedWords = slice.words.slice(safeStart, safeEnd);
+
+  if (selectedWords.length === 0) {
+    return {
+      range: slice.range,
+      ayahs: [],
+      units: [],
+      words: [],
+    };
+  }
+
+  const units: ReferenceUnit[] = [];
+  const words: ReferenceWord[] = [];
+  const ayahs: AyahRef[] = [];
+  const seenAyahs = new Set<string>();
+
+  for (let localWordIdx = 0; localWordIdx < selectedWords.length; localWordIdx += 1) {
+    const srcWord = selectedWords[localWordIdx];
+    const ayahKey = `${srcWord.surah}:${srcWord.ayah}`;
+    if (!seenAyahs.has(ayahKey)) {
+      seenAyahs.add(ayahKey);
+      ayahs.push({ surah: srcWord.surah, ayah: srcWord.ayah });
+    }
+
+    const unitStart = units.length;
+    for (let u = 0; u < srcWord.tokenIds.length; u += 1) {
+      units.push({
+        tokenId: srcWord.tokenIds[u],
+        rangeWordIndex: localWordIdx,
+        ayahWordNumber: srcWord.wordNumber,
+        surah: srcWord.surah,
+        ayah: srcWord.ayah,
+        isWordEnd: u === srcWord.tokenIds.length - 1,
+      });
+    }
+
+    words.push({
+      wordKey: srcWord.wordKey,
+      surah: srcWord.surah,
+      ayah: srcWord.ayah,
+      wordNumber: srcWord.wordNumber,
+      rangeWordIndex: localWordIdx,
+      unitStart,
+      unitEnd: units.length,
+      tokenIds: srcWord.tokenIds,
+    });
+  }
+
+  const first = selectedWords[0];
+  const last = selectedWords[selectedWords.length - 1];
+
+  return {
+    range: {
+      startSurah: first.surah,
+      startAyah: first.ayah,
+      endSurah: last.surah,
+      endAyah: last.ayah,
+    },
+    ayahs,
+    units,
+    words,
+  };
+}

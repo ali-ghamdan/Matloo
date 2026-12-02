@@ -17,9 +17,11 @@ import {
   TasmeeStreamTracker,
   evaluateTakeWithCalibration,
   generateWindowAlternatives,
+  inspectCalibrationContext,
 } from "./tasmee-feedback.ts";
 import {
   buildAyahReferenceEntries,
+  sliceReferenceByWordRange,
   type TasmeeReferenceSlice,
 } from "./tasmee-reference.ts";
 
@@ -263,12 +265,12 @@ test("alignTimingViterbi produces monotonic non-empty spans for reference units"
   assert.ok(spans[2].startFrame >= spans[1].endFrame);
 });
 
-test("TasmeeStreamTracker advances on matches, holds on silence, and clears on self-correction", () => {
+test("TasmeeStreamTracker advances smoothly on continuous phoneme stream without word bars", () => {
   const { units, words } = buildAyahReferenceEntries(
     1,
     1,
-    [3, 31, 1, 5, 32],
-    [0, 0, 0, 1, 1],
+    [3, 31, 1, 5, 32, 1, 7, 31, 1, 9, 33],
+    [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3],
     0,
     0,
   );
@@ -279,11 +281,12 @@ test("TasmeeStreamTracker advances on matches, holds on silence, and clears on s
     words,
   };
 
-  const tracker = new TasmeeStreamTracker(slice, { holdOnMistake: true });
+  const tracker = new TasmeeStreamTracker(slice);
+  tracker.beginTake();
 
-  const mkChunk = (
+  const mkTokenChunk = (
     speech: boolean,
-    wordTokenLists: number[][],
+    tokenIds: number[],
     isFinal = false,
   ): TajweedChunk =>
     ({
@@ -296,41 +299,64 @@ test("TasmeeStreamTracker advances on matches, holds on silence, and clears on s
       heads: makeMockHeads({}),
       decoded: {
         text: "",
-        tokens: [],
+        tokens: tokenIds.map((id) => ({
+          id,
+          name: String(id),
+          firstMs: 0,
+          peakMs: 0,
+          lastMs: 0,
+          confidence: 0.9,
+        })),
         frames: [],
         settled: 0,
         isFinal,
-        words: wordTokenLists.map((ids, idx) => ({
-          index: idx,
-          text: "",
-          firstMs: idx * 320,
-          lastMs: (idx + 1) * 320,
-          confidence: 0.9,
-          tokens: ids.map((id) => ({
-            id,
-            name: String(id),
-            firstMs: 0,
-            peakMs: 0,
-            lastMs: 0,
-            confidence: 0.9,
-          })),
-        })),
+        words:
+          tokenIds.length > 0
+            ? [
+                {
+                  index: 0,
+                  text: "",
+                  firstMs: 0,
+                  lastMs: 320,
+                  confidence: 0.9,
+                  tokens: tokenIds.map((id) => ({
+                    id,
+                    name: String(id),
+                    firstMs: 0,
+                    peakMs: 0,
+                    lastMs: 0,
+                    confidence: 0.9,
+                  })),
+                },
+              ]
+            : [],
       },
     }) as unknown as TajweedChunk;
 
-  let snap = tracker.pushChunk(mkChunk(false, []));
+  // Silence / empty
+  let snap = tracker.pushChunk(mkTokenChunk(false, []));
   assert.equal(snap.cursorWordIndex, 0);
   assert.equal(snap.pendingWarningWordKey, null);
 
-  snap = tracker.pushChunk(mkChunk(true, [[9, 33], [3]]));
+  // Leading noise phonemes should not advance cursor
+  snap = tracker.pushChunk(mkTokenChunk(true, [22, 23]));
   assert.equal(snap.cursorWordIndex, 0);
-  assert.equal(snap.pendingWarningWordKey, "1:1:1");
 
-  snap = tracker.pushChunk(mkChunk(true, [[9, 33], [3, 31], [5, 32]], true));
+  // First 2 words streamed continuously without any word bars
+  snap = tracker.pushChunk(mkTokenChunk(true, [3, 31, 5, 32]));
   assert.equal(snap.cursorWordIndex, 2);
+  assert.deepEqual(snap.revealedWordKeys, ["1:1:1", "1:1:2"]);
+  assert.equal(snap.pendingWarningWordKey, null);
+
+  // Minor vowel-length mismatch (short 31 -> long 34) on word 3 still tracks
+  snap = tracker.pushChunk(mkTokenChunk(true, [3, 31, 5, 32, 7, 34, 9, 33], true));
+  assert.equal(snap.cursorWordIndex, 4);
   assert.equal(snap.isComplete, true);
   assert.equal(snap.pendingWarningWordKey, null);
-  assert.deepEqual(snap.selfCorrectedWordKeys, ["1:1:1"]);
+  assert.deepEqual(tracker.getTakeWordRange(), {
+    startWordIndex: 0,
+    endWordIndex: 4,
+  });
 });
 
 test("TasmeeStreamTracker.beginTake resets decoded offset while preserving cursor across resumed takes", () => {
@@ -393,4 +419,110 @@ test("TasmeeStreamTracker.beginTake resets decoded offset while preserving curso
   assert.equal(snap.cursorWordIndex, 2);
   assert.equal(snap.isComplete, true);
   assert.deepEqual(snap.revealedWordKeys, ["1:1:1", "1:1:2"]);
+});
+
+test("sliceReferenceByWordRange re-indexes units and words while preserving canonical keys", () => {
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31, 1, 5, 32, 1, 7, 31],
+    [0, 0, 0, 1, 1, 1, 2, 2],
+    0,
+    0,
+  );
+  const fullSlice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const sub = sliceReferenceByWordRange(fullSlice, 1, 3);
+  assert.equal(sub.words.length, 2);
+  assert.equal(sub.words[0].wordKey, "1:1:2");
+  assert.equal(sub.words[0].rangeWordIndex, 0);
+  assert.equal(sub.words[0].unitStart, 0);
+  assert.equal(sub.words[0].unitEnd, 2);
+  assert.equal(sub.words[1].wordKey, "1:1:3");
+  assert.equal(sub.words[1].rangeWordIndex, 1);
+  assert.equal(sub.words[1].unitStart, 2);
+  assert.equal(sub.words[1].unitEnd, 4);
+  assert.equal(sub.units.length, 4);
+  assert.equal(sub.units[0].rangeWordIndex, 0);
+  assert.equal(sub.units[2].rangeWordIndex, 1);
+});
+
+test("inspectCalibrationContext detects unverified-only calibration and opt-in enables evaluation", () => {
+  const unverifiedCal = makeMockCalibration(
+    {
+      fusion: { a: { default: 0.6 }, clip: [-30, 30] },
+      sites: {
+        cons_sub: { status: "unverified" },
+        vowel_sub: { status: "unverified" },
+      },
+      qalqalah: { status: "unverified" },
+    },
+    { "cons_sub:balanced": 1.0, "vowel_sub:balanced": 1.0 },
+  );
+
+  const summary = inspectCalibrationContext(unverifiedCal, "c16_l64");
+  assert.equal(summary.hasCalibration, true);
+  assert.equal(summary.hasValidatedSites, false);
+  assert.deepEqual(summary.unverifiedSiteClasses, ["cons_sub", "vowel_sub"]);
+  assert.equal(summary.qalqalahStatus, "unverified");
+
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31],
+    [0, 0],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+  const classes = 38;
+  const frames = 6;
+  const logProbs = makeUniformLogProbs(frames, classes, [
+    { frame: 1, tokenId: 4, boost: 8 },
+    { frame: 4, tokenId: 31, boost: 8 },
+  ]);
+  const heads = makeMockHeads({
+    log_probs: {
+      name: "log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+    inter1_log_probs: {
+      name: "inter1_log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+  });
+
+  const withoutOptIn = evaluateTakeWithCalibration(heads, unverifiedCal, slice, {
+    contextName: "c16_l64",
+    preset: "balanced",
+    enabledOptInChecks: [],
+  });
+  assert.equal(withoutOptIn.flags.length, 0);
+
+  const withOptIn = evaluateTakeWithCalibration(heads, unverifiedCal, slice, {
+    contextName: "c16_l64",
+    preset: "balanced",
+    enabledOptInChecks: ["cons_sub"],
+  });
+  assert.equal(withOptIn.flags.length, 1);
+  assert.equal(withOptIn.flags[0].status, "unverified");
+  assert.equal(withOptIn.flags[0].ruleClass, "cons_sub");
 });

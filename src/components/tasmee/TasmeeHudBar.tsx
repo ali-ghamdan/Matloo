@@ -28,6 +28,8 @@ export interface TasmeeHudBarProps {
   mistakesCount: number;
   inspectedFlags: readonly TasmeeFlagItem[];
   error: TajweedUserError | null;
+  showUnverifiedPrompt?: boolean;
+  onEnableUnverifiedChecks?: () => void;
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
@@ -48,6 +50,8 @@ export function TasmeeHudBar({
   mistakesCount,
   inspectedFlags,
   error,
+  showUnverifiedPrompt = false,
+  onEnableUnverifiedChecks,
   onPause,
   onResume,
   onStop,
@@ -133,6 +137,12 @@ export function TasmeeHudBar({
                   <span className="truncate font-medium text-foreground">
                     {getRuleLabelAr(flag.ruleClass)}
                   </span>
+                  {(flag.status === "unverified" ||
+                    flag.status === "experimental") && (
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
+                      غير موثّق بعد
+                    </span>
+                  )}
                 </div>
                 <Button
                   type="button"
@@ -145,6 +155,24 @@ export function TasmeeHudBar({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {showUnverifiedPrompt && onEnableUnverifiedChecks && (
+        <div className="pointer-events-auto flex w-full max-w-xl items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-popover/95 px-3 py-1.5 text-[0.75rem] text-popover-foreground shadow-md">
+          <span className="text-muted-foreground">
+            إصدار النموذج الحالي لا يحتوي على فحوصات موثّقة بعد — التتبع يعمل بدون
+            تنبيهات أخطاء.
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onEnableUnverifiedChecks}
+            className="h-6 shrink-0 px-2 text-[0.75rem]"
+          >
+            تفعيل الفحص التجريبي
+          </Button>
         </div>
       )}
 

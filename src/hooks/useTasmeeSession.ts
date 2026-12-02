@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import type { TajweedSession } from "@quran-lab/tajweedformer";
+import type { TajweedHeads, TajweedSession } from "@quran-lab/tajweedformer";
 import { SURAHS } from "@/data/quran-metadata";
 import {
   createTasmeeSession,
@@ -29,13 +29,18 @@ import {
   type TajweedUserError,
 } from "@/lib/tajweedformer";
 import {
+  ALL_SITE_ERROR_CLASSES,
   TasmeeStreamTracker,
   evaluateTakeWithCalibration,
+  inspectCalibrationContext,
   type CalibratedFlag,
+  type CalibrationContextSummary,
+  type CalibrationStatus,
   type StreamCursorSnapshot,
 } from "@/lib/tasmee-feedback";
 import {
   loadTasmeeReferenceSlice,
+  sliceReferenceByWordRange,
   type ReferenceWord,
   type TasmeeReferenceSlice,
 } from "@/lib/tasmee-reference";
@@ -48,6 +53,7 @@ export interface TasmeeFlagItem {
   readonly wordNumber: number;
   readonly ruleClass: string;
   readonly severity: "red" | "amber";
+  readonly status: CalibrationStatus;
   readonly score: number;
   readonly threshold: number;
 }
@@ -76,6 +82,7 @@ export interface TasmeeStartConfig {
   readonly sensitivity: TasmeeSensitivity;
   readonly holdOnMistake: boolean;
   readonly detectTajweed: boolean;
+  readonly includeUnverifiedChecks: boolean;
 }
 
 export interface TasmeeSessionSummary {
@@ -113,6 +120,8 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const [storageSummary, setStorageSummary] =
     useState<TajweedStorageSummary | null>(null);
   const [modelError, setModelError] = useState<TajweedUserError | null>(null);
+  const [calibrationSummary, setCalibrationSummary] =
+    useState<CalibrationContextSummary | null>(null);
 
   const [isActive, setIsActive] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
@@ -147,6 +156,9 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
   const isStartingRef = useRef<boolean>(false);
+  const hasSpeechInTakeRef = useRef<boolean>(false);
+  const finishPromiseRef = useRef<Promise<TajweedHeads> | null>(null);
+  const takeLifecyclePromiseRef = useRef<Promise<void> | null>(null);
   const completedHeardSegmentsRef = useRef<string[]>([]);
   const currentTakeHeardRef = useRef<string>("");
 
@@ -236,15 +248,25 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
 
       isStartingRef.current = true;
       abortTakeRef.current = false;
+      hasSpeechInTakeRef.current = false;
+      finishPromiseRef.current = null;
       setIsStarting(true);
       setIsPaused(false);
       setSpeechDetected(false);
       currentTakeHeardRef.current = "";
       setSessionError(null);
 
+      let resolveLifecycle!: () => void;
+      takeLifecyclePromiseRef.current = new Promise<void>((resolve) => {
+        resolveLifecycle = resolve;
+      });
+
       try {
         const model = await getTajweedModel();
         const contextName = model.defaultContext;
+        setCalibrationSummary(
+          inspectCalibrationContext(model.calibration, contextName),
+        );
         const tracker =
           trackerRef.current ??
           new TasmeeStreamTracker(currentSlice, {
@@ -262,7 +284,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
             "attr_qalqalah",
             "gem",
           ],
-          endOnSilenceMs: 8000,
+          endOnSilenceMs: 3500,
         });
 
         if (abortTakeRef.current) {
@@ -280,6 +302,9 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
           if (abortTakeRef.current) {
             break;
           }
+          if (chunk.speech || chunk.decoded.tokens.length > 0) {
+            hasSpeechInTakeRef.current = true;
+          }
           setSpeechDetected(Boolean(chunk.speech));
           const decodedText = chunk.decoded.text.trim();
           if (decodedText.length > 0) {
@@ -294,7 +319,12 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
           return;
         }
 
-        const heads = await take.finish();
+        const finishPromise =
+          finishPromiseRef.current ?? take.finish();
+        finishPromiseRef.current = finishPromise;
+        const heads = await finishPromise;
+        finishPromiseRef.current = null;
+
         const finishedText = currentTakeHeardRef.current.trim();
         if (finishedText.length > 0) {
           completedHeardSegmentsRef.current.push(finishedText);
@@ -305,37 +335,69 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         setIsListening(false);
         setSpeechDetected(false);
 
-        const evaluation = evaluateTakeWithCalibration(
-          heads,
-          model.calibration,
-          currentSlice,
-          {
-            contextName,
-            preset: config.sensitivity,
-            enabledOptInChecks: config.detectTajweed ? ["qalqalah"] : [],
-          },
-        );
+        const { startWordIndex, endWordIndex } = tracker.getTakeWordRange();
+        const evalSlice =
+          endWordIndex > startWordIndex
+            ? sliceReferenceByWordRange(currentSlice, startWordIndex, endWordIndex)
+            : null;
 
-        const newFlags: TasmeeFlagItem[] = [];
-        for (const f of evaluation.flags) {
-          const item = await persistCalibratedFlag(
-            sessionRecordIdRef.current,
-            f,
-            config.startPage,
+        if (evalSlice && evalSlice.words.length > 0) {
+          const optInChecks: string[] = [];
+          if (config.includeUnverifiedChecks) {
+            optInChecks.push(...ALL_SITE_ERROR_CLASSES);
+          }
+          if (config.detectTajweed) {
+            optInChecks.push("qalqalah");
+          }
+
+          const evaluation = evaluateTakeWithCalibration(
+            heads,
+            model.calibration,
+            evalSlice,
+            {
+              contextName,
+              preset: config.sensitivity,
+              enabledOptInChecks: optInChecks,
+            },
           );
-          newFlags.push(item);
-        }
 
-        if (newFlags.length > 0) {
-          setFlags((prev) => {
-            const merged = new Map(
-              prev.map((x) => [`${x.wordKey}::${x.ruleClass}`, x]),
+          const newFlags: TasmeeFlagItem[] = [];
+          for (const f of evaluation.flags) {
+            const item = await persistCalibratedFlag(
+              sessionRecordIdRef.current,
+              f,
+              config.startPage,
             );
-            for (const item of newFlags) {
-              merged.set(`${item.wordKey}::${item.ruleClass}`, item);
+            newFlags.push(item);
+          }
+
+          if (newFlags.length > 0) {
+            setFlags((prev) => {
+              const merged = new Map(
+                prev.map((x) => [`${x.wordKey}::${x.ruleClass}`, x]),
+              );
+              for (const item of newFlags) {
+                merged.set(`${item.wordKey}::${item.ruleClass}`, item);
+              }
+              return Array.from(merged.values());
+            });
+          }
+
+          if (evalSlice.ayahs.length > 0) {
+            try {
+              const firstAyah = evalSlice.ayahs[0];
+              const lastAyah = evalSlice.ayahs[evalSlice.ayahs.length - 1];
+              if (firstAyah.surah === lastAyah.surah) {
+                take.reportRecited(
+                  firstAyah.surah,
+                  firstAyah.ayah,
+                  lastAyah.ayah,
+                );
+              }
+            } catch {
+              // Ignore reportRecited errors on already closed sessions.
             }
-            return Array.from(merged.values());
-          });
+          }
         }
 
         const finalSnap = tracker.snapshot();
@@ -361,7 +423,10 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         }
       } finally {
         isStartingRef.current = false;
+        finishPromiseRef.current = null;
         setIsStarting(false);
+        resolveLifecycle();
+        takeLifecyclePromiseRef.current = null;
       }
     },
     [syncHeardText],
@@ -446,9 +511,19 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   );
 
   const pauseSession = useCallback(async () => {
+    const activeTake = sdkSessionRef.current;
+    if (activeTake && hasSpeechInTakeRef.current && !isStartingRef.current) {
+      if (!finishPromiseRef.current) {
+        finishPromiseRef.current = activeTake.finish();
+      }
+      if (takeLifecyclePromiseRef.current) {
+        await takeLifecyclePromiseRef.current;
+      }
+      return;
+    }
+
     abortTakeRef.current = true;
     isStartingRef.current = false;
-    const activeTake = sdkSessionRef.current;
     sdkSessionRef.current = null;
     if (activeTake) {
       try {
@@ -488,15 +563,24 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   }, [slice, activeConfig, isListening, startListeningTake]);
 
   const stopSession = useCallback(async () => {
-    abortTakeRef.current = true;
-    isStartingRef.current = false;
     const activeTake = sdkSessionRef.current;
-    sdkSessionRef.current = null;
-    if (activeTake) {
-      try {
-        await activeTake.cancel();
-      } catch {
-        // Ignore cancel errors.
+    if (activeTake && hasSpeechInTakeRef.current && !isStartingRef.current) {
+      if (!finishPromiseRef.current) {
+        finishPromiseRef.current = activeTake.finish();
+      }
+      if (takeLifecyclePromiseRef.current) {
+        await takeLifecyclePromiseRef.current;
+      }
+    } else {
+      abortTakeRef.current = true;
+      isStartingRef.current = false;
+      sdkSessionRef.current = null;
+      if (activeTake) {
+        try {
+          await activeTake.cancel();
+        } catch {
+          // Ignore cancel errors.
+        }
       }
     }
 
@@ -745,11 +829,18 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     [flags, inspectedFlagKey],
   );
 
+  const enableUnverifiedChecksNow = useCallback(() => {
+    setActiveConfig((prev) =>
+      prev ? { ...prev, includeUnverifiedChecks: true } : prev,
+    );
+  }, []);
+
   return {
     modelStatus,
     downloadProgress,
     storageSummary,
     modelError,
+    calibrationSummary,
     checkModelStatus,
     downloadModel,
     clearCachedModel,
@@ -778,6 +869,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     stopSession,
     peekNextWord,
     peekNextAyahFirstWord,
+    enableUnverifiedChecksNow,
     dismissFlag,
     canvasOverlay,
   };
@@ -828,6 +920,7 @@ async function persistCalibratedFlag(
     wordNumber: flag.wordNumber,
     ruleClass: flag.ruleClass,
     severity: flag.severity,
+    status: flag.status,
     score: flag.score,
     threshold: flag.threshold,
   };

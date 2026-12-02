@@ -92,6 +92,12 @@ export function TasmeeSummaryDialog({
                           </p>
                           <p className="text-muted-foreground">
                             {getRuleLabelAr(flag.ruleClass)}
+                            {(flag.status === "unverified" ||
+                              flag.status === "experimental") && (
+                              <span className="ms-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
+                                غير موثّق بعد
+                              </span>
+                            )}
                           </p>
                         </button>
                         <Button

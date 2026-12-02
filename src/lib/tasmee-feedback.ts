@@ -10,6 +10,7 @@ import {
   toDoubleMatrix,
 } from "./tasmee-ctc.ts";
 import {
+  TOKEN_BLANK,
   TOKEN_CONSONANT_MAX,
   TOKEN_CONSONANT_MIN,
   TOKEN_IKHFA_NASAL,
@@ -17,6 +18,7 @@ import {
   TOKEN_LONG_VOWEL_MIN,
   TOKEN_SHORT_VOWEL_MAX,
   TOKEN_SHORT_VOWEL_MIN,
+  TOKEN_WORD_BAR,
   type ReferenceUnit,
   type ReferenceWord,
   type TasmeeReferenceSlice,
@@ -546,90 +548,237 @@ export function evaluateTakeWithCalibration(
   };
 }
 
-function tokenSimilarity(
-  heardIds: readonly number[],
-  expectedIds: readonly number[],
-): number {
-  if (expectedIds.length === 0 || heardIds.length === 0) {
-    return 0;
-  }
-  const m = heardIds.length;
-  const n = expectedIds.length;
-  const prev = new Int32Array(n + 1);
-  const curr = new Int32Array(n + 1);
+export const ALL_SITE_ERROR_CLASSES: readonly SiteErrorClass[] = [
+  "cons_sub",
+  "cons_del",
+  "vowel_sub",
+  "vowel_del",
+  "vowel_ins",
+  "short_to_long",
+  "long_to_short",
+];
 
-  for (let j = 0; j <= n; j += 1) {
-    prev[j] = j;
+export interface CalibrationContextSummary {
+  readonly hasCalibration: boolean;
+  readonly hasValidatedSites: boolean;
+  readonly unverifiedSiteClasses: readonly SiteErrorClass[];
+  readonly qalqalahStatus: CalibrationStatus;
+}
+
+export function inspectCalibrationContext(
+  calibration: TajweedCalibration | null,
+  contextName: string,
+): CalibrationContextSummary {
+  if (!calibration) {
+    return {
+      hasCalibration: false,
+      hasValidatedSites: false,
+      unverifiedSiteClasses: [],
+      qalqalahStatus: "off",
+    };
   }
 
-  for (let i = 1; i <= m; i += 1) {
-    curr[0] = i;
-    for (let j = 1; j <= n; j += 1) {
-      const cost = heardIds[i - 1] === expectedIds[j - 1] ? 0 : 1;
-      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+  const ctx = asRecord(calibration.context(contextName));
+  if (!ctx) {
+    return {
+      hasCalibration: true,
+      hasValidatedSites: false,
+      unverifiedSiteClasses: [],
+      qalqalahStatus: "off",
+    };
+  }
+
+  const sitesBlock = asRecord(ctx.sites);
+  let hasValidatedSites = false;
+  const unverifiedSiteClasses: SiteErrorClass[] = [];
+
+  for (const cls of ALL_SITE_ERROR_CLASSES) {
+    const clsCfg = asRecord(sitesBlock?.[cls]);
+    const status = asStatus(clsCfg?.status);
+    if (status === "validated") {
+      hasValidatedSites = true;
+    } else if (status === "unverified" || status === "experimental") {
+      unverifiedSiteClasses.push(cls);
     }
-    prev.set(curr);
   }
 
-  const maxLen = Math.max(m, n);
-  return 1 - prev[n] / maxLen;
+  const qalqalahCfg = asRecord(ctx.qalqalah);
+  const qalqalahStatus = asStatus(qalqalahCfg?.status);
+
+  return {
+    hasCalibration: true,
+    hasValidatedSites,
+    unverifiedSiteClasses,
+    qalqalahStatus,
+  };
+}
+
+function extractHeardPhonemes(chunk: TajweedChunk): number[] {
+  const decoded = chunk.decoded;
+  const sourceTokens =
+    decoded.tokens.length > 0
+      ? decoded.tokens
+      : decoded.words.flatMap((w) => w.tokens);
+  const ids: number[] = [];
+  for (const tok of sourceTokens) {
+    if (tok.id !== TOKEN_BLANK && tok.id !== TOKEN_WORD_BAR) {
+      ids.push(tok.id);
+    }
+  }
+  return ids;
+}
+
+function phonemeMatchScore(heardId: number, refId: number): number {
+  if (heardId === refId) {
+    return 2;
+  }
+  if (
+    (isShortVowel(heardId) && isLongVowel(refId) && refId - heardId === 3) ||
+    (isLongVowel(heardId) && isShortVowel(refId) && heardId - refId === 3)
+  ) {
+    return 1;
+  }
+  if (isVowel(heardId) && isVowel(refId)) {
+    return -0.5;
+  }
+  return -1.2;
+}
+
+function alignPhonemePrefix(
+  heard: readonly number[],
+  ref: readonly number[],
+): { alignedRefCount: number; score: number } {
+  if (heard.length === 0 || ref.length === 0) {
+    return { alignedRefCount: 0, score: 0 };
+  }
+
+  const INSERT_PENALTY = -1.0;
+  const DELETE_PENALTY = -1.5;
+
+  let prev = new Float64Array(ref.length + 1);
+  let curr = new Float64Array(ref.length + 1);
+
+  prev[0] = 0;
+  for (let j = 1; j <= ref.length; j += 1) {
+    prev[j] = j * DELETE_PENALTY;
+  }
+
+  for (let i = 1; i <= heard.length; i += 1) {
+    curr[0] = i * INSERT_PENALTY;
+    const h = heard[i - 1];
+    for (let j = 1; j <= ref.length; j += 1) {
+      const diag = prev[j - 1] + phonemeMatchScore(h, ref[j - 1]);
+      const up = prev[j] + INSERT_PENALTY;
+      const left = curr[j - 1] + DELETE_PENALTY;
+      curr[j] = Math.max(diag, up, left);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+
+  let bestJ = 0;
+  let bestScore = prev[0];
+  for (let j = 1; j <= ref.length; j += 1) {
+    if (prev[j] > bestScore) {
+      bestScore = prev[j];
+      bestJ = j;
+    }
+  }
+
+  if (bestScore <= 0) {
+    return { alignedRefCount: 0, score: bestScore };
+  }
+  return { alignedRefCount: bestJ, score: bestScore };
 }
 
 /**
- * Real-time streaming cursor tracker driven by `chunk.decoded.words` every 320 ms.
- * Holds cursor on silence/Waqf, supports bounded backward self-correction within
- * the active ayah, and supports `"holdOnMistake"` gating.
+ * Continuous phoneme-stream semi-global prefix aligner for live place tracking.
  */
 export class TasmeeStreamTracker {
   private readonly slice: TasmeeReferenceSlice;
-  private readonly holdOnMistake: boolean;
-  private readonly lookback: number;
   private cursor = 0;
-  private processedDecodedWords = 0;
-  private pendingWarningWordKey: string | null = null;
+  private takeStartWordIndex = 0;
+  private takeStartUnitIndex = 0;
+  private maxAlignedUnitInTake = 0;
   private readonly revealed = new Set<string>();
-  private readonly selfCorrected = new Set<string>();
 
-  constructor(slice: TasmeeReferenceSlice, options?: StreamTrackerOptions) {
+  constructor(slice: TasmeeReferenceSlice, _options?: StreamTrackerOptions) {
+    void _options;
     this.slice = slice;
-    this.holdOnMistake = options?.holdOnMistake ?? false;
-    this.lookback = options?.selfCorrectionLookback ?? 3;
   }
 
   /**
-   * Resets per-take decoded word offset before starting a new `model.listen()`
-   * take while preserving the reciter's cursor and revealed words across
-   * pause/resume boundaries.
+   * Anchors a new `model.listen()` take at the current cursor while preserving
+   * the reciter's place and revealed words across pause/resume boundaries.
    */
   beginTake(): void {
-    this.processedDecodedWords = 0;
+    this.takeStartWordIndex = this.cursor;
+    const startWord = this.slice.words[this.cursor];
+    this.takeStartUnitIndex = startWord
+      ? startWord.unitStart
+      : this.slice.units.length;
+    this.maxAlignedUnitInTake = this.takeStartUnitIndex;
   }
 
   pushChunk(chunk: TajweedChunk): StreamCursorSnapshot {
-    const decoded = chunk.decoded;
-    if (!chunk.speech && !decoded.isFinal) {
+    const heard = extractHeardPhonemes(chunk);
+    if (heard.length === 0 || this.cursor >= this.slice.words.length) {
       return this.snapshot();
     }
 
-    const committableCount = decoded.isFinal
-      ? decoded.words.length
-      : Math.max(0, decoded.words.length - 1);
-
-    for (let w = this.processedDecodedWords; w < committableCount; w += 1) {
-      if (this.cursor >= this.slice.words.length) {
-        break;
-      }
-
-      const heardTokenIds = decoded.words[w].tokens.map((t) => t.id);
-      this.consumeHeardWord(heardTokenIds);
+    const windowLen = Math.min(
+      this.slice.units.length - this.takeStartUnitIndex,
+      Math.max(heard.length + 24, 48),
+    );
+    const refWindow: number[] = [];
+    for (let k = 0; k < windowLen; k += 1) {
+      refWindow.push(this.slice.units[this.takeStartUnitIndex + k].tokenId);
     }
 
-    this.processedDecodedWords = Math.max(
-      this.processedDecodedWords,
-      committableCount,
-    );
+    const { alignedRefCount, score } = alignPhonemePrefix(heard, refWindow);
+    if (score > 0 && alignedRefCount > 0) {
+      const alignedGlobalUnit = this.takeStartUnitIndex + alignedRefCount;
+      if (alignedGlobalUnit > this.maxAlignedUnitInTake) {
+        this.maxAlignedUnitInTake = alignedGlobalUnit;
+      }
+
+      while (this.cursor < this.slice.words.length) {
+        const word = this.slice.words[this.cursor];
+        const neededEnd =
+          chunk.decoded.isFinal && word.tokenIds.length >= 2
+            ? word.unitEnd - 1
+            : word.unitEnd;
+        if (this.maxAlignedUnitInTake >= neededEnd) {
+          this.revealed.add(word.wordKey);
+          this.cursor += 1;
+        } else {
+          break;
+        }
+      }
+    }
 
     return this.snapshot();
+  }
+
+  getTakeWordRange(): { startWordIndex: number; endWordIndex: number } {
+    let endWordIndex = this.cursor;
+    if (
+      endWordIndex === this.takeStartWordIndex &&
+      this.maxAlignedUnitInTake > this.takeStartUnitIndex
+    ) {
+      const lastUnit =
+        this.slice.units[
+          Math.min(this.slice.units.length - 1, this.maxAlignedUnitInTake - 1)
+        ];
+      if (lastUnit) {
+        endWordIndex = Math.max(endWordIndex, lastUnit.rangeWordIndex + 1);
+      }
+    }
+    return {
+      startWordIndex: this.takeStartWordIndex,
+      endWordIndex,
+    };
   }
 
   revealCurrentWord(): StreamCursorSnapshot {
@@ -646,59 +795,9 @@ export class TasmeeStreamTracker {
       cursorWordIndex: this.cursor,
       activeWordKey: active ? active.wordKey : null,
       revealedWordKeys: Array.from(this.revealed),
-      pendingWarningWordKey: this.pendingWarningWordKey,
-      selfCorrectedWordKeys: Array.from(this.selfCorrected),
+      pendingWarningWordKey: null,
+      selfCorrectedWordKeys: [],
       isComplete: this.cursor >= this.slice.words.length,
     };
-  }
-
-  private consumeHeardWord(heardIds: readonly number[]): void {
-    const expected = this.slice.words[this.cursor];
-    if (!expected) {
-      return;
-    }
-
-    const matchScore = tokenSimilarity(heardIds, expected.tokenIds);
-    if (matchScore >= 0.55) {
-      if (this.pendingWarningWordKey === expected.wordKey) {
-        this.selfCorrected.add(expected.wordKey);
-        this.pendingWarningWordKey = null;
-      }
-      this.revealed.add(expected.wordKey);
-      this.cursor += 1;
-      return;
-    }
-
-    const minLookback = Math.max(0, this.cursor - this.lookback);
-    for (let back = this.cursor - 1; back >= minLookback; back -= 1) {
-      const prevWord = this.slice.words[back];
-      if (prevWord.surah !== expected.surah || prevWord.ayah !== expected.ayah) {
-        break;
-      }
-      if (tokenSimilarity(heardIds, prevWord.tokenIds) >= 0.65) {
-        if (this.pendingWarningWordKey) {
-          this.selfCorrected.add(this.pendingWarningWordKey);
-          this.pendingWarningWordKey = null;
-        }
-        return;
-      }
-    }
-
-    if (!this.holdOnMistake && this.cursor + 1 < this.slice.words.length) {
-      const nextWord = this.slice.words[this.cursor + 1];
-      if (tokenSimilarity(heardIds, nextWord.tokenIds) >= 0.65) {
-        this.pendingWarningWordKey = expected.wordKey;
-        this.revealed.add(expected.wordKey);
-        this.revealed.add(nextWord.wordKey);
-        this.cursor += 2;
-        return;
-      }
-    }
-
-    this.pendingWarningWordKey = expected.wordKey;
-    if (!this.holdOnMistake) {
-      this.revealed.add(expected.wordKey);
-      this.cursor += 1;
-    }
   }
 }

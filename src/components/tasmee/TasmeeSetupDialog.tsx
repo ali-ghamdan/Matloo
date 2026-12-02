@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SURAHS } from "@/data/quran-metadata";
 import type { ModelStatus, TasmeeStartConfig } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import type { CalibrationContextSummary } from "@/lib/tasmee-feedback";
 import type {
   TasmeeMaskStyle,
   TasmeeMode,
@@ -35,6 +36,7 @@ export interface TasmeeSetupDialogProps {
   open: boolean;
   currentPage: number;
   modelStatus: ModelStatus;
+  calibrationSummary?: CalibrationContextSummary | null;
   recentSessions: readonly TasmeeSessionRecord[];
   weakSpots: readonly WeakSpotRecord[];
   onOpenChange: (open: boolean) => void;
@@ -47,6 +49,7 @@ export function TasmeeSetupDialog({
   open,
   currentPage,
   modelStatus,
+  calibrationSummary = null,
   recentSessions,
   weakSpots,
   onOpenChange,
@@ -62,6 +65,8 @@ export function TasmeeSetupDialog({
   const [endAyah, setEndAyah] = useState<number>(7);
   const [holdOnMistake, setHoldOnMistake] = useState<boolean>(false);
   const [detectTajweed, setDetectTajweed] = useState<boolean>(false);
+  const [includeUnverifiedChecks, setIncludeUnverifiedChecks] =
+    useState<boolean>(false);
 
   const selectedSurah = SURAHS[surahNumber - 1] ?? SURAHS[0];
 
@@ -99,6 +104,7 @@ export function TasmeeSetupDialog({
       sensitivity,
       holdOnMistake,
       detectTajweed,
+      includeUnverifiedChecks,
     });
     onOpenChange(false);
   };
@@ -245,6 +251,24 @@ export function TasmeeSetupDialog({
                   className="size-4 accent-primary"
                 />
               </label>
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                <span>تفعيل فحص أخطاء التلاوة غير المُوثَّق بعد (تجريبي)</span>
+                <input
+                  type="checkbox"
+                  checked={includeUnverifiedChecks}
+                  onChange={(e) => setIncludeUnverifiedChecks(e.target.checked)}
+                  className="size-4 accent-primary"
+                />
+              </label>
+
+              {calibrationSummary &&
+                calibrationSummary.hasCalibration &&
+                !calibrationSummary.hasValidatedSites && (
+                  <p className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.75rem] leading-relaxed text-amber-200">
+                    إصدار النموذج الحالي يوفّر عتبات تجريبية غير موثّقة بعد؛
+                    لتظهر تنبيهات الأخطاء يلزم تفعيل الخيار التجريبي أعلاه.
+                  </p>
+                )}
             </div>
 
             <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-[0.8125rem] leading-[1.5] text-muted-foreground">

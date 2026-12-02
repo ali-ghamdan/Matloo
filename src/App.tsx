@@ -479,6 +479,12 @@ function App() {
               mistakesCount={tasmee.flags.length}
               inspectedFlags={tasmee.inspectedFlags}
               error={tasmee.sessionError}
+              showUnverifiedPrompt={Boolean(
+                tasmee.calibrationSummary?.hasCalibration &&
+                  !tasmee.calibrationSummary.hasValidatedSites &&
+                  !tasmee.activeConfig?.includeUnverifiedChecks,
+              )}
+              onEnableUnverifiedChecks={tasmee.enableUnverifiedChecksNow}
               onPause={() => void tasmee.pauseSession()}
               onResume={() => void tasmee.resumeSession()}
               onStop={() => void tasmee.stopSession()}
@@ -494,6 +500,7 @@ function App() {
           open={isTasmeeSetupOpen}
           currentPage={currentPage}
           modelStatus={tasmee.modelStatus}
+          calibrationSummary={tasmee.calibrationSummary}
           recentSessions={tasmee.recentSessions}
           weakSpots={tasmee.weakSpots}
           onOpenChange={setIsTasmeeSetupOpen}
