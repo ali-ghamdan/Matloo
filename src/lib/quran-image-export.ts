@@ -216,7 +216,7 @@ function groupIntoSurahSegments(
   return segments;
 }
 
-async function loadIsolatedQvpPage(
+export async function loadIsolatedQvpPage(
   engine: QvpEngine,
   pageNumber: number,
   inkColor: string,

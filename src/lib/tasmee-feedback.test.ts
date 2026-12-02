@@ -29,6 +29,7 @@ import {
   highlightUthmanicWordLetters,
   phonemeIdsToArabic,
   splitArabicGraphemes,
+  computeLetterHighlightRanges,
 } from "./tasmee-phoneme-arabic.ts";
 
 function makeUniformLogProbs(
@@ -860,4 +861,34 @@ test("TasmeeStreamTracker records per-word startMs and endMs from TajweedToken s
     snap.wordTimings["1:1:1"].endMs <= snap.wordTimings["1:1:2"].startMs,
     true,
   );
+});
+
+test("computeLetterHighlightRanges returns valid non-overlapping code-point ranges", () => {
+  const word = "بِسْمِ";
+  const maxCp = Array.from(word).length - 1;
+  const ranges = computeLetterHighlightRanges(
+    word,
+    [3, 32, 13, 25, 32],
+    [3, 32, 14, 25, 32],
+    "red",
+  );
+  assert.ok(ranges.length >= 1);
+  for (let i = 0; i < ranges.length; i += 1) {
+    const r = ranges[i];
+    assert.ok(r.from >= 0 && r.to <= maxCp && r.from <= r.to);
+    assert.equal(r.status, "error");
+    if (i > 0) {
+      assert.ok(r.from > ranges[i - 1].to);
+    }
+  }
+
+  const siteRanges = computeLetterHighlightRanges(
+    word,
+    [3, 32, 13, 25, 32],
+    [],
+    "amber",
+    1,
+  );
+  assert.ok(siteRanges.length >= 1);
+  assert.equal(siteRanges[0].status, "warning");
 });

@@ -234,38 +234,49 @@ export function findTajweedFamilyAtLetter(
  * ordered list of Tajweed family IDs actually used (scoped to
  * `selectedWordIndices` when provided).
  */
+export async function ensurePageLettersAttached(
+  page: QvpPage,
+  pageNumber: number,
+): Promise<boolean> {
+  if (page.hasLetters()) {
+    return true;
+  }
+  const safe = clampMushafPage(pageNumber);
+  const padded = String(safe).padStart(3, "0");
+  try {
+    const [wordsRes, lettersRes] = await Promise.all([
+      fetch(`/mushaf/words/${padded}.words.json`),
+      fetch(`/mushaf/letters/${padded}.qvl`),
+    ]);
+    if (!wordsRes.ok || !lettersRes.ok) {
+      return false;
+    }
+    const [wordsJson, lettersBuf] = await Promise.all([
+      wordsRes.json() as Promise<Record<string, unknown>>,
+      lettersRes.arrayBuffer(),
+    ]);
+    page.attachWords(wordsJson);
+    const attached = page.attachLetters(new Uint8Array(lettersBuf));
+    if (!attached) {
+      return false;
+    }
+    page.buildPaths();
+    return page.hasLetters();
+  } catch {
+    return false;
+  }
+}
+
 export async function applyTajweedToPage(
   page: QvpPage,
   pageNumber: number,
   isDarkBackground: boolean,
   options?: ApplyTajweedOptions,
 ): Promise<ApplyTajweedResult> {
-  const safe = clampMushafPage(pageNumber);
-  const padded = String(safe).padStart(3, "0");
-
   const tajweedData = await loadTajweedAnnotations();
 
-  if (!page.hasLetters()) {
-    const [wordsRes, lettersRes] = await Promise.all([
-      fetch(`/mushaf/words/${padded}.words.json`),
-      fetch(`/mushaf/letters/${padded}.qvl`),
-    ]);
-
-    if (!wordsRes.ok || !lettersRes.ok) {
-      return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
-    }
-
-    const [wordsJson, lettersBuf] = await Promise.all([
-      wordsRes.json() as Promise<Record<string, unknown>>,
-      lettersRes.arrayBuffer(),
-    ]);
-
-    page.attachWords(wordsJson);
-    const attached = page.attachLetters(new Uint8Array(lettersBuf));
-    if (!attached) {
-      return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
-    }
-    page.buildPaths();
+  if (!(await ensurePageLettersAttached(page, pageNumber))) {
+    return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
   }
 
   const { annotations, ruleToFamily } = tajweedData;

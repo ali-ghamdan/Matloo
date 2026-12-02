@@ -322,3 +322,39 @@ export function highlightUthmanicWordLetters(
 
   return mergeHighlightSegments(clusters, statuses);
 }
+
+export interface LetterCharRange {
+  readonly from: number;
+  readonly to: number;
+  readonly status: "warning" | "error";
+}
+
+export function computeLetterHighlightRanges(
+  qpcWord: string,
+  expectedTokenIds: readonly number[],
+  heardTokenIds: readonly number[],
+  severity: "red" | "amber",
+  siteConsonantOffset?: number,
+): LetterCharRange[] {
+  const segments = highlightUthmanicWordLetters(
+    qpcWord,
+    expectedTokenIds,
+    heardTokenIds,
+    severity,
+    siteConsonantOffset,
+  );
+  const ranges: LetterCharRange[] = [];
+  let cpOffset = 0;
+  for (const seg of segments) {
+    const cpLen = Array.from(seg.text).length;
+    if (cpLen > 0 && (seg.status === "error" || seg.status === "warning")) {
+      ranges.push({
+        from: cpOffset,
+        to: cpOffset + cpLen - 1,
+        status: seg.status,
+      });
+    }
+    cpOffset += cpLen;
+  }
+  return ranges;
+}
