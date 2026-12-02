@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import {
   CanvasRenderer,
   type QvpEngine,
@@ -9,12 +10,14 @@ import {
 import { SURAHS } from "@/data/quran-metadata";
 import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { saveImageWithDialog } from "@/lib/ipc";
 import {
   clampMushafPage,
   formatPageFileName,
   getQuranEngine,
   MUSHAF_MAX_PAGE,
 } from "@/lib/quran-engine";
+import { applyTajweedToPage } from "@/lib/quran-tajweed";
 
 export { toArabicNumbers };
 
@@ -219,31 +222,18 @@ async function loadIsolatedQvpPage(
   const bytes = new Uint8Array(await response.arrayBuffer());
   const page = engine.loadPage(bytes);
   page.setDefaultColor(inkColor);
+  page.theme({
+    ink: inkColor,
+    ayahMark: inkColor,
+    numeral: inkColor,
+    headers: inkColor,
+  });
+  page.buildPaths();
 
   if (tajweedColors) {
-    page.theme({
-      ink: inkColor,
-      ayahMark: inkColor,
-      numeral: inkColor,
-      headers: inkColor,
-      diacritics: dark ? "#E2B679" : "#9A6220",
-      waqf: dark ? "#4ECDC4" : "#0F766E",
-      sifr: dark ? "#9CA3AF" : "#6B7280",
-      marks: {
-        maddah: dark ? "#F472B6" : "#BE123C",
-        shaddah: dark ? "#60A5FA" : "#1D4ED8",
-      },
-    });
-  } else {
-    page.theme({
-      ink: inkColor,
-      ayahMark: inkColor,
-      numeral: inkColor,
-      headers: inkColor,
-    });
+    await applyTajweedToPage(page, safePage, dark);
   }
 
-  page.buildPaths();
   return page;
 }
 
@@ -401,6 +391,8 @@ function buildPageVectorSlice(
   contentWidth: number,
 ): PreparedPageVectorSlice | null {
   const pathIndices: number[] = [];
+  const selectedWordSet = new Set<number>();
+  const selectedDecoPathSet = new Set<number>();
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -415,10 +407,13 @@ function buildPageVectorSlice(
 
   for (const w of page.words) {
     if (w.surah === surah && w.ayah >= from && w.ayah <= to) {
+      selectedWordSet.add(w.index);
       expandBox(w.x0, w.y0, w.x1, w.y1);
-      const end = w.firstPath + w.nPaths;
-      for (let p = w.firstPath; p < end; p += 1) {
-        pathIndices.push(p);
+      if (!page.hasLetters()) {
+        const end = w.firstPath + w.nPaths;
+        for (let p = w.firstPath; p < end; p += 1) {
+          pathIndices.push(p);
+        }
       }
     }
   }
@@ -438,8 +433,26 @@ function buildPageVectorSlice(
         expandBox(deco.x0, deco.y0, deco.x1, deco.y1);
         const end = deco.firstPath + deco.nPaths;
         for (let p = deco.firstPath; p < end; p += 1) {
-          pathIndices.push(p);
+          selectedDecoPathSet.add(p);
+          if (!page.hasLetters()) {
+            pathIndices.push(p);
+          }
         }
+      }
+    }
+  }
+
+  if (page.hasLetters()) {
+    page.layout({
+      viewportW: page.width,
+      viewportH: page.height,
+      surahFrames: false,
+    });
+    const drawList = page.layoutDrawList(0, page.height);
+    for (let k = 0; k < drawList.length; k += 2) {
+      const p = drawList[k];
+      if (selectedWordSet.has(page.pathWord(p)) || selectedDecoPathSet.has(p)) {
+        pathIndices.push(p);
       }
     }
   }
@@ -976,8 +989,21 @@ export async function downloadCanvasImage(
   canvas: HTMLCanvasElement,
   filename: string,
   mimeType: QuranImageFormat,
-): Promise<void> {
+): Promise<boolean> {
   const blob = await canvasToBlob(canvas, mimeType);
+
+  if (isTauri()) {
+    const ext =
+      mimeType === "image/webp"
+        ? "webp"
+        : mimeType === "image/jpeg"
+          ? "jpg"
+          : "png";
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    const savedPath = await saveImageWithDialog(filename, ext, bytes);
+    return savedPath !== null;
+  }
+
   const url = URL.createObjectURL(blob);
   try {
     const anchor = document.createElement("a");
@@ -989,4 +1015,5 @@ export async function downloadCanvasImage(
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  return true;
 }

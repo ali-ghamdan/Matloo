@@ -229,8 +229,19 @@ declare module "@quran.ws/engine" {
     free(): void;
     buildPaths(): Path2D[];
     pathEvenOdd(index: number): boolean;
+    pathWord(index: number): number;
     colors(): Uint32Array;
     surahHeaders(): QvpSurahHeader[];
+    attachWords(json: Record<string, unknown>): number;
+    attachLetters(bytes: Uint8Array): boolean;
+    hasLetters(): boolean;
+    wordForm(index: number, form?: string): string;
+    style(
+      selector: unknown,
+      color: string | number,
+      options?: { ms?: number; layer?: number },
+    ): number;
+    layoutDrawList(top: number, bottom: number): Uint32Array;
     layout(spec: QvpLayoutSpec): QvpLayout;
     setDefaultColor(color: string | number): void;
     theme(options: QvpThemeOptions): number;
@@ -301,6 +312,18 @@ declare module "@quran.ws/engine" {
       options?: { x?: number; y?: number; dpr?: number; ink?: string | number; draws?: QvpPassageDraw[] },
     ): void;
   }
+
+  export const Sel: {
+    wordChars(word: number, first: number, last: number): unknown;
+  };
+
+  export const LAYER: {
+    BASE: number;
+    THEME: number;
+    HIGHLIGHT: number;
+    SELECTION: number;
+    TOP: number;
+  };
 
   export const wasmUrl: URL;
 }

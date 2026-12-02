@@ -9,6 +9,7 @@ use tauri::{Manager, WebviewWindowBuilder, path::BaseDirectory};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -92,6 +93,7 @@ pub fn run() {
             commands::search::search_verses,
             commands::search::get_ayah_texts,
             commands::search::get_ayah_range,
+            commands::export::save_image_with_dialog,
             commands::tasmee::create_tasmee_session,
             commands::tasmee::record_tasmee_event,
             commands::tasmee::update_tasmee_session_progress,

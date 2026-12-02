@@ -148,6 +148,18 @@ export function getAyahRange(
   return invoke<AyahPageRef[]>("get_ayah_range", { start, end });
 }
 
+export function saveImageWithDialog(
+  defaultName: string,
+  extension: string,
+  bytes: number[],
+): Promise<string | null> {
+  return invoke<string | null>("save_image_with_dialog", {
+    defaultName,
+    extension,
+    bytes,
+  });
+}
+
 export type TasmeeMode = "strict_hide" | "testing_sheikh" | "follow_along";
 export type TasmeeRangeType =
   | "page"

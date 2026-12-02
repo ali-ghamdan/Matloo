@@ -292,8 +292,10 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
     setActionFeedback(null);
     try {
       const filename = buildImageFilename(exportAyahs, saveFormat);
-      await downloadCanvasImage(canvas, filename, saveFormat);
-      setActionFeedback("تم حفظ الصورة بنجاح");
+      const saved = await downloadCanvasImage(canvas, filename, saveFormat);
+      if (saved) {
+        setActionFeedback("تم حفظ الصورة بنجاح");
+      }
     } catch (err: unknown) {
       setActionError(
         err instanceof Error ? err.message : "تعذّر حفظ الصورة.",
@@ -564,7 +566,7 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
               </label>
 
               <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
-                <span>تلوين علامات التجويد والوقف</span>
+                <span>تلوين التجويد</span>
                 <input
                   type="checkbox"
                   checked={options.tajweedColors}
