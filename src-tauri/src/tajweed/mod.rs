@@ -131,7 +131,7 @@ unsafe impl Send for SendModel {}
 struct SendSession(*mut ffi::TfSession);
 unsafe impl Send for SendSession {}
 
-struct SendStream(cpal::Stream);
+struct SendStream(#[allow(dead_code)] cpal::Stream);
 unsafe impl Send for SendStream {}
 
 struct ActiveSessionState {

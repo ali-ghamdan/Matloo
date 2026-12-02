@@ -202,13 +202,22 @@ export function getTajweedModel(): Promise<TajweedModel> {
       };
       const calRaw = info.calibrationJson
         ? (JSON.parse(info.calibrationJson) as {
+            format?: string;
             contexts?: Record<string, unknown>;
+            classes?: string[];
+            presets?: string[];
           })
         : null;
 
       const calibration = calRaw
         ? {
-            raw: calRaw,
+            format: calRaw.format ?? null,
+            sha256: info.calibrationSha256 ?? "",
+            text: info.calibrationJson ?? "",
+            json: calRaw,
+            contexts: Object.keys(calRaw.contexts ?? {}),
+            classes: calRaw.classes ?? [],
+            presets: calRaw.presets ?? [],
             context(name: string) {
               return (calRaw.contexts?.[name] ?? null) as never;
             },
@@ -221,7 +230,8 @@ export function getTajweedModel(): Promise<TajweedModel> {
                     >;
                   }
                 | undefined;
-              return c?.sites?.[cls]?.thresholds?.[preset] ?? 0;
+              const val = c?.sites?.[cls]?.thresholds?.[preset];
+              return typeof val === "number" ? val : null;
             },
           }
         : null;
@@ -240,8 +250,14 @@ export function getTajweedModel(): Promise<TajweedModel> {
           ? {
               isDownloaded: true,
               fetch: async () => {},
-              units: async (surah: number, ayah: number) =>
-                nativeTajweedReferenceUnits(surah, ayah),
+              units: async (surah: number, ayah: number) => {
+                const res = await nativeTajweedReferenceUnits(surah, ayah);
+                return {
+                  units: res.ids,
+                  words: res.word,
+                  wordCount: res.nWords,
+                };
+              },
             }
           : null,
         sampleClips: [],
