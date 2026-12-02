@@ -18,7 +18,8 @@ export function formatCopiedAyahsText(
   }
 
   const body = cleaned
-    .map((e) => `${e.text} (${toArabicNumbers(e.ayah)})`)
+    // note: using ۝ + arabic number to show a real verse number as printed
+    .map((e) => `${e.text} ۝${toArabicNumbers(e.ayah)}`)
     .join(" ");
 
   // Group consecutive entries by surah for the trailing citation bracket.
