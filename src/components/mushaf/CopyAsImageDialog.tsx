@@ -397,6 +397,21 @@ export function CopyAsImageDialog({ ayahs, onClose }: CopyAsImageDialogProps) {
                   className="size-4 accent-primary"
                 />
               </label>
+
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
+                <span>توسيط الأسطر</span>
+                <input
+                  type="checkbox"
+                  checked={options.centerVerses}
+                  onChange={(e) =>
+                    updateOptions((prev) => ({
+                      ...prev,
+                      centerVerses: e.target.checked,
+                    }))
+                  }
+                  className="size-4 accent-primary"
+                />
+              </label>
             </div>
 
             <div className="flex flex-col gap-2">
