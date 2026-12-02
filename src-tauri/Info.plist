@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>يحتاج تطبيق متلو إلى الوصول إلى الميكروفون للاستماع إلى تلاوتك محلياً أثناء جلسات التسميع الذكي. Matloo needs microphone access to listen to your Quran recitation locally during Tasmee' sessions.</string>
+  <string>يحتاج تطبيق متلو إلى الوصول للميكروفون للاستماع إلى تلاوتك أثناء جلسات التسميع الذكي المحلي.</string>
 </dict>
 </plist>

@@ -9,6 +9,11 @@ use crate::tajweed::{
 };
 
 #[tauri::command]
+pub fn native_tajweed_is_supported(manager: State<'_, Arc<NativeTajweedManager>>) -> bool {
+    manager.is_supported()
+}
+
+#[tauri::command]
 pub fn native_tajweed_is_configured(manager: State<'_, Arc<NativeTajweedManager>>) -> bool {
     manager.is_configured()
 }

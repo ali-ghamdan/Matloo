@@ -1208,7 +1208,7 @@ mod tests {
     #[test]
     fn delete_all_tasmee_sessions_clears_sessions_events_and_weak_spots() {
         let mut conn = open_test_db();
-        let session = create_tasmee_session_inner(&mut conn, sample_session_input(TasmeeMode::StrictHide))
+        let session = create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::StrictHide))
             .expect("create session");
         conn.execute(
             "UPDATE tasmee_sessions SET audio_path = '/tmp/nonexistent_tasmee_audio.webm' WHERE id = ?1",

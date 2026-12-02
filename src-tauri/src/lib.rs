@@ -109,6 +109,7 @@ pub fn run() {
             commands::tasmee::save_tasmee_audio,
             commands::tasmee::get_tasmee_session_review,
             commands::tasmee::delete_all_tasmee_sessions,
+            commands::tasmee_native::native_tajweed_is_supported,
             commands::tasmee_native::native_tajweed_is_configured,
             commands::tasmee_native::native_tajweed_storage,
             commands::tasmee_native::native_tajweed_prefetch,

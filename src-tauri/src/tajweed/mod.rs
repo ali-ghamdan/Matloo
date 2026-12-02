@@ -1,3 +1,7 @@
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 pub mod ffi;
 
 use std::collections::HashMap;
@@ -122,6 +126,13 @@ pub struct NativeRecitedOutcomeInput {
     pub rules: Vec<String>,
 }
 
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+mod native_backend {
+    use super::*;
+
 struct SendClient(*mut ffi::TfClient);
 unsafe impl Send for SendClient {}
 
@@ -164,6 +175,10 @@ impl NativeTajweedManager {
                 active_session: None,
             }),
         }
+    }
+
+    pub fn is_supported(&self) -> bool {
+        true
     }
 
     pub fn is_configured(&self) -> bool {
@@ -223,11 +238,10 @@ impl NativeTajweedManager {
             let ctx = unsafe { &*(user as *const ProgressCtx) };
             let done = bytes_done.max(0) as u64;
             let total = bytes_total.max(0) as u64;
-            let percent = if total > 0 {
-                ((done.saturating_mul(100)) / total).min(100) as u8
-            } else {
-                0
-            };
+            let percent = done
+                .saturating_mul(100)
+                .checked_div(total)
+                .map_or(0, |v| v.min(100) as u8);
             let _ = ctx.app.emit(
                 "tasmee:download-progress",
                 NativeDownloadProgress {
@@ -561,12 +575,12 @@ impl NativeTajweedManager {
                 if buf.is_empty() {
                     continue;
                 }
-                if let Ok(mut rec) = recorded_clone.lock() {
-                    if rec.len() < max_samples {
-                        let remaining = max_samples - rec.len();
-                        let take = buf.len().min(remaining);
-                        rec.extend_from_slice(&buf[..take]);
-                    }
+                if let Ok(mut rec) = recorded_clone.lock()
+                    && rec.len() < max_samples
+                {
+                    let remaining = max_samples - rec.len();
+                    let take = buf.len().min(remaining);
+                    rec.extend_from_slice(&buf[..take]);
                 }
                 unsafe {
                     let _ = ffi::tf_session_push(sess_ptr, buf.as_ptr(), buf.len() as c_int);
@@ -926,3 +940,106 @@ fn encode_pcm_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
     }
     out
 }
+}
+
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+pub use native_backend::NativeTajweedManager;
+
+#[cfg(not(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+mod stub_backend {
+    use super::*;
+
+    pub struct NativeTajweedManager;
+
+    impl NativeTajweedManager {
+        pub fn new(_storage_dir: PathBuf) -> Self {
+            Self
+        }
+
+        pub fn is_supported(&self) -> bool {
+            false
+        }
+
+        pub fn is_configured(&self) -> bool {
+            false
+        }
+
+        fn unsupported() -> AppError {
+            AppError::Validation(
+                "native tajweedformer-c backend is not available on this platform".into(),
+            )
+        }
+
+        pub fn storage_summary(&self) -> Result<NativeStorageSummary, AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn prefetch(&self, _app: &AppHandle) -> Result<(), AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn open_model(&self) -> Result<NativeModelInfo, AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn reference_units(
+            &self,
+            _surah: i32,
+            _ayah: i32,
+        ) -> Result<NativeReferenceUnits, AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn remove_models(&self) -> Result<(), AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn diagnose(&self) -> Result<String, AppError> {
+            Err(Self::unsupported())
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        pub fn start_session(
+            &self,
+            _app: AppHandle,
+            _surah: i32,
+            _start_ayah: i32,
+            _end_ayah: Option<i32>,
+            _context: String,
+            _strictness: String,
+            _device_name: Option<String>,
+        ) -> Result<String, AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn cancel_session(&self) -> Result<(), AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn report_recited(
+            &self,
+            _surah: i32,
+            _ayah: i32,
+            _mistakes: i32,
+            _rules: Vec<String>,
+        ) -> Result<(), AppError> {
+            Err(Self::unsupported())
+        }
+    }
+}
+
+#[cfg(not(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+pub use stub_backend::NativeTajweedManager;

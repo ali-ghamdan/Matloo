@@ -434,6 +434,10 @@ export interface NativeFinishResultRecord {
   audioWavBase64: string | null;
 }
 
+export function nativeTajweedIsSupported(): Promise<boolean> {
+  return invoke<boolean>("native_tajweed_is_supported");
+}
+
 export function nativeTajweedIsConfigured(): Promise<boolean> {
   return invoke<boolean>("native_tajweed_is_configured");
 }

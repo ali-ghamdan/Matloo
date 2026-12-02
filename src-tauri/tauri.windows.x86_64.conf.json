@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "resources": {
+      "resources/hafs.json": "resources/hafs.json",
+      "vendor/win64/tajweedformer.dll": "tajweedformer.dll",
+      "vendor/win64/qlcore.dll": "qlcore.dll",
+      "vendor/win64/libwinpthread-1.dll": "libwinpthread-1.dll"
+    }
+  }
+}

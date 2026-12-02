@@ -14,6 +14,7 @@ import {
   nativeTajweedCancelSession,
   nativeTajweedDiagnose,
   nativeTajweedFinishSession,
+  nativeTajweedIsSupported,
   nativeTajweedOpenModel,
   nativeTajweedPrefetch,
   nativeTajweedReferenceUnits,
@@ -22,6 +23,18 @@ import {
   nativeTajweedStartSession,
   nativeTajweedStorage,
 } from "@/lib/ipc";
+
+let nativeBackendPromise: Promise<boolean> | null = null;
+
+export async function isNativeTajweedBackend(): Promise<boolean> {
+  if (!isTauri()) {
+    return false;
+  }
+  if (!nativeBackendPromise) {
+    nativeBackendPromise = nativeTajweedIsSupported().catch(() => false);
+  }
+  return nativeBackendPromise;
+}
 
 export interface TajweedDownloadProgress {
   bytesDone: number;
@@ -144,7 +157,7 @@ function decodeBase64ToFloat32Array(b64: string): Float32Array {
 export async function prefetchTajweedModel(
   onProgress?: (progress: TajweedDownloadProgress) => void,
 ): Promise<TajweedPrefetchResult> {
-  if (isTauri()) {
+  if (await isNativeTajweedBackend()) {
     const unlisten = onProgress
       ? await listen<{
           bytesDone: number;
@@ -191,7 +204,7 @@ export function getTajweedModel(): Promise<TajweedModel> {
   }
 
   modelPromise = (async () => {
-    if (isTauri()) {
+    if (await isNativeTajweedBackend()) {
       const info = await nativeTajweedOpenModel();
       const parsedInfo = JSON.parse(info.infoJson) as {
         contexts?: string[];
@@ -397,7 +410,7 @@ export function getTajweedModel(): Promise<TajweedModel> {
 
 /** Reports cached model storage usage without triggering a model download. */
 export async function getTajweedStorage(): Promise<TajweedStorageSummary> {
-  if (isTauri()) {
+  if (await isNativeTajweedBackend()) {
     const info = await nativeTajweedStorage();
     const models = info.hasCachedModel
       ? [
@@ -428,7 +441,7 @@ export async function getTajweedStorage(): Promise<TajweedStorageSummary> {
 
 /** Removes cached model files from browser storage and resets the active model handle. */
 export async function removeTajweedModels(): Promise<void> {
-  if (isTauri()) {
+  if (await isNativeTajweedBackend()) {
     modelInstance = null;
     modelPromise = null;
     referenceReady = false;
@@ -447,7 +460,7 @@ export async function removeTajweedModels(): Promise<void> {
 
 /** Returns a structured SDK diagnostic snapshot safe for support/debugging. */
 export async function diagnoseTajweedClient(): Promise<TajweedDiagnosis> {
-  if (isTauri()) {
+  if (await isNativeTajweedBackend()) {
     const raw = await nativeTajweedDiagnose();
     return JSON.parse(raw) as TajweedDiagnosis;
   }

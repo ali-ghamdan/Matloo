@@ -26,6 +26,7 @@ import {
   consumeLastNativeAudioWav,
   getTajweedModel,
   getTajweedStorage,
+  isNativeTajweedBackend,
   isTajweedFormerConfigured,
   mapTajweedErrorToArabic,
   prefetchTajweedModel,
@@ -617,7 +618,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
 
         trackerRef.current = tracker;
         sessionStartedAtRef.current = Date.now();
-        if (!isTauri()) {
+        if (!(await isNativeTajweedBackend())) {
           const recorder = new TasmeeVoiceRecorder();
           recorderRef.current = recorder;
           void recorder.start();
