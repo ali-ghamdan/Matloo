@@ -1,6 +1,11 @@
 fn main() {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+
+    println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
+    println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_ARCH");
+
+    if target_os == "linux" && target_arch == "x86_64" {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
         let lib_dir = format!("{manifest_dir}/vendor/lib");
         println!("cargo:rustc-link-search=native={lib_dir}");
@@ -10,8 +15,7 @@ fn main() {
         println!("cargo:rerun-if-changed=vendor/lib/libtajweedformer.so");
     }
 
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    {
+    if target_os == "windows" && target_arch == "x86_64" {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
         let lib_dir = format!("{manifest_dir}/vendor/win64");
         println!("cargo:rustc-link-search=native={lib_dir}");

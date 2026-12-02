@@ -125,18 +125,19 @@ jobs:
           WORK_DIR="$(mktemp -d)"
           trap 'rm -rf "$WORK_DIR"' EXIT
           cd "$WORK_DIR"
-          curl -fsSLO https://github.com/Quran-Lab/tajweedformer-c/releases/download/4.0.3/qlcore-4.0.3-linux-x64.tar.gz
-          curl -fsSLO https://github.com/Quran-Lab/tajweedformer-c/releases/download/4.0.3/SHA256SUMS
+          curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/qlcore-4.0.3-linux-x64.tar.gz
+          curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/SHA256SUMS
           grep "qlcore-4.0.3-linux-x64.tar.gz" SHA256SUMS | sha256sum -c -
-          tar -xzf qlcore-4.0.3-linux-x64.tar.gz
+          mkdir -p "$WORK_DIR/qlcore"
+          tar -xzf qlcore-4.0.3-linux-x64.tar.gz -C "$WORK_DIR/qlcore"
           git clone --depth 1 --branch 4.0.3 https://github.com/Quran-Lab/tajweedformer-c.git
           cmake -S tajweedformer-c -B tajweedformer-c/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DTAJWEEDFORMER_QLCORE_PATH="$WORK_DIR/qlcore-4.0.3-linux-x64/qlcore.so"
-          cmake --build tajweedformer-c/build
+            -DQLCORE_DIR="$WORK_DIR/qlcore"
+          cmake --build tajweedformer-c/build --target tajweedformer
           mkdir -p "$GITHUB_WORKSPACE/src-tauri/vendor/lib"
           cp tajweedformer-c/build/libtajweedformer.so "$GITHUB_WORKSPACE/src-tauri/vendor/lib/"
-          cp qlcore-4.0.3-linux-x64/qlcore.so "$GITHUB_WORKSPACE/src-tauri/vendor/lib/"
+          cp "$WORK_DIR/qlcore/qlcore.so" "$GITHUB_WORKSPACE/src-tauri/vendor/lib/"
 
       - name: Setup native tajweedformer-c 4.0.3 (Windows x86_64)
         if: matrix.label == 'Windows x86_64'

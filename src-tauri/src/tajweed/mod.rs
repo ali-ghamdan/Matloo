@@ -5,23 +5,12 @@
 pub mod ffi;
 
 use std::collections::HashMap;
-use std::ffi::{CStr, CString};
-use std::fs;
-use std::os::raw::{c_char, c_int, c_longlong, c_void};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread::JoinHandle;
 
-use base64::Engine as _;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::error::AppError;
-
-const DEFAULT_HEADS: &str = "log_probs,inter1_log_probs,timing_log_probs,attr_qalqalah,gem,conf";
-const MAX_RECORDING_MINUTES: usize = 20;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -131,7 +120,21 @@ pub struct NativeRecitedOutcomeInput {
     all(target_os = "windows", target_arch = "x86_64")
 ))]
 mod native_backend {
+    use std::ffi::{CStr, CString};
+    use std::fs;
+    use std::os::raw::{c_char, c_int, c_longlong, c_void};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread::JoinHandle;
+
+    use base64::Engine as _;
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use tauri::Emitter;
+
     use super::*;
+
+    const DEFAULT_HEADS: &str = "log_probs,inter1_log_probs,timing_log_probs,attr_qalqalah,gem,conf";
+    const MAX_RECORDING_MINUTES: usize = 20;
 
 struct SendClient(*mut ffi::TfClient);
 unsafe impl Send for SendClient {}
@@ -1004,17 +1007,12 @@ mod stub_backend {
             Err(Self::unsupported())
         }
 
-        #[allow(clippy::too_many_arguments)]
         pub fn start_session(
             &self,
-            _app: AppHandle,
-            _surah: i32,
-            _start_ayah: i32,
-            _end_ayah: Option<i32>,
-            _context: String,
-            _strictness: String,
-            _device_name: Option<String>,
-        ) -> Result<String, AppError> {
+            _app: &AppHandle,
+            _context: Option<String>,
+            _heads: Option<String>,
+        ) -> Result<(), AppError> {
             Err(Self::unsupported())
         }
 
@@ -1029,9 +1027,9 @@ mod stub_backend {
         pub fn report_recited(
             &self,
             _surah: i32,
-            _ayah: i32,
-            _mistakes: i32,
-            _rules: Vec<String>,
+            _ayah_from: i32,
+            _ayah_to: i32,
+            _outcome: Option<NativeRecitedOutcomeInput>,
         ) -> Result<(), AppError> {
             Err(Self::unsupported())
         }

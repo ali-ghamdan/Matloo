@@ -36,6 +36,7 @@ pub fn run() {
             std::fs::create_dir_all(&webview_data_dir)?;
 
             if let Some(window_config) = app.config().app.windows.first() {
+                #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
                 let window = WebviewWindowBuilder::from_config(app.handle(), window_config)?
                     .data_directory(webview_data_dir.clone())
                     .build()?;
