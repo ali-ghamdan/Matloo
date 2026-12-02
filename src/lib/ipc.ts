@@ -398,3 +398,104 @@ export function getTasmeeSessionReview(
 export function deleteAllTasmeeSessions(): Promise<void> {
   return invoke<void>("delete_all_tasmee_sessions");
 }
+
+export interface NativeStorageSummaryRecord {
+  hasCachedModel: boolean;
+  totalBytes: number;
+  modelVersion: string | null;
+  modelBuild: string | null;
+}
+
+export interface NativeModelInfoRecord {
+  id: string;
+  version: string;
+  build: string;
+  infoJson: string;
+  calibrationJson: string | null;
+  calibrationSha256: string | null;
+  hasReference: boolean;
+}
+
+export interface NativeReferenceUnitsRecord {
+  ids: number[];
+  word: number[];
+  nWords: number;
+}
+
+export interface NativeHeadPayloadRecord {
+  frames: number;
+  classes: number;
+  frameMs: number;
+  dataBase64: string;
+}
+
+export interface NativeFinishResultRecord {
+  heads: Record<string, NativeHeadPayloadRecord>;
+  audioWavBase64: string | null;
+}
+
+export function nativeTajweedIsConfigured(): Promise<boolean> {
+  return invoke<boolean>("native_tajweed_is_configured");
+}
+
+export function nativeTajweedStorage(): Promise<NativeStorageSummaryRecord> {
+  return invoke<NativeStorageSummaryRecord>("native_tajweed_storage");
+}
+
+export function nativeTajweedPrefetch(): Promise<void> {
+  return invoke<void>("native_tajweed_prefetch");
+}
+
+export function nativeTajweedOpenModel(): Promise<NativeModelInfoRecord> {
+  return invoke<NativeModelInfoRecord>("native_tajweed_open_model");
+}
+
+export function nativeTajweedReferenceUnits(
+  surah: number,
+  ayah: number,
+): Promise<NativeReferenceUnitsRecord> {
+  return invoke<NativeReferenceUnitsRecord>("native_tajweed_reference_units", {
+    surah,
+    ayah,
+  });
+}
+
+export function nativeTajweedRemoveModels(): Promise<void> {
+  return invoke<void>("native_tajweed_remove_models");
+}
+
+export function nativeTajweedDiagnose(): Promise<string> {
+  return invoke<string>("native_tajweed_diagnose");
+}
+
+export function nativeTajweedStartSession(
+  context?: string | null,
+  heads?: string | null,
+): Promise<void> {
+  return invoke<void>("native_tajweed_start_session", {
+    context: context ?? null,
+    heads: heads ?? null,
+  });
+}
+
+export function nativeTajweedFinishSession(): Promise<NativeFinishResultRecord> {
+  return invoke<NativeFinishResultRecord>("native_tajweed_finish_session");
+}
+
+export function nativeTajweedCancelSession(): Promise<void> {
+  return invoke<void>("native_tajweed_cancel_session");
+}
+
+export function nativeTajweedReportRecited(
+  surah: number,
+  ayahFrom: number,
+  ayahTo: number,
+  outcome?: { correct: boolean; mistakes: number; rules: string[] } | null,
+): Promise<void> {
+  return invoke<void>("native_tajweed_report_recited", {
+    surah,
+    ayahFrom,
+    ayahTo,
+    outcome: outcome ?? null,
+  });
+}

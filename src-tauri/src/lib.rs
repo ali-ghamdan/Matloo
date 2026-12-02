@@ -1,8 +1,9 @@
 mod commands;
 mod db;
 mod error;
+mod tajweed;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::{Manager, WebviewWindowBuilder, path::BaseDirectory};
 
@@ -27,6 +28,9 @@ pub fn run() {
 
             let conn = db::init_database(&db_path, &hafs_resource_path)?;
             app.manage(Mutex::new(conn));
+            app.manage(Arc::new(tajweed::NativeTajweedManager::new(
+                app_data_dir.join("tajweedformer"),
+            )));
 
             let webview_data_dir = app.path().config_dir()?.join("matloo").join("webview");
             std::fs::create_dir_all(&webview_data_dir)?;
@@ -105,6 +109,17 @@ pub fn run() {
             commands::tasmee::save_tasmee_audio,
             commands::tasmee::get_tasmee_session_review,
             commands::tasmee::delete_all_tasmee_sessions,
+            commands::tasmee_native::native_tajweed_is_configured,
+            commands::tasmee_native::native_tajweed_storage,
+            commands::tasmee_native::native_tajweed_prefetch,
+            commands::tasmee_native::native_tajweed_open_model,
+            commands::tasmee_native::native_tajweed_reference_units,
+            commands::tasmee_native::native_tajweed_remove_models,
+            commands::tasmee_native::native_tajweed_diagnose,
+            commands::tasmee_native::native_tajweed_start_session,
+            commands::tasmee_native::native_tajweed_finish_session,
+            commands::tasmee_native::native_tajweed_cancel_session,
+            commands::tasmee_native::native_tajweed_report_recited,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

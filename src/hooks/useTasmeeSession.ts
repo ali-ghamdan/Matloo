@@ -23,6 +23,7 @@ import {
   type WeakSpotRecord,
 } from "@/lib/ipc";
 import {
+  consumeLastNativeAudioWav,
   getTajweedModel,
   getTajweedStorage,
   isTajweedFormerConfigured,
@@ -616,9 +617,11 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
 
         trackerRef.current = tracker;
         sessionStartedAtRef.current = Date.now();
-        const recorder = new TasmeeVoiceRecorder();
-        recorderRef.current = recorder;
-        void recorder.start();
+        if (!isTauri()) {
+          const recorder = new TasmeeVoiceRecorder();
+          recorderRef.current = recorder;
+          void recorder.start();
+        }
 
         setSlice(loadedSlice);
         setActiveConfig(config);
@@ -740,8 +743,16 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         }
       }
 
-      const recordedAudio = await (recorderRef.current?.stop() ??
-        Promise.resolve(null));
+      const nativeWav = isTauri() ? consumeLastNativeAudioWav() : null;
+      const recordedAudio = nativeWav
+        ? {
+            bytes: nativeWav,
+            mimeType: "audio/wav",
+            blobUrl: URL.createObjectURL(
+              new Blob([nativeWav.buffer as ArrayBuffer], { type: "audio/wav" }),
+            ),
+          }
+        : await (recorderRef.current?.stop() ?? Promise.resolve(null));
       recorderRef.current = null;
 
       const snap = trackerRef.current?.snapshot();
@@ -1112,6 +1123,15 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     setRecentSessions([]);
     setWeakSpots([]);
   }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      void refreshHistory();
+      if (isTauri()) {
+        void checkModelStatus();
+      }
+    });
+  }, [refreshHistory, checkModelStatus]);
 
   return {
     modelStatus,

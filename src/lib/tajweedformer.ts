@@ -1,11 +1,27 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   TajweedClient,
   TajweedError,
   type TajweedChunk,
   type TajweedClientOptions,
   type TajweedDiagnosis,
+  type TajweedHeads,
   type TajweedModel,
+  type TajweedSession,
 } from "@quran-lab/tajweedformer";
+import {
+  nativeTajweedCancelSession,
+  nativeTajweedDiagnose,
+  nativeTajweedFinishSession,
+  nativeTajweedOpenModel,
+  nativeTajweedPrefetch,
+  nativeTajweedReferenceUnits,
+  nativeTajweedRemoveModels,
+  nativeTajweedReportRecited,
+  nativeTajweedStartSession,
+  nativeTajweedStorage,
+} from "@/lib/ipc";
 
 export interface TajweedDownloadProgress {
   bytesDone: number;
@@ -99,6 +115,28 @@ export function getTajweedClient(): Promise<TajweedClient> {
   return clientPromise;
 }
 
+let lastNativeAudioWav: Uint8Array | null = null;
+
+export function consumeLastNativeAudioWav(): Uint8Array | null {
+  const wav = lastNativeAudioWav;
+  lastNativeAudioWav = null;
+  return wav;
+}
+
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function decodeBase64ToFloat32Array(b64: string): Float32Array {
+  const bytes = decodeBase64ToBytes(b64);
+  return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+}
+
 /**
  * Downloads and verifies the TajweedFormer v4 model (~55.5 MB) ahead of use.
  * Resumable and idempotent when the model is already cached in browser storage.
@@ -106,6 +144,29 @@ export function getTajweedClient(): Promise<TajweedClient> {
 export async function prefetchTajweedModel(
   onProgress?: (progress: TajweedDownloadProgress) => void,
 ): Promise<TajweedPrefetchResult> {
+  if (isTauri()) {
+    const unlisten = onProgress
+      ? await listen<{
+          bytesDone: number;
+          bytesTotal: number;
+          percent: number;
+        }>("tasmee:download-progress", (ev) => {
+          onProgress(ev.payload);
+        })
+      : null;
+    try {
+      await nativeTajweedPrefetch();
+      const summary = await getTajweedStorage();
+      return {
+        version: summary.models[0]?.version ?? "4.0.3",
+        build: summary.models[0]?.build ?? "",
+        bytes: summary.totalModelBytes,
+      } as unknown as TajweedPrefetchResult;
+    } finally {
+      unlisten?.();
+    }
+  }
+
   const client = await getTajweedClient();
   return client.prefetch({
     onProgress: onProgress
@@ -130,6 +191,177 @@ export function getTajweedModel(): Promise<TajweedModel> {
   }
 
   modelPromise = (async () => {
+    if (isTauri()) {
+      const info = await nativeTajweedOpenModel();
+      const parsedInfo = JSON.parse(info.infoJson) as {
+        contexts?: string[];
+        default_context?: string;
+        tokens?: string[];
+        blank?: number;
+        word_bar?: number;
+      };
+      const calRaw = info.calibrationJson
+        ? (JSON.parse(info.calibrationJson) as {
+            contexts?: Record<string, unknown>;
+          })
+        : null;
+
+      const calibration = calRaw
+        ? {
+            raw: calRaw,
+            context(name: string) {
+              return (calRaw.contexts?.[name] ?? null) as never;
+            },
+            threshold(ctx: string, cls: string, preset: string) {
+              const c = calRaw.contexts?.[ctx] as
+                | {
+                    sites?: Record<
+                      string,
+                      { thresholds?: Record<string, number> }
+                    >;
+                  }
+                | undefined;
+              return c?.sites?.[cls]?.thresholds?.[preset] ?? 0;
+            },
+          }
+        : null;
+
+      const nativeModel = {
+        id: info.id,
+        version: info.version,
+        build: info.build,
+        contexts: parsedInfo.contexts ?? [],
+        defaultContext: parsedInfo.default_context ?? "c16_l64",
+        tokens: parsedInfo.tokens ?? [],
+        blank: parsedInfo.blank ?? 0,
+        wordBar: parsedInfo.word_bar ?? 1,
+        calibration,
+        reference: info.hasReference
+          ? {
+              isDownloaded: true,
+              fetch: async () => {},
+              units: async (surah: number, ayah: number) =>
+                nativeTajweedReferenceUnits(surah, ayah),
+            }
+          : null,
+        sampleClips: [],
+        close: async () => {},
+        listen: async (options?: {
+          context?: string;
+          heads?: readonly string[];
+        }) => {
+          const queue: TajweedChunk[] = [];
+          let resolver: ((res: IteratorResult<TajweedChunk>) => void) | null =
+            null;
+          let ended = false;
+
+          const unlisten = await listen<TajweedChunk>("tasmee:chunk", (ev) => {
+            if (resolver) {
+              const r = resolver;
+              resolver = null;
+              r({ value: ev.payload, done: false });
+            } else {
+              queue.push(ev.payload);
+            }
+          });
+
+          const headsArg = options?.heads?.length
+            ? options.heads.join(",")
+            : null;
+          await nativeTajweedStartSession(options?.context ?? null, headsArg);
+
+          const chunks: AsyncIterable<TajweedChunk> = {
+            [Symbol.asyncIterator]() {
+              return {
+                next(): Promise<IteratorResult<TajweedChunk>> {
+                  if (queue.length > 0) {
+                    return Promise.resolve({
+                      value: queue.shift()!,
+                      done: false,
+                    });
+                  }
+                  if (ended) {
+                    return Promise.resolve({
+                      value: undefined as unknown as TajweedChunk,
+                      done: true,
+                    });
+                  }
+                  return new Promise((resolve) => {
+                    resolver = resolve;
+                  });
+                },
+              };
+            },
+          };
+
+          const closeQueue = () => {
+            ended = true;
+            unlisten();
+            if (resolver) {
+              const r = resolver;
+              resolver = null;
+              r({
+                value: undefined as unknown as TajweedChunk,
+                done: true,
+              });
+            }
+          };
+
+          const session = {
+            chunks,
+            finish: async (): Promise<TajweedHeads> => {
+              const res = await nativeTajweedFinishSession();
+              closeQueue();
+              lastNativeAudioWav = res.audioWavBase64
+                ? decodeBase64ToBytes(res.audioWavBase64)
+                : null;
+              const headMap: Record<string, unknown> = {};
+              for (const [name, payload] of Object.entries(res.heads)) {
+                headMap[name] = {
+                  name,
+                  frames: payload.frames,
+                  classes: payload.classes,
+                  frameMs: payload.frameMs,
+                  values: decodeBase64ToFloat32Array(payload.dataBase64),
+                };
+              }
+              return {
+                get(name: string) {
+                  return headMap[name] as never;
+                },
+                names: Object.keys(headMap),
+              } as unknown as TajweedHeads;
+            },
+            cancel: async () => {
+              try {
+                await nativeTajweedCancelSession();
+              } finally {
+                closeQueue();
+              }
+            },
+            reportRecited: async (
+              surah: number,
+              ayahFrom: number,
+              ayahTo: number,
+              outcome?: { correct: boolean; mistakes: number; rules: string[] },
+            ) => {
+              await nativeTajweedReportRecited(
+                surah,
+                ayahFrom,
+                ayahTo,
+                outcome ?? null,
+              );
+            },
+          };
+
+          return session as unknown as TajweedSession;
+        },
+      } as unknown as TajweedModel;
+
+      modelInstance = nativeModel;
+      return nativeModel;
+    }
+
     const client = await getTajweedClient();
     const model = await client.model();
     if (model.reference && !referenceReady) {
@@ -149,6 +381,24 @@ export function getTajweedModel(): Promise<TajweedModel> {
 
 /** Reports cached model storage usage without triggering a model download. */
 export async function getTajweedStorage(): Promise<TajweedStorageSummary> {
+  if (isTauri()) {
+    const info = await nativeTajweedStorage();
+    const models = info.hasCachedModel
+      ? [
+          {
+            version: info.modelVersion ?? "4.0.3",
+            build: info.modelBuild ?? "",
+            bytes: info.totalBytes,
+          },
+        ]
+      : [];
+    return {
+      models,
+      sharingQueueBytes: 0,
+      totalModelBytes: info.totalBytes,
+      hasCachedModel: info.hasCachedModel,
+    };
+  }
   const client = await getTajweedClient();
   const info = await client.storage();
   const totalModelBytes = info.models.reduce((sum, item) => sum + item.bytes, 0);
@@ -162,6 +412,13 @@ export async function getTajweedStorage(): Promise<TajweedStorageSummary> {
 
 /** Removes cached model files from browser storage and resets the active model handle. */
 export async function removeTajweedModels(): Promise<void> {
+  if (isTauri()) {
+    modelInstance = null;
+    modelPromise = null;
+    referenceReady = false;
+    await nativeTajweedRemoveModels();
+    return;
+  }
   if (modelInstance) {
     await modelInstance.close();
     modelInstance = null;
@@ -174,6 +431,10 @@ export async function removeTajweedModels(): Promise<void> {
 
 /** Returns a structured SDK diagnostic snapshot safe for support/debugging. */
 export async function diagnoseTajweedClient(): Promise<TajweedDiagnosis> {
+  if (isTauri()) {
+    const raw = await nativeTajweedDiagnose();
+    return JSON.parse(raw) as TajweedDiagnosis;
+  }
   const client = await getTajweedClient();
   return client.diagnose();
 }
