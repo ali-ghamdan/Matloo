@@ -24,7 +24,11 @@ import {
   sliceReferenceByWordRange,
   type TasmeeReferenceSlice,
 } from "./tasmee-reference.ts";
-import { phonemeIdsToArabic } from "./tasmee-phoneme-arabic.ts";
+import {
+  highlightUthmanicWordLetters,
+  phonemeIdsToArabic,
+  splitArabicGraphemes,
+} from "./tasmee-phoneme-arabic.ts";
 
 function makeUniformLogProbs(
   frames: number,
@@ -309,7 +313,7 @@ test("TasmeeStreamTracker advances smoothly on continuous phoneme stream without
           confidence: 0.9,
         })),
         frames: [],
-        settled: 0,
+        settled: tokenIds.length,
         isFinal,
         words:
           tokenIds.length > 0
@@ -576,7 +580,7 @@ test("TasmeeStreamTracker 3-state feedback: correct, warning, and 3-attempt wron
           confidence: 0.9,
         })),
         frames: [],
-        settled: 0,
+        settled: tokenIds.length,
         isFinal,
         words: [],
       },
@@ -615,4 +619,169 @@ test("TasmeeStreamTracker 3-state feedback: correct, warning, and 3-attempt wron
   assert.equal(snap.attemptsOnCurrentWord, 0);
   assert.equal(snap.wordStatuses["1:1:3"], "error");
   assert.equal(snap.lastEvent?.kind, "wrong_skip");
+});
+
+function buildTestSlice(wordTokenLists: number[][]): TasmeeReferenceSlice {
+  const rawUnits: number[] = [];
+  const rawWords: number[] = [];
+  for (let w = 0; w < wordTokenLists.length; w += 1) {
+    if (w > 0) {
+      rawUnits.push(1);
+      rawWords.push(w - 1);
+    }
+    for (const id of wordTokenLists[w]) {
+      rawUnits.push(id);
+      rawWords.push(w);
+    }
+  }
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    rawUnits,
+    rawWords,
+    0,
+    0,
+  );
+  return {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+}
+
+test("TasmeeStreamTracker ignores unsettled tentative tokens until settled or final", () => {
+  const tracker = new TasmeeStreamTracker(
+    buildTestSlice([
+      [3, 31],
+      [4, 32],
+    ]),
+  );
+
+  const chunk = {
+    heads: makeMockHeads({}),
+    decoded: {
+      text: "",
+      tokens: [
+        { id: 20, name: "20", firstMs: 0, peakMs: 40, lastMs: 80, confidence: 0.95 },
+        { id: 32, name: "32", firstMs: 80, peakMs: 120, lastMs: 160, confidence: 0.95 },
+        { id: 1, name: "1", firstMs: 160, peakMs: 180, lastMs: 200, confidence: 0.95 },
+      ],
+      words: [],
+      frames: [],
+      settled: 0,
+      isFinal: false,
+    },
+  } as unknown as TajweedChunk;
+
+  const snap = tracker.pushChunk(chunk);
+  assert.equal(snap.cursorWordIndex, 0);
+  assert.equal(snap.attemptsOnCurrentWord, 0);
+  assert.equal(snap.lastEvent, null);
+  assert.deepEqual(snap.trailingHeardPhonemes, [20, 32]);
+});
+
+test("TasmeeStreamTracker resets attemptsOnCurrentWord to 0 per word after retry recovery", () => {
+  const tracker = new TasmeeStreamTracker(
+    buildTestSlice([
+      [3, 31],
+      [4, 32],
+    ]),
+  );
+
+  const mkFinalChunk = (ids: number[]): TajweedChunk =>
+    ({
+      heads: makeMockHeads({}),
+    decoded: {
+      text: "",
+      tokens: ids.map((id, idx) => ({
+        id,
+        name: String(id),
+        firstMs: idx * 50,
+        peakMs: idx * 50 + 25,
+        lastMs: (idx + 1) * 50,
+        confidence: 0.95,
+      })),
+      words: [],
+      frames: [],
+      settled: ids.length,
+      isFinal: true,
+    },
+  }) as unknown as TajweedChunk;
+
+  // Fail word 1 twice
+  let snap = tracker.pushChunk(mkFinalChunk([20, 32, 1]));
+  assert.equal(snap.attemptsOnCurrentWord, 1);
+  snap = tracker.pushChunk(mkFinalChunk([20, 32, 1, 21, 33, 1]));
+  assert.equal(snap.attemptsOnCurrentWord, 2);
+
+  // Recite word 1 correctly -> resets attemptsOnCurrentWord to 0 and marks correct
+  snap = tracker.pushChunk(
+    mkFinalChunk([20, 32, 1, 21, 33, 1, 3, 31, 1]),
+  );
+  assert.equal(snap.cursorWordIndex, 1);
+  assert.equal(snap.attemptsOnCurrentWord, 0);
+  assert.equal(snap.wordStatuses["1:1:1"], "correct");
+
+  // Word 2 gets its own full 3 attempts
+  snap = tracker.pushChunk(
+    mkFinalChunk([20, 32, 1, 21, 33, 1, 3, 31, 1, 22, 33, 1]),
+  );
+  assert.equal(snap.cursorWordIndex, 1);
+  assert.equal(snap.attemptsOnCurrentWord, 1);
+});
+
+test("TasmeeStreamTracker ignores repeated previous word without penalty", () => {
+  const tracker = new TasmeeStreamTracker(
+    buildTestSlice([
+      [3, 31],
+      [4, 32],
+    ]),
+  );
+
+  const mkFinalChunk = (ids: number[]): TajweedChunk =>
+    ({
+      heads: makeMockHeads({}),
+    decoded: {
+      text: "",
+      tokens: ids.map((id, idx) => ({
+        id,
+        name: String(id),
+        firstMs: idx * 50,
+        peakMs: idx * 50 + 25,
+        lastMs: (idx + 1) * 50,
+        confidence: 0.95,
+      })),
+      words: [],
+      frames: [],
+      settled: ids.length,
+      isFinal: true,
+    },
+  }) as unknown as TajweedChunk;
+
+  // Recite word 1, then repeat word 1, then recite word 2
+  const snap = tracker.pushChunk(
+    mkFinalChunk([3, 31, 1, 3, 31, 1, 4, 32, 1]),
+  );
+  assert.equal(snap.cursorWordIndex, 2);
+  assert.equal(snap.attemptsOnCurrentWord, 0);
+  assert.equal(snap.wordStatuses["1:1:1"], "correct");
+  assert.equal(snap.wordStatuses["1:1:2"], "correct");
+});
+
+test("highlightUthmanicWordLetters highlights differing grapheme cluster without detaching diacritics", () => {
+  const clusters = splitArabicGraphemes("بِسْمِ");
+  assert.deepEqual(clusters, ["بِ", "سْ", "مِ"]);
+
+  const segments = highlightUthmanicWordLetters(
+    "بِسْمِ",
+    [3, 32, 13, 25, 32],
+    [3, 32, 14, 25, 32],
+    "red",
+  );
+  assert.deepEqual(segments, [
+    { text: "بِ", status: "normal" },
+    { text: "سْ", status: "error" },
+    { text: "مِ", status: "normal" },
+  ]);
 });

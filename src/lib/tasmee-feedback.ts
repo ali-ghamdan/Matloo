@@ -62,6 +62,7 @@ export interface CalibratedFlag {
   readonly severity: "red" | "amber";
   readonly expectedUnits: readonly number[];
   readonly predictedUnits: readonly number[];
+  readonly siteConsonantOffset?: number;
 }
 
 export interface EvaluateTakeOptions {
@@ -99,6 +100,7 @@ export interface LiveRecitationEvent {
   readonly wordKey: string;
   readonly attempt: number;
   readonly ruleClass?: string;
+  readonly heardTokenIds?: readonly number[];
 }
 
 export interface StreamCursorSnapshot {
@@ -390,6 +392,7 @@ export function evaluateTakeWithCalibration(
             (best.fused === winningFlag.score && effectiveRank < winningClassRank)
           ) {
             const word = slice.words[unit.rangeWordIndex];
+    const siteConsonantOffset = computeConsonantOffsetInWord(word, i);
             winningClassRank = effectiveRank;
             winningFlag = {
               kind: "site",
@@ -406,6 +409,7 @@ export function evaluateTakeWithCalibration(
                 cls === "cons_sub" || cls === "cons_del" ? "red" : "amber",
               expectedUnits: windowUnits,
               predictedUnits: best.replacement,
+              siteConsonantOffset,
             };
           }
         }
@@ -478,6 +482,7 @@ export function evaluateTakeWithCalibration(
         if (pBurst < tau) {
           incrementCounter(flaggedCountByRule, "qalqalah");
           const word = slice.words[unit.rangeWordIndex];
+    const siteConsonantOffset = computeConsonantOffsetInWord(word, i);
           flags.push({
             kind: "qalqalah",
             wordKey: word.wordKey,
@@ -492,6 +497,7 @@ export function evaluateTakeWithCalibration(
             severity: "amber",
             expectedUnits: [unit.tokenId],
             predictedUnits: [],
+            siteConsonantOffset,
           });
         }
       }
@@ -627,6 +633,20 @@ export function inspectCalibrationContext(
   };
 }
 
+function computeConsonantOffsetInWord(
+  word: ReferenceWord,
+  globalUnitIndex: number,
+): number {
+  const localUnitIndex = globalUnitIndex - word.unitStart;
+  let offset = 0;
+  for (let k = 0; k < localUnitIndex && k < word.tokenIds.length; k += 1) {
+    if (isConsonantOrIkhfa(word.tokenIds[k])) {
+      offset += 1;
+    }
+  }
+  return offset;
+}
+
 function tokenSimilarity(a: readonly number[], b: readonly number[]): number {
   const m = a.length;
   const n = b.length;
@@ -688,13 +708,18 @@ interface ExtractedStreamPhonemes {
   readonly hasBoundaryAfter: boolean[];
 }
 
-function extractStreamPhonemes(chunk: TajweedChunk): ExtractedStreamPhonemes {
-  const decoded = chunk.decoded;
-  const sourceTokens =
-    decoded.tokens.length > 0
-      ? decoded.tokens
-      : decoded.words.flatMap((w) => w.tokens);
+function consonantSimilarity(
+  heardIds: readonly number[],
+  expectedIds: readonly number[],
+): number {
+  const heardCons = heardIds.filter(isConsonantOrIkhfa);
+  const expectedCons = expectedIds.filter(isConsonantOrIkhfa);
+  return tokenSimilarity(heardCons, expectedCons);
+}
 
+function extractPhonemesFromTokens(
+  sourceTokens: readonly TajweedChunk["decoded"]["tokens"][number][],
+): ExtractedStreamPhonemes {
   const phonemes: number[] = [];
   const hasBoundaryAfter: boolean[] = [];
   let prevLastMs: number | null = null;
@@ -724,6 +749,33 @@ function extractStreamPhonemes(chunk: TajweedChunk): ExtractedStreamPhonemes {
   return { phonemes, hasBoundaryAfter };
 }
 
+function extractStreamPhonemes(chunk: TajweedChunk): {
+  settled: ExtractedStreamPhonemes;
+  tentative: ExtractedStreamPhonemes;
+} {
+  const decoded = chunk.decoded;
+  if (decoded.tokens.length === 0) {
+    const fallbackTokens = decoded.words.flatMap((w) => w.tokens);
+    return {
+      settled: extractPhonemesFromTokens(fallbackTokens),
+      tentative: { phonemes: [], hasBoundaryAfter: [] },
+    };
+  }
+
+  const settledCount = decoded.isFinal
+    ? decoded.tokens.length
+    : Math.max(0, Math.min(decoded.settled, decoded.tokens.length));
+  const settledTokens = decoded.tokens.slice(0, settledCount);
+  const tentativeTokens = decoded.isFinal
+    ? []
+    : decoded.tokens.slice(settledCount);
+
+  return {
+    settled: extractPhonemesFromTokens(settledTokens),
+    tentative: extractPhonemesFromTokens(tentativeTokens),
+  };
+}
+
 /**
  * Real-time 3-state word tracker (`correct`, `warning`, `wrong` with 3-attempt hold).
  */
@@ -735,6 +787,7 @@ export class TasmeeStreamTracker {
   private attemptsOnCurrentWord = 0;
   private readonly revealed = new Set<string>();
   private readonly wordStatuses: Record<string, LiveWordStatus> = {};
+  private readonly selfCorrected = new Set<string>();
   private trailingHeardPhonemes: number[] = [];
   private eventSeq = 0;
   private lastEvent: LiveRecitationEvent | null = null;
@@ -755,9 +808,13 @@ export class TasmeeStreamTracker {
   }
 
   pushChunk(chunk: TajweedChunk): StreamCursorSnapshot {
-    const { phonemes, hasBoundaryAfter } = extractStreamPhonemes(chunk);
+    const { settled, tentative } = extractStreamPhonemes(chunk);
+    const { phonemes, hasBoundaryAfter } = settled;
     if (phonemes.length === 0 || this.cursor >= this.slice.words.length) {
-      this.trailingHeardPhonemes = phonemes.slice(this.consumedHeardCount);
+      this.trailingHeardPhonemes = [
+        ...phonemes.slice(this.consumedHeardCount),
+        ...tentative.phonemes,
+      ];
       return this.snapshot();
     }
 
@@ -803,11 +860,14 @@ export class TasmeeStreamTracker {
         fullExact;
 
       if (verdict === "correct" && isReady) {
+        if (this.attemptsOnCurrentWord > 0) {
+          this.selfCorrected.add(expected.wordKey);
+        }
         this.revealed.add(expected.wordKey);
         this.wordStatuses[expected.wordKey] = "correct";
         this.consumedHeardCount += bestL;
-        this.cursor += 1;
         this.attemptsOnCurrentWord = 0;
+        this.cursor += 1;
         this.lastEvent = {
           seq: ++this.eventSeq,
           kind: "correct",
@@ -818,11 +878,14 @@ export class TasmeeStreamTracker {
       }
 
       if (verdict === "warning" && isReady) {
+        if (this.attemptsOnCurrentWord > 0) {
+          this.selfCorrected.add(expected.wordKey);
+        }
         this.revealed.add(expected.wordKey);
         this.wordStatuses[expected.wordKey] = "warning";
         this.consumedHeardCount += bestL;
-        this.cursor += 1;
         this.attemptsOnCurrentWord = 0;
+        this.cursor += 1;
         this.lastEvent = {
           seq: ++this.eventSeq,
           kind: "warning",
@@ -831,6 +894,20 @@ export class TasmeeStreamTracker {
           ruleClass,
         };
         continue;
+      }
+
+      // Ignore accidental repeat of the immediately preceding word without penalty.
+      if (this.cursor > 0) {
+        const prevWord = this.slice.words[this.cursor - 1];
+        const prevLen = prevWord.tokenIds.length;
+        if (tail.length >= Math.max(2, prevLen - 1)) {
+          const prevSlice = tail.slice(0, Math.min(tail.length, prevLen));
+          const consSim = consonantSimilarity(prevSlice, prevWord.tokenIds);
+          if (consSim >= 0.75) {
+            this.consumedHeardCount += prevSlice.length;
+            continue;
+          }
+        }
       }
 
       // Case 3: "wrong" — first check if user is still mid-word on a matching prefix
@@ -855,7 +932,7 @@ export class TasmeeStreamTracker {
       const attemptCompleted =
         boundaryLen !== null ||
         (chunk.decoded.isFinal && tail.length >= 2) ||
-        tail.length >= Math.max(expectedLen + 2, 5);
+        tail.length >= Math.max(expectedLen + 3, 6);
 
       if (!attemptCompleted) {
         break;
@@ -863,6 +940,7 @@ export class TasmeeStreamTracker {
 
       const attemptLen =
         boundaryLen ?? Math.min(tail.length, Math.max(expectedLen, 3));
+      const attemptHeard = tail.slice(0, attemptLen);
       this.consumedHeardCount += attemptLen;
       this.attemptsOnCurrentWord += 1;
 
@@ -880,18 +958,22 @@ export class TasmeeStreamTracker {
       // 3rd failed attempt: reveal in red, record error, and advance
       this.revealed.add(expected.wordKey);
       this.wordStatuses[expected.wordKey] = "error";
-      this.cursor += 1;
       this.attemptsOnCurrentWord = 0;
+      this.cursor += 1;
       this.lastEvent = {
         seq: ++this.eventSeq,
         kind: "wrong_skip",
         wordKey: expected.wordKey,
         attempt: 3,
         ruleClass: "cons_sub",
+        heardTokenIds: attemptHeard,
       };
     }
 
-    this.trailingHeardPhonemes = phonemes.slice(this.consumedHeardCount);
+    this.trailingHeardPhonemes = [
+      ...phonemes.slice(this.consumedHeardCount),
+      ...tentative.phonemes,
+    ];
     return this.snapshot();
   }
 
@@ -917,7 +999,7 @@ export class TasmeeStreamTracker {
       activeWordKey: active ? active.wordKey : null,
       revealedWordKeys: Array.from(this.revealed),
       pendingWarningWordKey: null,
-      selfCorrectedWordKeys: [],
+      selfCorrectedWordKeys: Array.from(this.selfCorrected),
       isComplete: this.cursor >= this.slice.words.length,
       wordStatuses: { ...this.wordStatuses },
       attemptsOnCurrentWord: this.attemptsOnCurrentWord,

@@ -63,6 +63,9 @@ export interface TasmeeFlagItem {
   readonly status: CalibrationStatus;
   readonly score: number;
   readonly threshold: number;
+  readonly expectedUnits?: readonly number[];
+  readonly predictedUnits?: readonly number[];
+  readonly siteConsonantOffset?: number;
 }
 
 export interface TasmeeCanvasOverlay {
@@ -95,6 +98,19 @@ export interface TasmeeStartConfig {
   readonly soundEnabled: boolean;
 }
 
+export interface TasmeeSummaryAyah {
+  readonly surah: number;
+  readonly ayah: number;
+  readonly page: number;
+  readonly words: readonly {
+    readonly wordKey: string;
+    readonly wordNumber: number;
+    readonly textUthmani: string;
+    readonly expectedTokenIds: readonly number[];
+    readonly status: LiveWordStatus | "unrecited";
+  }[];
+}
+
 export interface TasmeeSessionSummary {
   readonly sessionId: number | null;
   readonly wordsRecited: number;
@@ -102,6 +118,7 @@ export interface TasmeeSessionSummary {
   readonly mistakesCount: number;
   readonly peeksCount: number;
   readonly flags: readonly TasmeeFlagItem[];
+  readonly ayahs: readonly TasmeeSummaryAyah[];
 }
 
 export type ModelStatus = "idle" | "checking" | "downloading" | "ready" | "error";
@@ -302,7 +319,6 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
             "attr_qalqalah",
             "gem",
           ],
-          endOnSilenceMs: 2500,
         });
 
         if (abortTakeRef.current) {
@@ -357,6 +373,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
                   status: "experimental",
                   score: 1,
                   threshold: 0,
+                  predictedUnits: ev.heardTokenIds,
                 };
                 setFlags((prev) => {
                   const merged = new Map(
@@ -380,6 +397,13 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
           );
           if (formattedLine.length > 0) {
             setHeardText(formattedLine);
+          }
+
+          if (snap.isComplete) {
+            if (!finishPromiseRef.current) {
+              finishPromiseRef.current = take.finish();
+            }
+            break;
           }
         }
 
@@ -712,6 +736,11 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
       mistakesCount: flags.length,
       peeksCount: peeksCountRef.current,
       flags,
+      ayahs: buildSummaryAyahs(
+        slice,
+        uthmanicWordsRef.current,
+        snap?.wordStatuses ?? {},
+      ),
     });
 
     setIsStarting(false);
@@ -1029,5 +1058,41 @@ async function persistCalibratedFlag(
     status: flag.status,
     score: flag.score,
     threshold: flag.threshold,
+    expectedUnits: flag.expectedUnits,
+    predictedUnits: flag.predictedUnits,
+    siteConsonantOffset: flag.siteConsonantOffset,
   };
+}
+
+function buildSummaryAyahs(
+  slice: TasmeeReferenceSlice | null,
+  uthmanicWords: ReadonlyMap<string, string>,
+  wordStatuses: Readonly<Record<string, LiveWordStatus>>,
+): TasmeeSummaryAyah[] {
+  if (!slice) {
+    return [];
+  }
+  const byAyah = new Map<string, TasmeeSummaryAyah>();
+  for (const word of slice.words) {
+    const ayahKey = `${word.surah}:${word.ayah}`;
+    let entry = byAyah.get(ayahKey);
+    if (!entry) {
+      const surahMeta = SURAHS[word.surah - 1];
+      entry = {
+        surah: word.surah,
+        ayah: word.ayah,
+        page: surahMeta?.startPage ?? 1,
+        words: [],
+      };
+      byAyah.set(ayahKey, entry);
+    }
+    (entry.words as TasmeeSummaryAyah["words"][number][]).push({
+      wordKey: word.wordKey,
+      wordNumber: word.wordNumber,
+      textUthmani: uthmanicWords.get(word.wordKey) ?? "",
+      expectedTokenIds: word.tokenIds,
+      status: wordStatuses[word.wordKey] ?? "unrecited",
+    });
+  }
+  return Array.from(byAyah.values());
 }

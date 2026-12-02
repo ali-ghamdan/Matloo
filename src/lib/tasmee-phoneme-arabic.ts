@@ -118,3 +118,207 @@ export function formatLastHeardLine(
 
   return parts.join(" ");
 }
+
+export interface HighlightedLetterSegment {
+  readonly text: string;
+  readonly status: "normal" | "warning" | "error";
+}
+
+const ARABIC_COMBINING_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/;
+
+/**
+ * Splits an Arabic Uthmanic word into grapheme clusters so each base letter
+ * stays attached to all of its following tashkeel / tajweed marks.
+ */
+export function splitArabicGraphemes(word: string): string[] {
+  const clusters: string[] = [];
+  for (const ch of word) {
+    if (ARABIC_COMBINING_RE.test(ch) && clusters.length > 0) {
+      clusters[clusters.length - 1] += ch;
+    } else {
+      clusters.push(ch);
+    }
+  }
+  return clusters;
+}
+
+function isConsonantOrMaddToken(id: number): boolean {
+  return (id >= 2 && id <= 30) || (id >= 34 && id <= 36);
+}
+
+function isSilentCarrierCluster(cluster: string): boolean {
+  const base = cluster[0] ?? "";
+  return base === "\u0671" || base === "\u0640";
+}
+
+function mapTokenIndicesToClusters(
+  clusters: readonly string[],
+  tokenIds: readonly number[],
+): number[] {
+  const baseIndices: number[] = [];
+  for (let i = 0; i < clusters.length; i += 1) {
+    if (!isSilentCarrierCluster(clusters[i])) {
+      baseIndices.push(i);
+    }
+  }
+  if (baseIndices.length === 0) {
+    for (let i = 0; i < clusters.length; i += 1) {
+      baseIndices.push(i);
+    }
+  }
+
+  let consCount = 0;
+  for (const id of tokenIds) {
+    if (isConsonantOrMaddToken(id)) {
+      consCount += 1;
+    }
+  }
+
+  const mapping: number[] = [];
+  let seenCons = 0;
+  for (let t = 0; t < tokenIds.length; t += 1) {
+    const id = tokenIds[t];
+    if (isConsonantOrMaddToken(id)) {
+      const ratio = consCount > 0 ? seenCons / consCount : 0;
+      const idx = Math.min(
+        baseIndices.length - 1,
+        Math.floor(ratio * baseIndices.length),
+      );
+      mapping.push(baseIndices[idx] ?? 0);
+      seenCons += 1;
+    } else {
+      const prevCluster = mapping.length > 0 ? mapping[mapping.length - 1] : baseIndices[0] ?? 0;
+      mapping.push(prevCluster);
+    }
+  }
+  return mapping;
+}
+
+function mergeHighlightSegments(
+  clusters: readonly string[],
+  statuses: readonly ("normal" | "warning" | "error")[],
+): HighlightedLetterSegment[] {
+  const result: HighlightedLetterSegment[] = [];
+  for (let i = 0; i < clusters.length; i += 1) {
+    const status = statuses[i] ?? "normal";
+    const text = clusters[i];
+    if (result.length > 0 && result[result.length - 1].status === status) {
+      result[result.length - 1] = {
+        status,
+        text: result[result.length - 1].text + text,
+      };
+    } else {
+      result.push({ text, status });
+    }
+  }
+  return result;
+}
+
+/**
+ * Highlights the exact differing letter grapheme clusters inside an Uthmanic
+ * word using either a calibrated `siteConsonantOffset` or a DP edit-script
+ * alignment between `expectedTokenIds` and `heardTokenIds`.
+ */
+export function highlightUthmanicWordLetters(
+  uthmanicWord: string,
+  expectedTokenIds: readonly number[],
+  heardTokenIds: readonly number[],
+  severity: "red" | "amber",
+  siteConsonantOffset?: number,
+): HighlightedLetterSegment[] {
+  const clusters = splitArabicGraphemes(uthmanicWord);
+  if (clusters.length === 0) {
+    return [];
+  }
+
+  const highlightStatus: "warning" | "error" =
+    severity === "amber" ? "warning" : "error";
+  const statuses: ("normal" | "warning" | "error")[] = new Array(
+    clusters.length,
+  ).fill("normal");
+
+  if (
+    typeof siteConsonantOffset === "number" &&
+    Number.isFinite(siteConsonantOffset) &&
+    siteConsonantOffset >= 0
+  ) {
+    const baseIndices: number[] = [];
+    for (let i = 0; i < clusters.length; i += 1) {
+      if (!isSilentCarrierCluster(clusters[i])) {
+        baseIndices.push(i);
+      }
+    }
+    const targetList =
+      baseIndices.length > 0
+        ? baseIndices
+        : clusters.map((_, idx) => idx);
+    const clamped = Math.min(
+      targetList.length - 1,
+      Math.max(0, Math.floor(siteConsonantOffset)),
+    );
+    statuses[targetList[clamped]] = highlightStatus;
+    return mergeHighlightSegments(clusters, statuses);
+  }
+
+  const exp = expectedTokenIds.filter((id) => id !== TOKEN_BLANK && id !== TOKEN_WORD_BAR && id !== 37);
+  const hrd = heardTokenIds.filter((id) => id !== TOKEN_BLANK && id !== TOKEN_WORD_BAR && id !== 37);
+
+  if (exp.length === 0 || hrd.length === 0) {
+    statuses.fill(highlightStatus);
+    return mergeHighlightSegments(clusters, statuses);
+  }
+
+  const n = exp.length;
+  const m = hrd.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () =>
+    new Array<number>(m + 1).fill(0),
+  );
+  for (let i = 0; i <= n; i += 1) dp[i][0] = i;
+  for (let j = 0; j <= m; j += 1) dp[0][j] = j;
+
+  for (let i = 1; i <= n; i += 1) {
+    for (let j = 1; j <= m; j += 1) {
+      const cost = exp[i - 1] === hrd[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost,
+      );
+    }
+  }
+
+  // If completely unrelated, highlight the whole word.
+  if (dp[n][m] >= Math.max(n, m)) {
+    statuses.fill(highlightStatus);
+    return mergeHighlightSegments(clusters, statuses);
+  }
+
+  const tokenToCluster = mapTokenIndicesToClusters(clusters, exp);
+  let i = n;
+  let j = m;
+  let anyHighlighted = false;
+
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1] && exp[i - 1] === hrd[j - 1]) {
+      i -= 1;
+      j -= 1;
+    } else if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1] + 1) {
+      statuses[tokenToCluster[i - 1] ?? 0] = highlightStatus;
+      anyHighlighted = true;
+      i -= 1;
+      j -= 1;
+    } else if (i > 0 && dp[i][j] === dp[i - 1][j] + 1) {
+      statuses[tokenToCluster[i - 1] ?? 0] = highlightStatus;
+      anyHighlighted = true;
+      i -= 1;
+    } else {
+      j -= 1;
+    }
+  }
+
+  if (!anyHighlighted) {
+    statuses.fill(highlightStatus);
+  }
+
+  return mergeHighlightSegments(clusters, statuses);
+}
