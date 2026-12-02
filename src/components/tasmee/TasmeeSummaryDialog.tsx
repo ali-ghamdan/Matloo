@@ -1,5 +1,10 @@
-import { useMemo, useState } from "react";
-import { CheckCircle2Icon, BookOpenIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CheckCircle2Icon,
+  PauseIcon,
+  PlayIcon,
+  Volume2Icon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { SURAHS } from "@/data/quran-metadata";
 import {
   getRuleLabelAr,
@@ -21,326 +25,560 @@ import {
   highlightUthmanicWordLetters,
   phonemeIdsToArabic,
 } from "@/lib/tasmee-phoneme-arabic";
-import { cn } from "@/lib/utils";
 
 export interface TasmeeSummaryDialogProps {
   summary: TasmeeSessionSummary | null;
   onClose: () => void;
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
-  onJumpToPage: (page: number) => void;
+  onJumpToAyah: (target: { surah: number; ayah: number; page: number }) => void;
 }
 
-function findSelectedWordInfo(
-  summary: TasmeeSessionSummary | null,
-  selectedFlag: TasmeeFlagItem | null,
-) {
-  if (!summary || !selectedFlag) return null;
-  for (const ayah of summary.ayahs) {
-    const word = ayah.words.find((w) => w.wordKey === selectedFlag.wordKey);
-    if (word) {
-      return { ayah, word };
-    }
+function formatArabicDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "٠:٠٠";
   }
-  return null;
-}
-
-function renderHighlightedWord(
-  textUthmani: string,
-  expectedTokenIds: readonly number[],
-  flag: TasmeeFlagItem,
-) {
-  const segments = highlightUthmanicWordLetters(
-    textUthmani,
-    flag.expectedUnits ?? expectedTokenIds,
-    flag.predictedUnits ?? [],
-    flag.severity,
-    flag.siteConsonantOffset,
-  );
-  return segments.map((seg, idx) => {
-    if (seg.status === "error") {
-      return (
-        <span
-          key={idx}
-          className="rounded bg-destructive/25 px-0.5 text-destructive underline decoration-destructive/80 decoration-2 underline-offset-4"
-        >
-          {seg.text}
-        </span>
-      );
-    }
-    if (seg.status === "warning") {
-      return (
-        <span
-          key={idx}
-          className="rounded bg-amber-500/20 px-0.5 text-amber-300 underline decoration-amber-400/80 decoration-2 underline-offset-4"
-        >
-          {seg.text}
-        </span>
-      );
-    }
-    return <span key={idx}>{seg.text}</span>;
-  });
+  const totalSec = Math.floor(seconds);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  const secsPadded = secs < 10 ? `0${secs}` : `${secs}`;
+  return `${toArabicNumbers(mins)}:${toArabicNumbers(secsPadded)}`;
 }
 
 export function TasmeeSummaryDialog({
   summary,
   onClose,
   onDismissFlag,
-  onJumpToPage,
+  onJumpToAyah,
 }: TasmeeSummaryDialogProps) {
-  const [selectedFlagKey, setSelectedFlagKey] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const clipEndMsRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [durationSec, setDurationSec] = useState(0);
+  const [playbackMs, setPlaybackMs] = useState(0);
+  const [activeTooltipKey, setActiveTooltipKey] = useState<string | null>(null);
 
   const flagsByWordKey = useMemo(() => {
-    const map = new Map<string, TasmeeFlagItem>();
-    if (!summary) return map;
+    const map = new Map<string, TasmeeFlagItem[]>();
+    if (!summary) {
+      return map;
+    }
     for (const flag of summary.flags) {
-      const existing = map.get(flag.wordKey);
-      if (!existing || (existing.severity === "amber" && flag.severity === "red")) {
-        map.set(flag.wordKey, flag);
+      const list = map.get(flag.wordKey);
+      if (list) {
+        list.push(flag);
+      } else {
+        map.set(flag.wordKey, [flag]);
       }
     }
     return map;
   }, [summary]);
 
-  const selectedFlag = useMemo(() => {
-    if (!summary || summary.flags.length === 0) return null;
-    if (selectedFlagKey) {
-      const found = summary.flags.find(
-        (f) => `${f.wordKey}::${f.ruleClass}` === selectedFlagKey,
-      );
-      if (found) return found;
+  // Reset playback state when dialog closes.
+  const handleClose = useCallback(() => {
+    setIsPlaying(false);
+    setDurationSec(0);
+    setPlaybackMs(0);
+    setActiveTooltipKey(null);
+    clipEndMsRef.current = null;
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      return;
     }
-    return summary.flags[0] ?? null;
-  }, [selectedFlagKey, summary]);
 
-  const masteryPct = useMemo(() => {
-    if (!summary || summary.wordsRecited === 0) return 0;
-    const errorWords = new Set(
-      summary.flags.filter((f) => f.severity === "red").map((f) => f.wordKey),
-    ).size;
-    const clean = Math.max(0, summary.wordsRecited - errorWords);
-    return Math.round((clean / summary.wordsRecited) * 100);
-  }, [summary]);
+    const tick = () => {
+      const audio = audioRef.current;
+      if (!audio) {
+        return;
+      }
+      const currentMs = audio.currentTime * 1000;
+      setPlaybackMs(currentMs);
 
-  const selectedWordInfo = findSelectedWordInfo(summary, selectedFlag);
+      if (
+        clipEndMsRef.current !== null &&
+        currentMs >= clipEndMsRef.current
+      ) {
+        audio.pause();
+        clipEndMsRef.current = null;
+        setIsPlaying(false);
+        return;
+      }
+
+      if (!audio.paused && !audio.ended) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [isPlaying]);
+
+  const togglePlayPause = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+    clipEndMsRef.current = null;
+    if (audio.paused) {
+      void audio.play().then(() => setIsPlaying(true)).catch(() => {});
+    } else {
+      audio.pause();
+      setIsPlaying(false);
+    }
+  }, []);
+
+  const playWordClip = useCallback((startMs: number, endMs: number) => {
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+    const startSec = Math.max(0, (startMs - 350) / 1000);
+    clipEndMsRef.current = endMs + 450;
+    audio.currentTime = startSec;
+    setPlaybackMs(startSec * 1000);
+    void audio.play().then(() => setIsPlaying(true)).catch(() => {});
+  }, []);
+
+  const handleScrub = useCallback((valueSec: number) => {
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+    clipEndMsRef.current = null;
+    audio.currentTime = valueSec;
+    setPlaybackMs(valueSec * 1000);
+  }, []);
+
+  if (!summary) {
+    return null;
+  }
+
+  const accuracy =
+    summary.wordsRecited > 0
+      ? Math.max(
+          0,
+          Math.round(
+            ((summary.wordsRecited - summary.mistakesCount) /
+              summary.wordsRecited) *
+              100,
+          ),
+        )
+      : 100;
 
   return (
-    <Dialog open={summary !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        className="flex max-h-[85vh] flex-col gap-4 sm:max-w-2xl"
-        dir="rtl"
-      >
+    <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
+      <DialogContent dir="rtl" className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckCircle2Icon className="size-5 text-primary" />
-            ملخص جلسة التسميع
+            <span>ملخص جلسة التسميع</span>
           </DialogTitle>
           <DialogDescription>
-            النتائج التالية مساعدة للتدريب فقط ولا تُعدّ حكماً شرعياً على التلاوة.
+            مراجعة نص المصحف مع الأخطاء والتنبيهات تحت كل آية. اضغط على أي آية
+            للانتقال إليها في المصحف.
           </DialogDescription>
         </DialogHeader>
 
-        {summary && (
-          <div className="flex min-h-0 flex-1 flex-col gap-4">
-            <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-              <div className="rounded-md border border-border bg-secondary/30 p-2.5">
-                <p className="text-[0.8125rem] text-muted-foreground">
-                  الكلمات المتلوة
-                </p>
-                <p className="text-[1.125rem] font-semibold tabular-nums">
-                  {toArabicNumbers(summary.wordsRecited)}/
-                  {toArabicNumbers(summary.totalWords)}
-                </p>
-              </div>
-              <div className="rounded-md border border-border bg-secondary/30 p-2.5">
-                <p className="text-[0.8125rem] text-muted-foreground">
-                  نسبة الإتقان
-                </p>
-                <p className="text-[1.125rem] font-semibold text-primary tabular-nums">
-                  {toArabicNumbers(masteryPct)}٪
-                </p>
-              </div>
-              <div className="rounded-md border border-border bg-secondary/30 p-2.5">
-                <p className="text-[0.8125rem] text-muted-foreground">
-                  التنبيهات والأخطاء
-                </p>
-                <p className="text-[1.125rem] font-semibold text-destructive tabular-nums">
-                  {toArabicNumbers(summary.mistakesCount)}
-                </p>
-              </div>
-              <div className="rounded-md border border-border bg-secondary/30 p-2.5">
-                <p className="text-[0.8125rem] text-muted-foreground">
-                  التلميحات
-                </p>
-                <p className="text-[1.125rem] font-semibold tabular-nums">
-                  {toArabicNumbers(summary.peeksCount)}
-                </p>
-              </div>
+        <div className="grid grid-cols-4 gap-2 text-center">
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="text-xs text-muted-foreground">الدقة</div>
+            <div className="mt-0.5 text-lg font-bold text-primary">
+              {toArabicNumbers(accuracy)}٪
             </div>
+          </div>
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="text-xs text-muted-foreground">الكلمات</div>
+            <div className="mt-0.5 text-lg font-bold">
+              {toArabicNumbers(summary.wordsRecited)}/
+              {toArabicNumbers(summary.totalWords)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="text-xs text-muted-foreground">الملاحظات</div>
+            <div className="mt-0.5 text-lg font-bold">
+              {toArabicNumbers(summary.mistakesCount)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="text-xs text-muted-foreground">كشف الكلمات</div>
+            <div className="mt-0.5 text-lg font-bold">
+              {toArabicNumbers(summary.peeksCount)}
+            </div>
+          </div>
+        </div>
 
-            {summary.ayahs.length > 0 && (
-              <ScrollArea className="min-h-0 flex-1 rounded-md border border-border bg-secondary/15 p-4 pe-3">
-                <div className="flex flex-col gap-4">
-                  {summary.ayahs.map((ayah, idx) => {
-                    const prevSurah =
-                      idx > 0 ? summary.ayahs[idx - 1].surah : null;
-                    const showSurahHeader = ayah.surah !== prevSurah;
-                    const surahName =
-                      SURAHS[ayah.surah - 1]?.nameAr ??
-                      `سورة ${toArabicNumbers(ayah.surah)}`;
-                    return (
-                      <div
-                        key={`${ayah.surah}:${ayah.ayah}`}
-                        className="flex flex-col gap-2"
-                      >
-                        {showSurahHeader && (
-                          <div className="border-b border-border/60 pb-1 text-[0.875rem] font-semibold text-primary">
-                            {surahName}
-                          </div>
-                        )}
-                        <p className="text-lg leading-[2.4] text-foreground">
-                          {ayah.words.map((word) => {
-                            const flag = flagsByWordKey.get(word.wordKey);
-                            const label =
-                              word.textUthmani ||
-                              phonemeIdsToArabic(word.expectedTokenIds);
-                            if (flag) {
-                              const isSelected =
-                                selectedFlag &&
-                                selectedFlag.wordKey === flag.wordKey &&
-                                selectedFlag.ruleClass === flag.ruleClass;
-                              return (
-                                <button
-                                  key={word.wordKey}
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedFlagKey(
-                                      `${flag.wordKey}::${flag.ruleClass}`,
-                                    )
-                                  }
-                                  className={cn(
-                                    "mx-0.5 inline-flex items-center rounded px-1 transition-colors hover:bg-secondary/60",
-                                    isSelected && "ring-1 ring-primary",
-                                  )}
-                                >
-                                  {renderHighlightedWord(
-                                    label,
-                                    word.expectedTokenIds,
-                                    flag,
-                                  )}
-                                </button>
-                              );
-                            }
-                            return (
-                              <span
-                                key={word.wordKey}
-                                className={cn(
-                                  "mx-0.5",
-                                  word.status === "unrecited" &&
-                                    "text-muted-foreground/50",
-                                )}
-                              >
-                                {label}
-                              </span>
-                            );
-                          })}
-                          <span className="ms-1 text-[0.9375rem] text-muted-foreground">
-                            ﴿{toArabicNumbers(ayah.ayah)}﴾
-                          </span>
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </ScrollArea>
-            )}
-
-            {selectedFlag && (
-              <div className="flex flex-col gap-3 rounded-md border border-border bg-secondary/25 p-3 text-[0.875rem]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-foreground">
-                      {SURAHS[selectedFlag.surah - 1]?.nameAr ??
-                        `سورة ${toArabicNumbers(selectedFlag.surah)}`}{" "}
-                      — آية {toArabicNumbers(selectedFlag.ayah)} (كلمة{" "}
-                      {toArabicNumbers(selectedFlag.wordNumber)})
-                    </span>
-                    <span className="text-muted-foreground">
-                      {getRuleLabelAr(selectedFlag.ruleClass)}
-                    </span>
-                    {(selectedFlag.status === "unverified" ||
-                      selectedFlag.status === "experimental") && (
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
-                        غير موثّق بعد
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        const targetPage =
-                          selectedWordInfo?.ayah.page ??
-                          SURAHS[selectedFlag.surah - 1]?.startPage ??
-                          1;
-                        onJumpToPage(targetPage);
-                        onClose();
-                      }}
-                    >
-                      <BookOpenIcon className="me-1.5 size-3.5" />
-                      الانتقال في المصحف
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        onDismissFlag(
-                          selectedFlag.wordKey,
-                          selectedFlag.ruleClass,
-                        )
-                      }
-                    >
-                      تجاهل
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="rounded border border-border/60 bg-background/40 px-3 py-2">
-                    <p className="text-[0.75rem] text-muted-foreground">
-                      الكلمة المطلوبة
-                    </p>
-                    <p className="text-base font-medium text-foreground">
-                      {selectedWordInfo
-                        ? renderHighlightedWord(
-                            selectedWordInfo.word.textUthmani ||
-                              phonemeIdsToArabic(
-                                selectedWordInfo.word.expectedTokenIds,
-                              ),
-                            selectedWordInfo.word.expectedTokenIds,
-                            selectedFlag,
-                          )
-                        : phonemeIdsToArabic(selectedFlag.expectedUnits ?? [])}
-                    </p>
-                  </div>
-                  <div className="rounded border border-border/60 bg-background/40 px-3 py-2">
-                    <p className="text-[0.75rem] text-muted-foreground">
-                      ما سُمع
-                    </p>
-                    <p className="text-base font-medium text-foreground">
-                      {selectedFlag.predictedUnits &&
-                      selectedFlag.predictedUnits.length > 0
-                        ? phonemeIdsToArabic(selectedFlag.predictedUnits)
-                        : "—"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
+        {summary.audioUrl && (
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
+            <audio
+              ref={audioRef}
+              src={summary.audioUrl}
+              preload="metadata"
+              onLoadedMetadata={(e) => {
+                const dur = e.currentTarget.duration;
+                if (Number.isFinite(dur)) {
+                  setDurationSec(dur);
+                }
+              }}
+              onEnded={() => {
+                setIsPlaying(false);
+                clipEndMsRef.current = null;
+              }}
+              className="hidden"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon-sm"
+              onClick={togglePlayPause}
+              aria-label={isPlaying ? "إيقاف الصوت مؤقتاً" : "تشغيل التسجيل"}
+            >
+              {isPlaying ? (
+                <PauseIcon className="size-4" />
+              ) : (
+                <PlayIcon className="size-4" />
+              )}
+            </Button>
+            <Volume2Icon className="size-4 shrink-0 text-muted-foreground" />
+            <input
+              type="range"
+              min={0}
+              max={durationSec > 0 ? durationSec : 1}
+              step={0.05}
+              value={Math.min(playbackMs / 1000, durationSec > 0 ? durationSec : 1)}
+              onChange={(e) => handleScrub(Number(e.target.value))}
+              aria-label="شريط تقدم التسجيل الصوتي"
+              className="h-1.5 flex-1 cursor-pointer accent-primary"
+            />
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">
+              {formatArabicDuration(playbackMs / 1000)} /{" "}
+              {formatArabicDuration(durationSec)}
+            </span>
           </div>
         )}
+
+        <div className="max-h-96 space-y-4 overflow-y-auto pe-1">
+          {summary.ayahs.length === 0 ? (
+            <div className="rounded-lg border border-border bg-muted/20 p-4 text-center text-sm text-muted-foreground">
+              لا توجد تفاصيل آيات محفوظة لهذه الجلسة.
+            </div>
+          ) : (
+            summary.ayahs.map((ayah) => {
+              const surahName =
+                SURAHS[ayah.surah - 1]?.nameAr ??
+                `سورة ${toArabicNumbers(ayah.surah)}`;
+              const ayahFlags = ayah.words.flatMap(
+                (w) => flagsByWordKey.get(w.wordKey) ?? [],
+              );
+
+              return (
+                <div
+                  key={`${ayah.surah}:${ayah.ayah}`}
+                  className="rounded-lg border border-border bg-card p-3"
+                >
+                  <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+                    <span>
+                      {surahName} — الآية {toArabicNumbers(ayah.ayah)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onJumpToAyah({
+                          surah: ayah.surah,
+                          ayah: ayah.ayah,
+                          page: ayah.page,
+                        });
+                        onClose();
+                      }}
+                      className="text-primary hover:underline"
+                    >
+                      الانتقال في المصحف
+                    </button>
+                  </div>
+
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    title="اضغط للانتقال إلى الآية في المصحف"
+                    onClick={() => {
+                      onJumpToAyah({
+                        surah: ayah.surah,
+                        ayah: ayah.ayah,
+                        page: ayah.page,
+                      });
+                      onClose();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onJumpToAyah({
+                          surah: ayah.surah,
+                          ayah: ayah.ayah,
+                          page: ayah.page,
+                        });
+                        onClose();
+                      }
+                    }}
+                    className="cursor-pointer rounded-md p-1.5 text-right font-serif text-xl leading-[2.45] transition-colors hover:bg-muted/30"
+                  >
+                    {ayah.words.map((word) => {
+                      const wordFlags = flagsByWordKey.get(word.wordKey) ?? [];
+                      const primaryFlag = wordFlags[0];
+                      const isLiveHighlighted =
+                        isPlaying &&
+                        word.startMs !== undefined &&
+                        word.endMs !== undefined &&
+                        playbackMs >= word.startMs &&
+                        playbackMs <= word.endMs;
+                      const isTooltipOpen = activeTooltipKey === word.wordKey;
+
+                      const segments = primaryFlag
+                        ? highlightUthmanicWordLetters(
+                            word.textUthmani || "—",
+                            word.expectedTokenIds,
+                            primaryFlag.predictedUnits ?? [],
+                            primaryFlag.severity,
+                          )
+                        : null;
+
+                      return (
+                        <span
+                          key={word.wordKey}
+                          className="relative inline-block me-1.5"
+                          onMouseEnter={() => {
+                            if (primaryFlag) {
+                              setActiveTooltipKey(word.wordKey);
+                            }
+                          }}
+                          onMouseLeave={() => {
+                            if (activeTooltipKey === word.wordKey) {
+                              setActiveTooltipKey(null);
+                            }
+                          }}
+                          onClick={(e) => {
+                            if (!primaryFlag) {
+                              return;
+                            }
+                            e.stopPropagation();
+                            setActiveTooltipKey((prev) =>
+                              prev === word.wordKey ? null : word.wordKey,
+                            );
+                          }}
+                        >
+                          <span
+                            className={`rounded px-0.5 transition-colors ${
+                              isLiveHighlighted
+                                ? "bg-primary/25 ring-1 ring-primary/60"
+                                : primaryFlag
+                                  ? primaryFlag.severity === "red"
+                                    ? "bg-destructive/15 underline decoration-destructive/70 decoration-wavy underline-offset-4"
+                                    : "bg-amber-500/15 underline decoration-amber-400/70 decoration-wavy underline-offset-4"
+                                  : word.status === "unrecited"
+                                    ? "text-muted-foreground/60"
+                                    : ""
+                            }`}
+                          >
+                            {segments
+                              ? segments.map((seg, idx) => (
+                                  <span
+                                    key={idx}
+                                    className={
+                                      seg.status === "error"
+                                        ? "text-destructive font-semibold"
+                                        : seg.status === "warning"
+                                          ? "text-amber-400 font-semibold"
+                                          : ""
+                                    }
+                                  >
+                                    {seg.text}
+                                  </span>
+                                ))
+                              : word.textUthmani || "—"}
+                          </span>
+
+                          {primaryFlag && isTooltipOpen && (
+                            <div
+                              role="dialog"
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute start-0 top-full z-30 mt-1 w-64 rounded-lg border border-border bg-popover p-2.5 text-xs text-popover-foreground shadow-lg"
+                            >
+                              <div className="mb-1.5 flex items-center justify-between gap-2">
+                                <span className="font-semibold">
+                                  {getRuleLabelAr(primaryFlag.ruleClass)}
+                                </span>
+                                {primaryFlag.status === "unverified" && (
+                                  <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                    غير موثّق بعد
+                                  </span>
+                                )}
+                              </div>
+                              <div className="space-y-1 text-muted-foreground">
+                                <div>
+                                  المتوقع:{" "}
+                                  <span className="font-serif text-sm text-foreground">
+                                    {word.textUthmani || "—"}
+                                  </span>
+                                </div>
+                                {primaryFlag.predictedUnits &&
+                                  primaryFlag.predictedUnits.length > 0 && (
+                                    <div>
+                                      المسموع:{" "}
+                                      <span className="font-serif text-sm text-foreground">
+                                        {phonemeIdsToArabic(
+                                          primaryFlag.predictedUnits,
+                                        )}
+                                      </span>
+                                    </div>
+                                  )}
+                              </div>
+                              <div className="mt-2 flex items-center justify-end gap-1.5">
+                                {summary.audioUrl &&
+                                  word.startMs !== undefined &&
+                                  word.endMs !== undefined && (
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="secondary"
+                                      onClick={() =>
+                                        playWordClip(
+                                          word.startMs!,
+                                          word.endMs!,
+                                        )
+                                      }
+                                    >
+                                      <PlayIcon className="size-3" />
+                                      <span>تشغيل</span>
+                                    </Button>
+                                  )}
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    onDismissFlag(
+                                      primaryFlag.wordKey,
+                                      primaryFlag.ruleClass,
+                                    );
+                                    setActiveTooltipKey(null);
+                                  }}
+                                >
+                                  تجاهل
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </span>
+                      );
+                    })}
+                    <span className="ms-1 inline-block text-base text-primary">
+                      ﴿{toArabicNumbers(ayah.ayah)}﴾
+                    </span>
+                  </div>
+
+                  {ayahFlags.length > 0 && (
+                    <div className="mt-2.5 space-y-1.5 border-t border-border/70 pt-2">
+                      {ayahFlags.map((flag, idx) => {
+                        const wordObj = ayah.words.find(
+                          (w) => w.wordKey === flag.wordKey,
+                        );
+                        const wordText = wordObj?.textUthmani ?? "—";
+                        const startMs = flag.startMs ?? wordObj?.startMs;
+                        const endMs = flag.endMs ?? wordObj?.endMs;
+                        const segments = highlightUthmanicWordLetters(
+                          wordText,
+                          wordObj?.expectedTokenIds ?? [],
+                          flag.predictedUnits ?? [],
+                          flag.severity,
+                        );
+
+                        return (
+                          <div
+                            key={`${flag.wordKey}:${flag.ruleClass}:${idx}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-serif text-base">
+                                {segments.map((seg, sIdx) => (
+                                  <span
+                                    key={sIdx}
+                                    className={
+                                      seg.status === "error"
+                                        ? "text-destructive font-semibold"
+                                        : seg.status === "warning"
+                                          ? "text-amber-400 font-semibold"
+                                          : ""
+                                    }
+                                  >
+                                    {seg.text}
+                                  </span>
+                                ))}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                                  flag.severity === "red"
+                                    ? "bg-destructive/15 text-destructive"
+                                    : "bg-amber-500/15 text-amber-400"
+                                }`}
+                              >
+                                {getRuleLabelAr(flag.ruleClass)}
+                              </span>
+                              {flag.predictedUnits &&
+                                flag.predictedUnits.length > 0 && (
+                                  <span className="text-muted-foreground">
+                                    المسموع:{" "}
+                                    <span className="font-serif text-sm text-foreground">
+                                      {phonemeIdsToArabic(flag.predictedUnits)}
+                                    </span>
+                                  </span>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {summary.audioUrl &&
+                                startMs !== undefined &&
+                                endMs !== undefined && (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="secondary"
+                                    onClick={() => playWordClip(startMs, endMs)}
+                                  >
+                                    <PlayIcon className="size-3" />
+                                    <span>تشغيل</span>
+                                  </Button>
+                                )}
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="ghost"
+                                onClick={() =>
+                                  onDismissFlag(flag.wordKey, flag.ruleClass)
+                                }
+                              >
+                                تجاهل
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
 
         <DialogFooter>
           <Button type="button" onClick={onClose}>

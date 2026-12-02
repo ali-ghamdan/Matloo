@@ -20,6 +20,7 @@ import type { TajweedUserError } from "@/lib/tajweedformer";
 export interface TasmeeHudBarProps {
   isStarting: boolean;
   isListening: boolean;
+  isProcessing?: boolean;
   isPaused: boolean;
   speechDetected: boolean;
   heardText: string;
@@ -43,6 +44,7 @@ export interface TasmeeHudBarProps {
 export function TasmeeHudBar({
   isStarting,
   isListening,
+  isProcessing = false,
   isPaused,
   speechDetected,
   heardText,
@@ -71,15 +73,17 @@ export function TasmeeHudBar({
     }
   }, [heardText]);
 
-  const statusLabel = isStarting
-    ? "جارٍ تشغيل الميكروفون..."
-    : isListening
-      ? speechDetected
-        ? "يسمع التلاوة..."
-        : "يستمع (ابدأ التلاوة)..."
-      : isPaused
-        ? "متوقف مؤقتاً"
-        : "التسميع";
+  const statusLabel = isProcessing
+    ? "جارٍ معالجة التسميع وإعداد الملخص..."
+    : isStarting
+      ? "جارٍ تشغيل الميكروفون..."
+      : isListening
+        ? speechDetected
+          ? "يسمع التلاوة..."
+          : "يستمع (ابدأ التلاوة)..."
+        : isPaused
+          ? "متوقف مؤقتاً"
+          : "التسميع";
 
   return (
     <div
@@ -251,16 +255,20 @@ export function TasmeeHudBar({
             </Kbd>
           </Button>
 
-          {isStarting ? (
+          {isProcessing || isStarting ? (
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
               disabled
               aria-busy="true"
-              aria-label="جارٍ تشغيل الميكروفون"
+              aria-label={
+                isProcessing
+                  ? "جارٍ معالجة التسميع وإعداد الملخص"
+                  : "جارٍ تشغيل الميكروفون"
+              }
             >
-              <Loader2Icon className="size-4 animate-spin" />
+              <Loader2Icon className="size-4 animate-spin text-primary" />
             </Button>
           ) : isListening ? (
             <Button
@@ -288,6 +296,7 @@ export function TasmeeHudBar({
             type="button"
             variant="ghost"
             size="icon-sm"
+            disabled={isProcessing}
             onClick={onStop}
             aria-label="إنهاء جلسة التسميع"
             className="text-destructive hover:bg-destructive/15 hover:text-destructive"

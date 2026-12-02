@@ -214,6 +214,15 @@ export interface TasmeeSessionRecord {
   status: TasmeeSessionStatus;
   startedAt: number;
   endedAt: number | null;
+  hasAudio: boolean;
+  hasSummary: boolean;
+}
+
+export interface TasmeeSessionReviewRecord {
+  session: TasmeeSessionRecord;
+  summaryJson: string | null;
+  audioBase64: string | null;
+  audioMimeType: string | null;
 }
 
 export interface TasmeeEventRecord {
@@ -353,5 +362,35 @@ export function listTasmeeSessions(
 export function listWeakSpots(limit?: number): Promise<WeakSpotRecord[]> {
   return invoke<WeakSpotRecord[]>("list_weak_spots", {
     limit: limit ?? null,
+  });
+}
+
+export function saveTasmeeSessionReview(
+  sessionId: number,
+  summaryJson: string,
+): Promise<void> {
+  return invoke<void>("save_tasmee_session_review", {
+    sessionId,
+    summaryJson,
+  });
+}
+
+export function saveTasmeeAudio(
+  sessionId: number,
+  bytes: number[],
+  mimeType: string,
+): Promise<void> {
+  return invoke<void>("save_tasmee_audio", {
+    sessionId,
+    bytes,
+    mimeType,
+  });
+}
+
+export function getTasmeeSessionReview(
+  sessionId: number,
+): Promise<TasmeeSessionReviewRecord> {
+  return invoke<TasmeeSessionReviewRecord>("get_tasmee_session_review", {
+    sessionId,
   });
 }

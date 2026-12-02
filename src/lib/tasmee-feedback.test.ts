@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { formatCopiedAyahsText } from "./ayah-copy.ts";
 import type {
   TajweedCalibration,
   TajweedChunk,
@@ -784,4 +785,79 @@ test("highlightUthmanicWordLetters highlights differing grapheme cluster without
     { text: "سْ", status: "error" },
     { text: "مِ", status: "normal" },
   ]);
+});
+
+test("formatCopiedAyahsText formats single and multi-verse ranges with Arabic-Indic numerals", () => {
+  const single = formatCopiedAyahsText([
+    { surah: 1, ayah: 1, text: "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ" },
+  ]);
+  assert.equal(
+    single,
+    "﴾بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ (١)﴿ [الفَاتِحة: ١]",
+  );
+
+  const multi = formatCopiedAyahsText([
+    { surah: 1, ayah: 1, text: "بِسْمِ ٱللَّهِ" },
+    { surah: 1, ayah: 2, text: "ٱلْحَمْدُ لِلَّهِ" },
+  ]);
+  assert.equal(
+    multi,
+    "﴾بِسْمِ ٱللَّهِ (١) ٱلْحَمْدُ لِلَّهِ (٢)﴿ [الفَاتِحة: ١-٢]",
+  );
+});
+
+test("TasmeeStreamTracker records per-word startMs and endMs from TajweedToken spans", () => {
+  const slice = {
+    units: [3, 31, 4, 32],
+    words: [
+      {
+        wordKey: "1:1:1",
+        surah: 1,
+        ayah: 1,
+        wordNumber: 1,
+        rangeWordIndex: 0,
+        unitStart: 0,
+        unitEnd: 2,
+        tokenIds: [3, 31],
+      },
+      {
+        wordKey: "1:1:2",
+        surah: 1,
+        ayah: 1,
+        wordNumber: 2,
+        rangeWordIndex: 1,
+        unitStart: 2,
+        unitEnd: 4,
+        tokenIds: [4, 32],
+      },
+    ],
+  } as unknown as TasmeeReferenceSlice;
+  const tracker = new TasmeeStreamTracker(slice);
+  tracker.beginTake(100);
+  const ids = [3, 31, 1, 4, 32, 1];
+  const chunk = {
+    decoded: {
+      text: "",
+      tokens: ids.map((id, idx) => ({
+        id,
+        name: String(id),
+        firstMs: idx * 50,
+        peakMs: idx * 50 + 25,
+        lastMs: (idx + 1) * 50,
+        confidence: 0.95,
+      })),
+      words: [],
+      frames: [],
+      settled: ids.length,
+      isFinal: true,
+    },
+  } as unknown as TajweedChunk;
+  const snap = tracker.pushChunk(chunk);
+  assert.ok(snap.wordTimings["1:1:1"]);
+  assert.ok(snap.wordTimings["1:1:2"]);
+  assert.equal(snap.wordTimings["1:1:1"].startMs >= 100, true);
+  assert.equal(
+    snap.wordTimings["1:1:1"].endMs <= snap.wordTimings["1:1:2"].startMs,
+    true,
+  );
 });

@@ -26,6 +26,10 @@ import { useBookmarks } from "@/hooks/useBookmarks";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { useTasmeeSession } from "@/hooks/useTasmeeSession";
 import {
+  formatCopiedAyahsText,
+  type CopyableAyahEntry,
+} from "@/lib/ayah-copy";
+import {
   getAyahTexts,
   getLastPage,
   setLastPage,
@@ -301,31 +305,35 @@ function App() {
     }
 
     const ordered = [...ayahs].sort(compareAyahs);
-    let lines: string[] = [];
+    let entries: CopyableAyahEntry[] = [];
 
     if (isTauri()) {
       try {
         const results = await getAyahTexts(
           ordered.map(({ surah, ayah }) => ({ surah, ayah })),
         );
-        lines = results
-          .map((entry) => entry.textDisplay.trim())
-          .filter((line) => line.length > 0);
+        entries = results
+          .map((entry) => ({
+            surah: entry.surah,
+            ayah: entry.ayah,
+            text: entry.textDisplay.trim(),
+          }))
+          .filter((entry) => entry.text.length > 0);
       } catch {
-        lines = [];
+        entries = [];
       }
     }
 
     // Browser-dev fallback using QvpPage.text() when outside Tauri runtime.
-    if (lines.length === 0) {
-      const fetched: string[] = [];
+    if (entries.length === 0) {
+      const fetched: CopyableAyahEntry[] = [];
       for (const ayah of ordered) {
         try {
           const page = await acquireMushafPage(ayah.page);
           try {
             const text = page.text(`${ayah.surah}:${ayah.ayah}`).trim();
             if (text.length > 0) {
-              fetched.push(text);
+              fetched.push({ surah: ayah.surah, ayah: ayah.ayah, text });
             }
           } finally {
             releaseMushafPage(ayah.page);
@@ -334,11 +342,12 @@ function App() {
           // Skip pages that cannot be decoded.
         }
       }
-      lines = fetched;
+      entries = fetched;
     }
 
-    if (lines.length > 0) {
-      await writeTextToClipboard(lines.join("\n"));
+    const formatted = formatCopiedAyahsText(entries);
+    if (formatted.length > 0) {
+      await writeTextToClipboard(formatted);
     }
   }, []);
 
@@ -481,6 +490,7 @@ function App() {
                 tasmee.cursorSnapshot?.attemptsOnCurrentWord ?? 0
               }
               inspectedFlags={tasmee.inspectedFlags}
+              isProcessing={tasmee.isProcessing}
               error={tasmee.sessionError}
               showUnverifiedPrompt={Boolean(
                 tasmee.calibrationSummary?.hasCalibration &&
@@ -513,6 +523,7 @@ function App() {
           }}
           onStartSession={(config) => void tasmee.startSession(config)}
           onJumpToAyah={handleJumpToAyah}
+          onOpenSessionReview={(id) => void tasmee.openSavedSessionReview(id)}
         />
 
         <TasmeeModelDialog
@@ -532,7 +543,7 @@ function App() {
           onDismissFlag={(key, ruleClass) =>
             void tasmee.dismissFlag(key, ruleClass)
           }
-          onJumpToPage={handlePageJump}
+          onJumpToAyah={handleJumpToAyah}
         />
 
         <CopyAsImageDialog

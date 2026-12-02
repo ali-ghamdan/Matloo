@@ -1,9 +1,11 @@
 use std::collections::HashSet;
+use std::fs;
 use std::sync::Mutex;
 
+use base64::Engine as _;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::db::unix_timestamp_secs;
 use crate::error::AppError;
@@ -308,6 +310,17 @@ pub struct TasmeeSession {
     pub status: TasmeeSessionStatus,
     pub started_at: i64,
     pub ended_at: Option<i64>,
+    pub has_audio: bool,
+    pub has_summary: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasmeeSessionReview {
+    pub session: TasmeeSession,
+    pub summary_json: Option<String>,
+    pub audio_base64: Option<String>,
+    pub audio_mime_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -448,6 +461,8 @@ fn row_to_session(row: &rusqlite::Row<'_>) -> Result<TasmeeSession, AppError> {
         status: TasmeeSessionStatus::from_db(&status_str)?,
         started_at: row.get(19)?,
         ended_at: row.get(20)?,
+        has_audio: row.get::<_, i64>(21)? != 0,
+        has_summary: row.get::<_, i64>(22)? != 0,
     })
 }
 
@@ -456,7 +471,9 @@ fn fetch_session(conn: &Connection, session_id: i64) -> Result<TasmeeSession, Ap
         "SELECT id, mode, range_type, start_page, end_page, start_surah, start_ayah,
                 end_surah, end_ayah, mask_style, sensitivity, hold_on_mistake, detect_tajweed,
                 counts_for_mastery, last_word_key, words_recited, mistakes_count, peeks_count,
-                status, started_at, ended_at
+                status, started_at, ended_at,
+                (audio_path IS NOT NULL) AS has_audio,
+                (summary_json IS NOT NULL) AS has_summary
          FROM tasmee_sessions
          WHERE id = ?1",
     )?;
@@ -821,7 +838,9 @@ pub fn list_tasmee_sessions_inner(
         "SELECT id, mode, range_type, start_page, end_page, start_surah, start_ayah,
                 end_surah, end_ayah, mask_style, sensitivity, hold_on_mistake, detect_tajweed,
                 counts_for_mastery, last_word_key, words_recited, mistakes_count, peeks_count,
-                status, started_at, ended_at
+                status, started_at, ended_at,
+                (audio_path IS NOT NULL) AS has_audio,
+                (summary_json IS NOT NULL) AS has_summary
          FROM tasmee_sessions
          ORDER BY started_at DESC, id DESC
          LIMIT ?1",
@@ -927,6 +946,67 @@ pub fn list_tasmee_sessions(
     list_tasmee_sessions_inner(&conn, limit)
 }
 
+pub fn save_tasmee_session_review_inner(
+    conn: &Connection,
+    session_id: i64,
+    summary_json: String,
+) -> Result<(), AppError> {
+    let updated = conn.execute(
+        "UPDATE tasmee_sessions SET summary_json = ?2 WHERE id = ?1",
+        params![session_id, summary_json],
+    )?;
+    if updated == 0 {
+        return Err(AppError::NotFound(format!(
+            "tasmee session {session_id} not found"
+        )));
+    }
+    Ok(())
+}
+
+fn audio_extension_for_mime(mime_type: &str) -> &'static str {
+    let lower = mime_type.to_ascii_lowercase();
+    if lower.contains("ogg") {
+        "ogg"
+    } else if lower.contains("wav") {
+        "wav"
+    } else if lower.contains("mp4") || lower.contains("m4a") {
+        "m4a"
+    } else {
+        "webm"
+    }
+}
+
+pub fn get_tasmee_session_review_inner(
+    conn: &Connection,
+    session_id: i64,
+) -> Result<TasmeeSessionReview, AppError> {
+    let session = fetch_session(conn, session_id)?;
+    let (summary_json, audio_path, audio_mime_type): (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = conn.query_row(
+        "SELECT summary_json, audio_path, audio_mime_type FROM tasmee_sessions WHERE id = ?1",
+        [session_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+
+    let audio_base64 = match audio_path {
+        Some(path) if !path.is_empty() => match fs::read(&path) {
+            Ok(bytes) => Some(base64::engine::general_purpose::STANDARD.encode(bytes)),
+            Err(_) => None,
+        },
+        _ => None,
+    };
+
+    Ok(TasmeeSessionReview {
+        session,
+        summary_json,
+        audio_base64,
+        audio_mime_type,
+    })
+}
+
 #[tauri::command]
 pub fn list_weak_spots(
     db: State<'_, Mutex<Connection>>,
@@ -934,6 +1014,58 @@ pub fn list_weak_spots(
 ) -> Result<Vec<WeakSpot>, AppError> {
     let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
     list_weak_spots_inner(&conn, limit)
+}
+
+#[tauri::command]
+pub fn save_tasmee_session_review(
+    db: State<'_, Mutex<Connection>>,
+    session_id: i64,
+    summary_json: String,
+) -> Result<(), AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    save_tasmee_session_review_inner(&conn, session_id, summary_json)
+}
+
+#[tauri::command]
+pub fn save_tasmee_audio(
+    app: tauri::AppHandle,
+    db: State<'_, Mutex<Connection>>,
+    session_id: i64,
+    bytes: Vec<u8>,
+    mime_type: String,
+) -> Result<(), AppError> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Validation(format!("cannot resolve app data dir: {e}")))?
+        .join("tasmee_audio");
+    fs::create_dir_all(&dir)?;
+
+    let ext = audio_extension_for_mime(&mime_type);
+    let file_path = dir.join(format!("session_{session_id}.{ext}"));
+    fs::write(&file_path, &bytes)?;
+
+    let path_str = file_path.to_string_lossy().to_string();
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    let updated = conn.execute(
+        "UPDATE tasmee_sessions SET audio_path = ?2, audio_mime_type = ?3 WHERE id = ?1",
+        params![session_id, path_str, mime_type],
+    )?;
+    if updated == 0 {
+        return Err(AppError::NotFound(format!(
+            "tasmee session {session_id} not found"
+        )));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_tasmee_session_review(
+    db: State<'_, Mutex<Connection>>,
+    session_id: i64,
+) -> Result<TasmeeSessionReview, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    get_tasmee_session_review_inner(&conn, session_id)
 }
 
 #[cfg(test)]
@@ -1029,6 +1161,14 @@ mod tests {
         assert_eq!(weak_spots[0].word_key, "1:2:2");
         assert_eq!(weak_spots[0].mistake_count, 1);
         assert_eq!(weak_spots[0].peek_count, 1);
+
+        let sample_json = r#"{"wordsRecited":29}"#.to_string();
+        save_tasmee_session_review_inner(&conn, session.id, sample_json.clone())
+            .expect("save session review");
+        let review = get_tasmee_session_review_inner(&conn, session.id).expect("get review");
+        assert!(review.session.has_summary);
+        assert!(!review.session.has_audio);
+        assert_eq!(review.summary_json, Some(sample_json));
     }
 
     #[test]

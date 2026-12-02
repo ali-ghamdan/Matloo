@@ -7,9 +7,12 @@ import {
   dismissTasmeeMistake,
   finishTasmeeSession,
   getAyahTexts,
+  getTasmeeSessionReview,
   listTasmeeSessions,
   listWeakSpots,
   recordTasmeeEvent,
+  saveTasmeeAudio,
+  saveTasmeeSessionReview,
   updateTasmeeSessionProgress,
   type TasmeeMaskStyle,
   type TasmeeMode,
@@ -39,7 +42,9 @@ import {
   type CalibrationStatus,
   type LiveWordStatus,
   type StreamCursorSnapshot,
+  type WordTimingSpan,
 } from "@/lib/tasmee-feedback";
+import { TasmeeVoiceRecorder } from "@/lib/tasmee-recorder";
 import {
   playTasmeeErrorBuzz,
   playTasmeeWarningTone,
@@ -66,6 +71,8 @@ export interface TasmeeFlagItem {
   readonly expectedUnits?: readonly number[];
   readonly predictedUnits?: readonly number[];
   readonly siteConsonantOffset?: number;
+  readonly startMs?: number;
+  readonly endMs?: number;
 }
 
 export interface TasmeeCanvasOverlay {
@@ -108,6 +115,8 @@ export interface TasmeeSummaryAyah {
     readonly textUthmani: string;
     readonly expectedTokenIds: readonly number[];
     readonly status: LiveWordStatus | "unrecited";
+    readonly startMs?: number;
+    readonly endMs?: number;
   }[];
 }
 
@@ -119,6 +128,8 @@ export interface TasmeeSessionSummary {
   readonly peeksCount: number;
   readonly flags: readonly TasmeeFlagItem[];
   readonly ayahs: readonly TasmeeSummaryAyah[];
+  readonly audioUrl?: string | null;
+  readonly audioMimeType?: string | null;
 }
 
 export type ModelStatus = "idle" | "checking" | "downloading" | "ready" | "error";
@@ -167,6 +178,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   );
   const [flags, setFlags] = useState<TasmeeFlagItem[]>([]);
   const [inspectedFlagKey, setInspectedFlagKey] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [summary, setSummary] = useState<TasmeeSessionSummary | null>(null);
   const [sessionError, setSessionError] = useState<TajweedUserError | null>(
     null,
@@ -183,6 +195,8 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
   const isStartingRef = useRef<boolean>(false);
+  const recorderRef = useRef<TasmeeVoiceRecorder | null>(null);
+  const sessionStartedAtRef = useRef<number>(0);
   const hasSpeechInTakeRef = useRef<boolean>(false);
   const finishPromiseRef = useRef<Promise<TajweedHeads> | null>(null);
   const takeLifecyclePromiseRef = useRef<Promise<void> | null>(null);
@@ -307,7 +321,11 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
           new TasmeeStreamTracker(currentSlice, {
             holdOnMistake: config.holdOnMistake,
           });
-        tracker.beginTake();
+        tracker.beginTake(
+          sessionStartedAtRef.current > 0
+            ? Date.now() - sessionStartedAtRef.current
+            : 0,
+        );
         trackerRef.current = tracker;
 
         const take = await model.listen({
@@ -596,6 +614,11 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         }
 
         trackerRef.current = tracker;
+        sessionStartedAtRef.current = Date.now();
+        const recorder = new TasmeeVoiceRecorder();
+        recorderRef.current = recorder;
+        void recorder.start();
+
         setSlice(loadedSlice);
         setActiveConfig(config);
         setCursorSnapshot(tracker.snapshot());
@@ -638,6 +661,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
 
   const pauseSession = useCallback(async () => {
     pauseRequestedRef.current = true;
+    recorderRef.current?.pause();
     const activeTake = sdkSessionRef.current;
     if (activeTake && hasSpeechInTakeRef.current && !isStartingRef.current) {
       if (!finishPromiseRef.current) {
@@ -686,77 +710,121 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
       return;
     }
     setSessionError(null);
+    recorderRef.current?.resume();
     await startListeningTake(slice, activeConfig);
   }, [slice, activeConfig, isListening, startListeningTake]);
 
   const stopSession = useCallback(async () => {
     stopRequestedRef.current = true;
-    const activeTake = sdkSessionRef.current;
-    if (activeTake && hasSpeechInTakeRef.current && !isStartingRef.current) {
-      if (!finishPromiseRef.current) {
-        finishPromiseRef.current = activeTake.finish();
-      }
-      if (takeLifecyclePromiseRef.current) {
-        await takeLifecyclePromiseRef.current;
-      }
-    } else {
-      abortTakeRef.current = true;
-      isStartingRef.current = false;
-      sdkSessionRef.current = null;
-      if (activeTake) {
-        try {
-          await activeTake.cancel();
-        } catch {
-          // Ignore cancel errors.
+    setIsProcessing(true);
+    try {
+      const activeTake = sdkSessionRef.current;
+      if (activeTake && hasSpeechInTakeRef.current && !isStartingRef.current) {
+        if (!finishPromiseRef.current) {
+          finishPromiseRef.current = activeTake.finish();
+        }
+        if (takeLifecyclePromiseRef.current) {
+          await takeLifecyclePromiseRef.current;
+        }
+      } else {
+        abortTakeRef.current = true;
+        isStartingRef.current = false;
+        sdkSessionRef.current = null;
+        if (activeTake) {
+          try {
+            await activeTake.cancel();
+          } catch {
+            // Ignore cancel errors.
+          }
         }
       }
-    }
 
-    const snap = trackerRef.current?.snapshot();
-    const wordsRecited = snap?.cursorWordIndex ?? 0;
-    const totalWords = slice?.words.length ?? 0;
-    const sessionId = sessionRecordIdRef.current;
+      const recordedAudio = await (recorderRef.current?.stop() ??
+        Promise.resolve(null));
+      recorderRef.current = null;
 
-    if (isTauri() && sessionId !== null) {
-      try {
-        await finishTasmeeSession(
-          sessionId,
-          wordsRecited,
-          snap?.activeWordKey ?? null,
-        );
-      } catch {
-        // Ignore persistence errors during teardown.
+      const snap = trackerRef.current?.snapshot();
+      const wordTimings = snap?.wordTimings ?? {};
+      const wordsRecited = snap?.cursorWordIndex ?? 0;
+      const totalWords = slice?.words.length ?? 0;
+      const sessionId = sessionRecordIdRef.current;
+
+      const enrichedFlags: TasmeeFlagItem[] = flags.map((flag) => {
+        const timing = wordTimings[flag.wordKey];
+        if (!timing || (flag.startMs !== undefined && flag.endMs !== undefined)) {
+          return flag;
+        }
+        return {
+          ...flag,
+          startMs: timing.startMs,
+          endMs: timing.endMs,
+        };
+      });
+
+      const summaryObj: TasmeeSessionSummary = {
+        sessionId,
+        wordsRecited,
+        totalWords,
+        mistakesCount: enrichedFlags.length,
+        peeksCount: peeksCountRef.current,
+        flags: enrichedFlags,
+        ayahs: buildSummaryAyahs(
+          slice,
+          uthmanicWordsRef.current,
+          snap?.wordStatuses ?? {},
+          wordTimings,
+        ),
+        audioUrl: recordedAudio?.blobUrl ?? null,
+        audioMimeType: recordedAudio?.mimeType ?? null,
+      };
+
+      if (isTauri() && sessionId !== null) {
+        try {
+          await finishTasmeeSession(
+            sessionId,
+            wordsRecited,
+            snap?.activeWordKey ?? null,
+          );
+          await saveTasmeeSessionReview(
+            sessionId,
+            JSON.stringify({ ...summaryObj, audioUrl: null }),
+          );
+          if (recordedAudio) {
+            await saveTasmeeAudio(
+              sessionId,
+              Array.from(recordedAudio.bytes),
+              recordedAudio.mimeType,
+            );
+          }
+        } catch {
+          // Ignore persistence errors during teardown.
+        }
       }
+
+      setSummary((prev) => {
+        if (prev?.audioUrl?.startsWith("blob:")) {
+          URL.revokeObjectURL(prev.audioUrl);
+        }
+        return summaryObj;
+      });
+
+      setIsStarting(false);
+      setIsListening(false);
+      setSpeechDetected(false);
+      setIsPaused(false);
+      setIsActive(false);
+      setTempUnmaskedAyahKey(null);
+      setInspectedFlagKey(null);
+      sessionRecordIdRef.current = null;
+      completedHeardSegmentsRef.current = [];
+      currentTakeHeardRef.current = "";
+      setHeardText("");
+      trackerRef.current = null;
+
+      void refreshHistory();
+    } finally {
+      setIsProcessing(false);
     }
-
-    setSummary({
-      sessionId,
-      wordsRecited,
-      totalWords,
-      mistakesCount: flags.length,
-      peeksCount: peeksCountRef.current,
-      flags,
-      ayahs: buildSummaryAyahs(
-        slice,
-        uthmanicWordsRef.current,
-        snap?.wordStatuses ?? {},
-      ),
-    });
-
-    setIsStarting(false);
-    setIsListening(false);
-    setSpeechDetected(false);
-    setIsPaused(false);
-    setIsActive(false);
-    setTempUnmaskedAyahKey(null);
-    setInspectedFlagKey(null);
-    sessionRecordIdRef.current = null;
-    completedHeardSegmentsRef.current = [];
-    currentTakeHeardRef.current = "";
-    setHeardText("");
-    trackerRef.current = null;
-
-    void refreshHistory();
   }, [flags, refreshHistory, slice]);
 
   const peekNextWord = useCallback(() => {
@@ -970,6 +1038,72 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     );
   }, []);
 
+  const dismissSummary = useCallback(() => {
+    setSummary((prev) => {
+      if (prev?.audioUrl?.startsWith("blob:")) {
+        URL.revokeObjectURL(prev.audioUrl);
+      }
+      return null;
+    });
+  }, []);
+
+  const openSavedSessionReview = useCallback(async (sessionId: number) => {
+    if (!isTauri()) {
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const review = await getTasmeeSessionReview(sessionId);
+      let parsed: TasmeeSessionSummary | null = null;
+      if (review.summaryJson) {
+        try {
+          parsed = JSON.parse(review.summaryJson) as TasmeeSessionSummary;
+        } catch {
+          parsed = null;
+        }
+      }
+
+      let audioUrl: string | null = null;
+      if (review.audioBase64) {
+        const binary = atob(review.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], {
+          type: review.audioMimeType ?? "audio/webm",
+        });
+        audioUrl = URL.createObjectURL(blob);
+      }
+
+      const fallbackSummary: TasmeeSessionSummary = {
+        sessionId: review.session.id,
+        wordsRecited: review.session.wordsRecited,
+        totalWords: review.session.wordsRecited,
+        mistakesCount: review.session.mistakesCount,
+        peeksCount: review.session.peeksCount,
+        flags: [],
+        ayahs: [],
+      };
+
+      const finalSummary: TasmeeSessionSummary = {
+        ...(parsed ?? fallbackSummary),
+        sessionId: review.session.id,
+        audioUrl,
+        audioMimeType: review.audioMimeType,
+      };
+
+      setSummary((prev) => {
+        if (prev?.audioUrl?.startsWith("blob:")) {
+          URL.revokeObjectURL(prev.audioUrl);
+        }
+        return finalSummary;
+      });
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
   return {
     modelStatus,
     downloadProgress,
@@ -982,6 +1116,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     isActive,
     isStarting,
     isListening,
+    isProcessing,
     isPaused,
     speechDetected,
     heardText,
@@ -992,7 +1127,8 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
     inspectedFlags,
     setInspectedFlagKey,
     summary,
-    dismissSummary: () => setSummary(null),
+    dismissSummary,
+    openSavedSessionReview,
     sessionError,
     clearSessionError: () => setSessionError(null),
     recentSessions,
@@ -1068,6 +1204,7 @@ function buildSummaryAyahs(
   slice: TasmeeReferenceSlice | null,
   uthmanicWords: ReadonlyMap<string, string>,
   wordStatuses: Readonly<Record<string, LiveWordStatus>>,
+  wordTimings: Readonly<Record<string, WordTimingSpan>>,
 ): TasmeeSummaryAyah[] {
   if (!slice) {
     return [];
@@ -1086,12 +1223,15 @@ function buildSummaryAyahs(
       };
       byAyah.set(ayahKey, entry);
     }
+    const timing = wordTimings[word.wordKey];
     (entry.words as TasmeeSummaryAyah["words"][number][]).push({
       wordKey: word.wordKey,
       wordNumber: word.wordNumber,
       textUthmani: uthmanicWords.get(word.wordKey) ?? "",
       expectedTokenIds: word.tokenIds,
       status: wordStatuses[word.wordKey] ?? "unrecited",
+      startMs: timing?.startMs,
+      endMs: timing?.endMs,
     });
   }
   return Array.from(byAyah.values());

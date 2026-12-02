@@ -4,6 +4,7 @@ import {
   DownloadIcon,
   HistoryIcon,
   MicIcon,
+  Volume2Icon,
 } from "lucide-react";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ export interface TasmeeSetupDialogProps {
   onOpenModelDialog: () => void;
   onStartSession: (config: TasmeeStartConfig) => void;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
+  onOpenSessionReview: (sessionId: number) => void;
 }
 
 export function TasmeeSetupDialog({
@@ -56,6 +58,7 @@ export function TasmeeSetupDialog({
   onOpenModelDialog,
   onStartSession,
   onJumpToAyah,
+  onOpenSessionReview,
 }: TasmeeSetupDialogProps) {
   const [mode, setMode] = useState<TasmeeMode>("strict_hide");
   const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("hide");
@@ -343,19 +346,37 @@ export function TasmeeSetupDialog({
                           SURAHS[sess.startSurah - 1]?.nameAr ??
                           `سورة ${toArabicNumbers(sess.startSurah)}`;
                         return (
-                          <div
+                          <button
                             key={sess.id}
-                            className="flex items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2 text-[0.8125rem]"
+                            type="button"
+                            onClick={() => {
+                              onOpenSessionReview(sess.id);
+                              onOpenChange(false);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-secondary/20 px-3 py-2 text-start text-[0.8125rem] transition-colors hover:bg-secondary/40"
                           >
-                            <span>
-                              {surahName} ({toArabicNumbers(sess.startAyah)}–
-                              {toArabicNumbers(sess.endAyah)})
+                            <span className="flex items-center gap-1.5">
+                              <span>
+                                {surahName} ({toArabicNumbers(sess.startAyah)}–
+                                {toArabicNumbers(sess.endAyah)})
+                              </span>
+                              {sess.hasAudio && (
+                                <Volume2Icon
+                                  className="size-3.5 text-primary"
+                                  aria-label="يوجد تسجيل صوتي"
+                                />
+                              )}
                             </span>
-                            <span className="text-muted-foreground tabular-nums">
-                              كلمات: {toArabicNumbers(sess.wordsRecited)} · أخطاء:{" "}
-                              {toArabicNumbers(sess.mistakesCount)}
+                            <span className="flex items-center gap-2">
+                              <span className="text-muted-foreground tabular-nums">
+                                كلمات: {toArabicNumbers(sess.wordsRecited)} ·
+                                أخطاء: {toArabicNumbers(sess.mistakesCount)}
+                              </span>
+                              <span className="text-xs text-primary">
+                                مراجعة الجلسة
+                              </span>
                             </span>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>

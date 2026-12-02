@@ -94,6 +94,11 @@ export interface StreamTrackerOptions {
 
 export type LiveWordStatus = "correct" | "warning" | "error";
 
+export interface WordTimingSpan {
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
 export interface LiveRecitationEvent {
   readonly seq: number;
   readonly kind: "correct" | "warning" | "wrong_retry" | "wrong_skip";
@@ -101,6 +106,8 @@ export interface LiveRecitationEvent {
   readonly attempt: number;
   readonly ruleClass?: string;
   readonly heardTokenIds?: readonly number[];
+  readonly startMs?: number;
+  readonly endMs?: number;
 }
 
 export interface StreamCursorSnapshot {
@@ -116,6 +123,7 @@ export interface StreamCursorSnapshot {
   readonly selfCorrectedWordKeys: readonly string[];
   readonly isComplete: boolean;
   readonly wordStatuses: Readonly<Record<string, LiveWordStatus>>;
+  readonly wordTimings: Readonly<Record<string, WordTimingSpan>>;
   readonly attemptsOnCurrentWord: number;
   readonly trailingHeardPhonemes: readonly number[];
   readonly lastEvent: LiveRecitationEvent | null;
@@ -719,9 +727,12 @@ function consonantSimilarity(
 
 function extractPhonemesFromTokens(
   sourceTokens: readonly TajweedChunk["decoded"]["tokens"][number][],
-): ExtractedStreamPhonemes {
+): ExtractedStreamPhonemes & {
+  tokenSpans: { firstMs: number; lastMs: number }[];
+} {
   const phonemes: number[] = [];
   const hasBoundaryAfter: boolean[] = [];
+  const tokenSpans: { firstMs: number; lastMs: number }[] = [];
   let prevLastMs: number | null = null;
 
   for (const tok of sourceTokens) {
@@ -743,14 +754,17 @@ function extractPhonemesFromTokens(
     }
     phonemes.push(tok.id);
     hasBoundaryAfter.push(false);
+    tokenSpans.push({ firstMs: tok.firstMs, lastMs: tok.lastMs });
     prevLastMs = tok.lastMs;
   }
 
-  return { phonemes, hasBoundaryAfter };
+  return { phonemes, hasBoundaryAfter, tokenSpans };
 }
 
 function extractStreamPhonemes(chunk: TajweedChunk): {
-  settled: ExtractedStreamPhonemes;
+  settled: ExtractedStreamPhonemes & {
+    tokenSpans: { firstMs: number; lastMs: number }[];
+  };
   tentative: ExtractedStreamPhonemes;
 } {
   const decoded = chunk.decoded;
@@ -787,10 +801,12 @@ export class TasmeeStreamTracker {
   private attemptsOnCurrentWord = 0;
   private readonly revealed = new Set<string>();
   private readonly wordStatuses: Record<string, LiveWordStatus> = {};
+  private readonly wordTimings: Record<string, WordTimingSpan> = {};
   private readonly selfCorrected = new Set<string>();
   private trailingHeardPhonemes: number[] = [];
   private eventSeq = 0;
   private lastEvent: LiveRecitationEvent | null = null;
+  private takeTimeOffsetMs = 0;
 
   constructor(slice: TasmeeReferenceSlice, _options?: StreamTrackerOptions) {
     void _options;
@@ -801,15 +817,35 @@ export class TasmeeStreamTracker {
    * Anchors a new `model.listen()` take at the current cursor while preserving
    * the reciter's place, revealed words, and word statuses across pause/resume.
    */
-  beginTake(): void {
+  beginTake(elapsedMs = 0): void {
     this.takeStartWordIndex = this.cursor;
     this.consumedHeardCount = 0;
     this.trailingHeardPhonemes = [];
+    this.takeTimeOffsetMs = Math.max(0, elapsedMs);
+  }
+
+  private recordWordTiming(
+    wordKey: string,
+    tokenSpans: readonly { firstMs: number; lastMs: number }[],
+    startIdx: number,
+    endIdx: number,
+  ): WordTimingSpan | undefined {
+    const first = tokenSpans[startIdx];
+    const last = tokenSpans[Math.max(startIdx, endIdx - 1)];
+    if (!first || !last) {
+      return undefined;
+    }
+    const span: WordTimingSpan = {
+      startMs: this.takeTimeOffsetMs + first.firstMs,
+      endMs: this.takeTimeOffsetMs + last.lastMs,
+    };
+    this.wordTimings[wordKey] = span;
+    return span;
   }
 
   pushChunk(chunk: TajweedChunk): StreamCursorSnapshot {
     const { settled, tentative } = extractStreamPhonemes(chunk);
-    const { phonemes, hasBoundaryAfter } = settled;
+    const { phonemes, hasBoundaryAfter, tokenSpans } = settled;
     if (phonemes.length === 0 || this.cursor >= this.slice.words.length) {
       this.trailingHeardPhonemes = [
         ...phonemes.slice(this.consumedHeardCount),
@@ -863,6 +899,12 @@ export class TasmeeStreamTracker {
         if (this.attemptsOnCurrentWord > 0) {
           this.selfCorrected.add(expected.wordKey);
         }
+        const timing = this.recordWordTiming(
+          expected.wordKey,
+          tokenSpans,
+          this.consumedHeardCount,
+          this.consumedHeardCount + bestL,
+        );
         this.revealed.add(expected.wordKey);
         this.wordStatuses[expected.wordKey] = "correct";
         this.consumedHeardCount += bestL;
@@ -873,6 +915,8 @@ export class TasmeeStreamTracker {
           kind: "correct",
           wordKey: expected.wordKey,
           attempt: 0,
+          startMs: timing?.startMs,
+          endMs: timing?.endMs,
         };
         continue;
       }
@@ -881,6 +925,12 @@ export class TasmeeStreamTracker {
         if (this.attemptsOnCurrentWord > 0) {
           this.selfCorrected.add(expected.wordKey);
         }
+        const timing = this.recordWordTiming(
+          expected.wordKey,
+          tokenSpans,
+          this.consumedHeardCount,
+          this.consumedHeardCount + bestL,
+        );
         this.revealed.add(expected.wordKey);
         this.wordStatuses[expected.wordKey] = "warning";
         this.consumedHeardCount += bestL;
@@ -892,6 +942,8 @@ export class TasmeeStreamTracker {
           wordKey: expected.wordKey,
           attempt: 0,
           ruleClass,
+          startMs: timing?.startMs,
+          endMs: timing?.endMs,
         };
         continue;
       }
@@ -956,6 +1008,12 @@ export class TasmeeStreamTracker {
       }
 
       // 3rd failed attempt: reveal in red, record error, and advance
+      const timing = this.recordWordTiming(
+        expected.wordKey,
+        tokenSpans,
+        this.consumedHeardCount - attemptLen,
+        this.consumedHeardCount,
+      );
       this.revealed.add(expected.wordKey);
       this.wordStatuses[expected.wordKey] = "error";
       this.attemptsOnCurrentWord = 0;
@@ -967,6 +1025,8 @@ export class TasmeeStreamTracker {
         attempt: 3,
         ruleClass: "cons_sub",
         heardTokenIds: attemptHeard,
+        startMs: timing?.startMs,
+        endMs: timing?.endMs,
       };
     }
 
@@ -1002,6 +1062,7 @@ export class TasmeeStreamTracker {
       selfCorrectedWordKeys: Array.from(this.selfCorrected),
       isComplete: this.cursor >= this.slice.words.length,
       wordStatuses: { ...this.wordStatuses },
+      wordTimings: { ...this.wordTimings },
       attemptsOnCurrentWord: this.attemptsOnCurrentWord,
       trailingHeardPhonemes: [...this.trailingHeardPhonemes],
       lastEvent: this.lastEvent,

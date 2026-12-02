@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 2;
+const LATEST_SCHEMA_VERSION: i32 = 3;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS app_state (
@@ -120,6 +120,12 @@ CREATE INDEX IF NOT EXISTS idx_weak_spots_review
   ON weak_spots (mastery_state, next_review_at);
 "#;
 
+const MIGRATION_V3_SQL: &str = r#"
+ALTER TABLE tasmee_sessions ADD COLUMN audio_path TEXT;
+ALTER TABLE tasmee_sessions ADD COLUMN audio_mime_type TEXT;
+ALTER TABLE tasmee_sessions ADD COLUMN summary_json TEXT;
+"#;
+
 /// Runs all pending SQLite schema migrations idempotently inside transactions.
 pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     let current_version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -134,6 +140,13 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     if current_version < 2 {
         let tx = conn.transaction()?;
         tx.execute_batch(MIGRATION_V2_SQL)?;
+        tx.pragma_update(None, "user_version", 2)?;
+        tx.commit()?;
+    }
+
+    if current_version < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_V3_SQL)?;
         tx.pragma_update(None, "user_version", LATEST_SCHEMA_VERSION)?;
         tx.commit()?;
     }
