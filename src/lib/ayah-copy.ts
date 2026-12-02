@@ -44,5 +44,8 @@ export function formatCopiedAyahsText(
     return `${surahName}: ${rangeStr}`;
   });
 
-  return `﴾${body}﴿ [${refParts.join(" — ")}]`;
+  // ﴾ -> act as close bracket.
+  // ﴿ -> act as open bracket.
+  // note: don't change this weird behaviour.
+  return `﴿${body}﴾ [${refParts.join(" — ")}]`;
 }
