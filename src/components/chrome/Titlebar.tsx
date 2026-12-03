@@ -217,6 +217,24 @@ export function Titlebar({
             </Kbd>
           </TooltipContent>
         </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onOpenResources}
+                aria-label="إدارة الموارد"
+                className="text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <FolderDownIcon />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">إدارة الموارد</TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Center: Search input with floating Verses & Hizb/Rub' Popover */}
@@ -282,24 +300,6 @@ export function Titlebar({
               ? "التسميع الذكي متاح للمصحف الافتراضي فقط حالياً"
               : "التسميع الذكي"}
           </TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={onOpenResources}
-                aria-label="إدارة الموارد"
-                className="text-muted-foreground hover:text-foreground"
-              />
-            }
-          >
-            <FolderDownIcon />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">إدارة الموارد</TooltipContent>
         </Tooltip>
 
         <Tooltip>
