@@ -37,7 +37,7 @@ jobs:
         run: pnpm lint
 
       - name: Run TypeScript unit tests
-        run: node --test src/lib/tasmee-feedback.test.ts
+        run: node --test src/lib/tasmee-feedback.test.ts src/lib/tajweed-errors.test.ts
 
       - name: Typecheck & Build
         run: pnpm build

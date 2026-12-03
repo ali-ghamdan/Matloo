@@ -28,7 +28,7 @@ import {
   getTajweedModel,
   getTajweedStorage,
   isNativeTajweedBackend,
-  isTajweedFormerConfigured,
+  isTajweedBackendConfigured,
   mapTajweedErrorToArabic,
   prefetchTajweedModel,
   removeTajweedModels,
@@ -243,10 +243,22 @@ export function useTasmeeSession(
   }, []);
 
   const checkModelStatus = useCallback(async () => {
-    if (!isTajweedFormerConfigured()) {
+    const useNative = await isNativeTajweedBackend();
+    const configured = await isTajweedBackendConfigured();
+    if (!configured) {
       setModelStatus("error");
       setModelError(
-        mapTajweedErrorToArabic(new Error("Missing QURANLAB_KEY_WEB")),
+        useNative
+          ? mapTajweedErrorToArabic(
+              JSON.stringify({
+                code: "invalid_key",
+                message: "مفتاح Quran Lab غير مُعدّ",
+                fix: "أضف QURANLAB_KEY في ملف .env.quranlab.",
+                docs: null,
+                needs: null,
+              }),
+            )
+          : mapTajweedErrorToArabic(new Error("Missing QURANLAB_KEY_WEB")),
       );
       return;
     }

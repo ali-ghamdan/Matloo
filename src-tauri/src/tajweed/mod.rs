@@ -778,7 +778,7 @@ fn ensure_client(guard: &mut InnerState) -> Result<*mut ffi::TfClient, AppError>
         structured_error(
             "invalid_key",
             "مفتاح Quran Lab غير مُعدّ",
-            Some("أضف QURANLAB_DESKTOP_KEY في ملف .env.quranlab.".to_string()),
+            Some("أضف QURANLAB_KEY في ملف .env.quranlab.".to_string()),
             None,
         )
     })?;
@@ -811,49 +811,85 @@ fn ensure_client(guard: &mut InnerState) -> Result<*mut ffi::TfClient, AppError>
     Ok(client)
 }
 
-fn resolve_credentials() -> Option<(String, String)> {
-    let mut key = std::env::var("QURANLAB_DESKTOP_KEY")
-        .ok()
-        .or_else(|| std::env::var("QURANLAB_KEY").ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let mut app_id = std::env::var("QURANLAB_APP_ID")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+fn clean_opt(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
 
-    if key.is_none() {
-        for candidate in [
-            PathBuf::from(".env.quranlab"),
-            PathBuf::from("../.env.quranlab"),
-        ] {
-            if let Ok(contents) = fs::read_to_string(candidate) {
-                for line in contents.lines() {
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() || trimmed.starts_with('#') {
-                        continue;
-                    }
-                    if let Some((k, v)) = trimmed.split_once('=') {
-                        let val = v.trim().trim_matches('"').trim_matches('\'').to_string();
-                        if val.is_empty() {
-                            continue;
-                        }
-                        match k.trim() {
-                            "QURANLAB_DESKTOP_KEY" => key = Some(val),
-                            "QURANLAB_KEY" if key.is_none() => key = Some(val),
-                            "QURANLAB_APP_ID" if app_id.is_none() => app_id = Some(val),
-                            _ => {}
-                        }
-                    }
-                }
-                if key.is_some() {
-                    break;
-                }
+fn parse_env_file_credentials(contents: &str) -> (Option<String>, Option<String>) {
+    let mut key: Option<String> = None;
+    let mut app_id: Option<String> = None;
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let val = v.trim().trim_matches('"').trim_matches('\'').trim().to_string();
+            if val.is_empty() {
+                continue;
+            }
+            match k.trim() {
+                "QURANLAB_DESKTOP_KEY" => key = Some(val),
+                "QURANLAB_KEY" if key.is_none() => key = Some(val),
+                "QURANLAB_APP_ID" if app_id.is_none() => app_id = Some(val),
+                _ => {}
             }
         }
     }
+    (key, app_id)
+}
 
-    key.map(|k| (k, app_id.unwrap_or_else(|| "com.matloo.app".to_string())))
+fn resolve_credentials_from(
+    runtime_desktop_key: Option<&str>,
+    runtime_key: Option<&str>,
+    runtime_app_id: Option<&str>,
+    file_contents: Option<&str>,
+    build_desktop_key: Option<&str>,
+    build_key: Option<&str>,
+    build_app_id: Option<&str>,
+) -> Option<(String, String)> {
+    let (file_key, file_app_id) = file_contents
+        .map(parse_env_file_credentials)
+        .unwrap_or((None, None));
+
+    let key = clean_opt(runtime_desktop_key)
+        .or_else(|| clean_opt(runtime_key))
+        .or(file_key)
+        .or_else(|| clean_opt(build_desktop_key))
+        .or_else(|| clean_opt(build_key))?;
+
+    let app_id = clean_opt(runtime_app_id)
+        .or(file_app_id)
+        .or_else(|| clean_opt(build_app_id))
+        .unwrap_or_else(|| "com.matloo.app".to_string());
+
+    Some((key, app_id))
+}
+
+fn resolve_credentials() -> Option<(String, String)> {
+    let runtime_desktop_key = std::env::var("QURANLAB_DESKTOP_KEY").ok();
+    let runtime_key = std::env::var("QURANLAB_KEY").ok();
+    let runtime_app_id = std::env::var("QURANLAB_APP_ID").ok();
+
+    let file_contents = [
+        PathBuf::from(".env.quranlab"),
+        PathBuf::from("../.env.quranlab"),
+    ]
+    .into_iter()
+    .find_map(|candidate| fs::read_to_string(candidate).ok());
+
+    resolve_credentials_from(
+        runtime_desktop_key.as_deref(),
+        runtime_key.as_deref(),
+        runtime_app_id.as_deref(),
+        file_contents.as_deref(),
+        option_env!("QURANLAB_DESKTOP_KEY"),
+        option_env!("QURANLAB_KEY"),
+        option_env!("QURANLAB_APP_ID"),
+    )
 }
 
 fn cstr_to_string(ptr: *const c_char) -> String {
@@ -942,6 +978,68 @@ fn encode_pcm_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
         out.extend_from_slice(&i16_val.to_le_bytes());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn falls_back_to_build_time_credentials() {
+        let resolved = resolve_credentials_from(
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("qlk_build_key"),
+            Some("com.matloo.custom"),
+        );
+        assert_eq!(
+            resolved,
+            Some(("qlk_build_key".to_string(), "com.matloo.custom".to_string()))
+        );
+    }
+
+    #[test]
+    fn prefers_runtime_over_file_and_build_time() {
+        let env_file = "QURANLAB_KEY=qlk_file_key\nQURANLAB_APP_ID=com.matloo.file\n";
+        let resolved = resolve_credentials_from(
+            None,
+            Some("qlk_runtime_key"),
+            None,
+            Some(env_file),
+            Some("qlk_build_desktop"),
+            Some("qlk_build_key"),
+            Some("com.matloo.build"),
+        );
+        assert_eq!(
+            resolved,
+            Some(("qlk_runtime_key".to_string(), "com.matloo.file".to_string()))
+        );
+    }
+
+    #[test]
+    fn prefers_desktop_key_and_defaults_app_id() {
+        let resolved = resolve_credentials_from(
+            None,
+            None,
+            None,
+            Some("QURANLAB_KEY=qlk_file_key\nQURANLAB_DESKTOP_KEY=qlk_file_desktop\n"),
+            Some("qlk_build_desktop"),
+            None,
+            None,
+        );
+        assert_eq!(
+            resolved,
+            Some(("qlk_file_desktop".to_string(), "com.matloo.app".to_string()))
+        );
+    }
+
+    #[test]
+    fn returns_none_when_no_key_present() {
+        assert_eq!(resolve_credentials_from(None, None, None, None, None, None, None), None);
+    }
 }
 }
 

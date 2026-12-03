@@ -14,6 +14,7 @@ import {
   nativeTajweedCancelSession,
   nativeTajweedDiagnose,
   nativeTajweedFinishSession,
+  nativeTajweedIsConfigured,
   nativeTajweedIsSupported,
   nativeTajweedOpenModel,
   nativeTajweedPrefetch,
@@ -23,6 +24,13 @@ import {
   nativeTajweedStartSession,
   nativeTajweedStorage,
 } from "@/lib/ipc";
+import {
+  mapTajweedCodeToArabic,
+  mapUnknownTajweedErrorToArabic,
+  type TajweedUserError,
+} from "./tajweed-errors.ts";
+
+export type { TajweedUserError };
 
 let nativeBackendPromise: Promise<boolean> | null = null;
 
@@ -55,14 +63,6 @@ export interface TajweedStorageSummary {
   hasCachedModel: boolean;
 }
 
-export interface TajweedUserError {
-  code: string;
-  titleAr: string;
-  messageAr: string;
-  retryable: boolean;
-  docsUrl: string | null;
-}
-
 export interface TajweedSampleRunResult {
   clipName: string;
   durationMs: number;
@@ -87,6 +87,14 @@ function getCredentials(): { key: string; appId: string } {
 /** Returns true when a Quran Lab key is configured via `.env.quranlab` or CI env. */
 export function isTajweedFormerConfigured(): boolean {
   return getCredentials().key.length > 0;
+}
+
+/** Returns true when the active backend (native C SDK or Web SDK) has a configured key. */
+export async function isTajweedBackendConfigured(): Promise<boolean> {
+  if (await isNativeTajweedBackend()) {
+    return nativeTajweedIsConfigured().catch(() => false);
+  }
+  return isTajweedFormerConfigured();
 }
 
 /**
@@ -510,117 +518,18 @@ export async function runTajweedSampleClip(
 /** Maps SDK and configuration errors to clear Arabic user-facing feedback. */
 export function mapTajweedErrorToArabic(error: unknown): TajweedUserError {
   if (error instanceof TajweedError) {
-    const docsUrl = error.docs ?? null;
-    switch (error.code) {
-      case "needs_connection":
-        return {
-          code: error.code,
-          titleAr:
-            error.errorCause?.needs === "lease"
-              ? "يلزم الاتصال بالإنترنت للتجديد"
-              : "يلزم الاتصال بالإنترنت للتنزيل الأول",
-          messageAr:
-            error.errorCause?.needs === "lease"
-              ? "النموذج محفوظ محلياً لكنه يحتاج اتصالاً مؤقتاً للتحقق من الصلاحية ثم يعود للعمل دون إنترنت."
-              : "يتطلب التسميع الذكي تنزيل نموذج TajweedFormer v4 (~55.5 ميجابايت) لمرة واحدة، وبعدها يعمل دون إنترنت.",
-          retryable: true,
-          docsUrl,
-        };
-      case "invalid_key":
-        return {
-          code: error.code,
-          titleAr: "مفتاح Quran Lab غير صالح",
-          messageAr:
-            "تعذّر التحقق من مفتاح التشغيل (QURANLAB_KEY_WEB). تأكد من صلاحية المفتاح في ملف .env.quranlab.",
-          retryable: false,
-          docsUrl,
-        };
-      case "server_rejected":
-        return {
-          code: error.code,
-          titleAr: "تم رفض صلاحية التطبيق",
-          messageAr:
-            "رفض خادم Quran Lab هذا الأصل أو التطبيق. تأكد من إعدادات المفتاح والأصول المسموح بها في البوابة.",
-          retryable: false,
-          docsUrl,
-        };
-      case "microphone_denied":
-        return {
-          code: error.code,
-          titleAr: "تم رفض إذن الميكروفون",
-          messageAr:
-            "امنح تطبيق متلو إذن الوصول إلى الميكروفون من إعدادات النظام لبدء التسميع.",
-          retryable: true,
-          docsUrl,
-        };
-      case "microphone_unavailable":
-        return {
-          code: error.code,
-          titleAr: "لا يوجد ميكروفون متاح",
-          messageAr:
-            "لم يتم العور على جهاز إدخال صوتي متصل. وصّل ميكروفوناً ثم حاول مرة أخرى.",
-          retryable: true,
-          docsUrl,
-        };
-      case "storage_full":
-        return {
-          code: error.code,
-          titleAr: "مساحة التخزين غير كافية",
-          messageAr:
-            "لا توجد مساحة كافية لحفظ نموذج التسميع (~70 ميجابايت). حرّر بعض المساحة ثم أعد المحاولة.",
-          retryable: true,
-          docsUrl,
-        };
-      case "download_failed":
-        return {
-          code: error.code,
-          titleAr: "تعذّر إكمال التنزيل",
-          messageAr:
-            "انقطع تنزيل نموذج التسميع. يمكنك إعادة المحاولة وسيستكمل التنزيل من حيث توقف.",
-          retryable: true,
-          docsUrl,
-        };
-      case "sdk_too_old":
-        return {
-          code: error.code,
-          titleAr: "يتطلب تحديث التطبيق",
-          messageAr:
-            "إصدار حزمة التسميع قديم ولم يعد مدعوماً. يرجى تحديث متلو إلى أحدث إصدار.",
-          retryable: false,
-          docsUrl,
-        };
-      default:
-        return {
-          code: error.code,
-          titleAr: "حدث خطأ في محرك التسميع",
-          messageAr:
-            error.message || "تعذّر تشغيل محرك التسميع الذكي. أعد المحاولة لاحقاً.",
-          retryable: true,
-          docsUrl,
-        };
-    }
+    return mapTajweedCodeToArabic({
+      code: error.code,
+      message: error.message,
+      docs: error.docs ?? null,
+      needs: error.errorCause?.needs ?? null,
+      isNative: false,
+    });
   }
 
-  if (!isTajweedFormerConfigured()) {
-    return {
-      code: "missing_key",
-      titleAr: "مفتاح التسميع غير مهيّأ",
-      messageAr:
-        "أضف QURANLAB_KEY_WEB إلى ملف .env.quranlab في جذر المشروع لتفعيل التسميع الذكي.",
-      retryable: false,
-      docsUrl: "https://sdk.quranlab.ai/docs/quickstart/web",
-    };
-  }
-
-  const fallbackMessage =
-    error instanceof Error ? error.message : "حدث خطأ غير متوقع في محرك التسميع.";
-  return {
-    code: "unknown",
-    titleAr: "تعذّر تشغيل التسميع الذكي",
-    messageAr: fallbackMessage,
-    retryable: true,
-    docsUrl: null,
-  };
+  return mapUnknownTajweedErrorToArabic(error, {
+    isWebConfigured: isTajweedFormerConfigured(),
+  });
 }
 
 /** Cleanly closes the open model and client handles. */
