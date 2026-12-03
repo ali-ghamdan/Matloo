@@ -230,6 +230,8 @@ export function VersesSearchTab({
                     ayah={result.ayah}
                     page={result.page}
                     fallbackText={result.textDisplay}
+                    matchedWordIndices={result.matchedWordIndices}
+                    matchedTokens={result.matchedTokens}
                   />
                 </button>
               );

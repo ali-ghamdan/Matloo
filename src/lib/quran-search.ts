@@ -1,5 +1,6 @@
 import {
   buildInvertedIndex,
+  getHighlightRanges,
   LRUCache,
   loadMorphology,
   loadQuranData,
@@ -18,6 +19,7 @@ export interface VerseSearchResult {
   page: number;
   textDisplay: string;
   matchedTokens?: string[];
+  matchedWordIndices?: number[];
 }
 
 export interface ChapterSearchResult {
@@ -165,6 +167,62 @@ export function searchChapters(query: string): ChapterSearchResult[] {
   return [...exactMatches, ...prefixMatches, ...partialMatches];
 }
 
+export function computeMatchedWordIndices(
+  uthmani: string,
+  matchedTokens: readonly string[] | undefined,
+  tokenTypes?: Record<string, import("quran-search-engine").MatchType>,
+): number[] {
+  if (!uthmani || !matchedTokens || matchedTokens.length === 0) {
+    return [];
+  }
+
+  const ranges = getHighlightRanges(uthmani, matchedTokens, tokenTypes);
+  const normalizedTargets = new Set(
+    matchedTokens
+      .map((token) => normalizeArabic(token).trim())
+      .filter((token) => token.length > 0),
+  );
+
+  const matched = new Set<number>();
+  let wordNumber = 0;
+  const tokenRegex = /\S+/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRegex.exec(uthmani)) !== null) {
+    const rawToken = match[0];
+    const normalizedToken = normalizeArabic(rawToken).trim();
+    // Skip standalone Quranic waqf/pause marks that do not count as QVP words.
+    if (normalizedToken.length === 0) {
+      continue;
+    }
+
+    wordNumber += 1;
+    const tokenStart = match.index;
+    const tokenEnd = tokenStart + rawToken.length;
+
+    const overlapsHighlight = ranges.some(
+      (range) => range.start < tokenEnd && range.end > tokenStart,
+    );
+    if (overlapsHighlight) {
+      matched.add(wordNumber);
+      continue;
+    }
+
+    for (const target of normalizedTargets) {
+      if (
+        normalizedToken === target ||
+        normalizedToken.includes(target) ||
+        target.includes(normalizedToken)
+      ) {
+        matched.add(wordNumber);
+        break;
+      }
+    }
+  }
+
+  return [...matched].sort((a, b) => a - b);
+}
+
 export async function searchQuranCombined(
   query: string,
   limit = DEFAULT_VERSE_LIMIT,
@@ -206,6 +264,11 @@ export async function searchQuranCombined(
       page: item.page_id,
       textDisplay: item.uthmani,
       matchedTokens: item.matchedTokens,
+      matchedWordIndices: computeMatchedWordIndices(
+        item.uthmani,
+        item.matchedTokens,
+        item.tokenTypes,
+      ),
     }));
   } catch {
     verses = [];

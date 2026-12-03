@@ -16,6 +16,9 @@ test("searchQuranCombined returns both chapter and verse matches for فصلت", 
   const res = await searchQuranCombined("فصلت", 20);
   assert.ok(res.chapters.some((c) => c.surah === 41));
   assert.ok(res.verses.length > 0);
+  assert.ok(
+    res.verses.some((v) => (v.matchedWordIndices?.length ?? 0) > 0),
+  );
 });
 
 test("getAyahTexts returns requested ayahs in order", async () => {
