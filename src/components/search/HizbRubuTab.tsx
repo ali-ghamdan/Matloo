@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { SearchXIcon } from "lucide-react";
+import { QvpSearchVerseCanvas } from "@/components/search/QvpSearchVerseCanvas";
 import {
   Empty,
   EmptyDescription,
@@ -41,11 +42,8 @@ function RubuCircleIcon({
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"
-        className="text-primary/40"
+        className={quarterInHizb === 1 ? "text-primary" : "text-primary/40"}
       />
-      {quarterInHizb === 1 && (
-        <circle cx="8" cy="8" r="5.5" className="fill-primary" />
-      )}
       {quarterInHizb === 2 && (
         <path d="M 8 8 L 8 2.5 A 5.5 5.5 0 0 1 13.5 8 Z" className="fill-primary" />
       )}
@@ -120,7 +118,7 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
   }
 
   return (
-    <ScrollArea className="h-[340px]">
+    <ScrollArea className="h-[360px]">
       <div className="flex flex-col gap-1 p-2">
         <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
           <span>الأحزاب والأرباع (٦٠ حزباً · ٢٤٠ ربعاً)</span>
@@ -140,7 +138,7 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
                 page: item.startPage,
               })
             }
-            className="flex w-full cursor-pointer flex-col gap-1 rounded-md px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            className="flex w-full cursor-pointer flex-col gap-1.5 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
           >
             <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] tabular-nums">
               <div className="flex min-w-0 items-center gap-2">
@@ -153,17 +151,19 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
                   {item.quarterLabel}
                 </span>
               </div>
-              <span className="shrink-0 text-muted-foreground">
-                ص {toArabicNumbers(item.startPage)}
+              <span className="shrink-0 text-muted-foreground tabular-nums">
+                {item.surahName} ({toArabicNumbers(item.ayah)}) · ص{" "}
+                {toArabicNumbers(item.startPage)}
               </span>
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] text-muted-foreground">
-              <span className="truncate">{item.snippet}...</span>
-              <span className="shrink-0 tabular-nums">
-                {item.surahName} ({toArabicNumbers(item.ayah)})
-              </span>
-            </div>
+            <QvpSearchVerseCanvas
+              surah={item.surah}
+              ayah={item.ayah}
+              page={item.startPage}
+              fallbackText={`${item.snippet}...`}
+              maxRows={1}
+            />
           </button>
         ))}
       </div>

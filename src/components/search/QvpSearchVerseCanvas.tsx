@@ -22,6 +22,7 @@ export interface QvpSearchVerseCanvasProps {
   fallbackText: string;
   matchedWordIndices?: readonly number[];
   matchedTokens?: readonly string[];
+  maxRows?: number;
 }
 
 const DEFAULT_WIDTH = 388;
@@ -76,6 +77,7 @@ export function QvpSearchVerseCanvas({
   fallbackText,
   matchedWordIndices,
   matchedTokens,
+  maxRows,
 }: QvpSearchVerseCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -140,6 +142,14 @@ export function QvpSearchVerseCanvas({
     let cancelled = false;
     let passage: QvpPassage | null = null;
     const segPages: QvpPage[] = [];
+    const releaseResources = () => {
+      passage?.free();
+      passage = null;
+      for (const p of segPages) {
+        p.free();
+      }
+      segPages.length = 0;
+    };
 
     (async () => {
       try {
@@ -208,6 +218,7 @@ export function QvpSearchVerseCanvas({
           lineSpacing: 1.15,
           padding: 4,
           align: "right",
+          ...(maxRows ? { maxRows } : {}),
         });
 
         if (!layout) {
@@ -311,17 +322,16 @@ export function QvpSearchVerseCanvas({
         if (!cancelled) {
           setLoadFailed(true);
         }
+      } finally {
+        releaseResources();
       }
     })();
 
     return () => {
       cancelled = true;
-      passage?.free();
-      for (const p of segPages) {
-        p.free();
-      }
+      releaseResources();
     };
-  }, [ayah, containerWidth, isVisible, matchedWordKey, page, surah]);
+  }, [ayah, containerWidth, isVisible, matchedWordKey, maxRows, page, surah]);
 
   return (
     <div
@@ -332,7 +342,11 @@ export function QvpSearchVerseCanvas({
       }}
     >
       {loadFailed ? (
-        <p className="line-clamp-2 text-[0.9375rem] leading-[1.6] text-popover-foreground">
+        <p
+          className={`${
+            maxRows === 1 ? "line-clamp-1" : "line-clamp-2"
+          } text-[0.9375rem] leading-[1.6] text-popover-foreground`}
+        >
           {renderHighlightedFallback(fallbackText, matchedTokens)}
         </p>
       ) : (
