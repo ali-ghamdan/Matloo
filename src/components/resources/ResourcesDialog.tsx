@@ -53,7 +53,7 @@ import type {
 
 const DEFAULT_MANIFEST_URL =
   (import.meta.env.VITE_RESOURCES_MANIFEST_URL as string | undefined) ||
-  "https://raw.githubusercontent.com/ali-ghamdan/Matloo/main/resources-manifest.json";
+  "https://raw.githubusercontent.com/ali-ghamdan/matloo-resources/main/resources/manifest.json";
 
 export interface ResourcesDialogProps {
   open: boolean;
