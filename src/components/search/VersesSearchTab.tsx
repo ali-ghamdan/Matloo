@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { BookOpenTextIcon, SearchXIcon } from "lucide-react";
+import { BookOpenIcon, BookOpenTextIcon, SearchXIcon } from "lucide-react";
+import { QvpSearchVerseCanvas } from "@/components/search/QvpSearchVerseCanvas";
 import {
   Empty,
   EmptyDescription,
@@ -11,10 +11,15 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SURAH_BY_NUMBER } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
-import { searchVerses, type VerseSearchResult } from "@/lib/ipc";
+import {
+  searchQuranCombined,
+  type ChapterSearchResult,
+  type VerseSearchResult,
+} from "@/lib/quran-search";
 
 export interface VersesSearchTabProps {
   query: string;
+  onSelectChapter: (chapter: ChapterSearchResult) => void;
   onSelectVerse: (result: VerseSearchResult) => void;
 }
 
@@ -23,18 +28,21 @@ const SEARCH_RESULT_LIMIT = 50;
 
 interface SearchSnapshot {
   query: string;
-  results: VerseSearchResult[];
+  chapters: ChapterSearchResult[];
+  verses: VerseSearchResult[];
   error: string | null;
 }
 
 export function VersesSearchTab({
   query,
+  onSelectChapter,
   onSelectVerse,
 }: VersesSearchTabProps) {
   const trimmedQuery = query.trim();
   const [snapshot, setSnapshot] = useState<SearchSnapshot>({
     query: "",
-    results: [],
+    chapters: [],
+    verses: [],
     error: null,
   });
 
@@ -45,29 +53,24 @@ export function VersesSearchTab({
 
     let cancelled = false;
     const timerId = window.setTimeout(() => {
-      if (!isTauri()) {
-        if (!cancelled) {
-          setSnapshot({
-            query: trimmedQuery,
-            results: [],
-            error: "البحث في الآيات يتطلب تشغيل التطبيق عبر Tauri.",
-          });
-        }
-        return;
-      }
-
-      searchVerses(trimmedQuery, SEARCH_RESULT_LIMIT)
-        .then((results) => {
+      searchQuranCombined(trimmedQuery, SEARCH_RESULT_LIMIT)
+        .then(({ chapters, verses }) => {
           if (!cancelled) {
-            setSnapshot({ query: trimmedQuery, results, error: null });
+            setSnapshot({
+              query: trimmedQuery,
+              chapters,
+              verses,
+              error: null,
+            });
           }
         })
         .catch(() => {
           if (!cancelled) {
             setSnapshot({
               query: trimmedQuery,
-              results: [],
-              error: "تعذّر البحث في الآيات. حاول مرة أخرى.",
+              chapters: [],
+              verses: [],
+              error: "تعذّر البحث في القرآن. حاول مرة أخرى.",
             });
           }
         });
@@ -87,10 +90,10 @@ export function VersesSearchTab({
             <EmptyMedia variant="icon">
               <BookOpenTextIcon />
             </EmptyMedia>
-            <EmptyTitle>ابحث في آيات القرآن الكريم</EmptyTitle>
+            <EmptyTitle>ابحث في السور وآيات القرآن الكريم</EmptyTitle>
             <EmptyDescription>
-              اكتب كلمة أو عبارة بدون تشكيل للانتقال مباشرة إلى الآية وتظليلها
-              في المصحف.
+              اكتب اسم سورة أو كلمة بدون تشكيل للانتقال مباشرة إلى السورة أو
+              الآية في المصحف.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -123,7 +126,10 @@ export function VersesSearchTab({
     );
   }
 
-  if (snapshot.results.length === 0) {
+  const hasChapters = snapshot.chapters.length > 0;
+  const hasVerses = snapshot.verses.length > 0;
+
+  if (!hasChapters && !hasVerses) {
     return (
       <div className="flex flex-1 items-center justify-center p-4">
         <Empty className="border-0 p-4">
@@ -133,8 +139,8 @@ export function VersesSearchTab({
             </EmptyMedia>
             <EmptyTitle>لا توجد نتائج مطابقة</EmptyTitle>
             <EmptyDescription>
-              لم يتم العثور على آيات تطابق «{trimmedQuery}». جرّب كلمة أخرى أو
-              تأكد من الإملاء.
+              لم يتم العثور على سور أو آيات تطابق «{trimmedQuery}». جرّب كلمة
+              أخرى أو تأكد من الإملاء.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -143,38 +149,93 @@ export function VersesSearchTab({
   }
 
   return (
-    <ScrollArea className="h-[340px]">
-      <div className="flex flex-col gap-1 p-2">
-        <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
-          <span>نتائج البحث</span>
-          <span className="tabular-nums">
-            {toArabicNumbers(snapshot.results.length)}
-          </span>
-        </div>
+    <ScrollArea className="h-[360px]">
+      <div className="flex flex-col gap-2 p-2">
+        {hasChapters && (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
+              <span>السور</span>
+              <span className="tabular-nums">
+                {toArabicNumbers(snapshot.chapters.length)}
+              </span>
+            </div>
 
-        {snapshot.results.map((result) => {
-          const surah = SURAH_BY_NUMBER.get(result.surah);
-          const surahName = surah ? surah.nameAr : `سورة ${toArabicNumbers(result.surah)}`;
-
-          return (
-            <button
-              key={`${result.surah}:${result.ayah}`}
-              type="button"
-              onClick={() => onSelectVerse(result)}
-              className="flex w-full cursor-pointer flex-col gap-1 rounded-md px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-            >
-              <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                <span className="font-medium text-primary">
-                  {surahName} · آية {toArabicNumbers(result.ayah)}
+            {snapshot.chapters.map((chapter) => (
+              <button
+                key={`surah:${chapter.surah}`}
+                type="button"
+                onClick={() => onSelectChapter(chapter)}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-border/70 bg-card/60 px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/15 text-[0.8125rem] font-medium tabular-nums text-primary">
+                    {toArabicNumbers(chapter.surah)}
+                  </span>
+                  <div className="flex flex-col">
+                    <span className="flex items-center gap-1.5 text-[0.9375rem] font-medium leading-[1.45] text-popover-foreground">
+                      <BookOpenIcon
+                        aria-hidden="true"
+                        className="size-3.5 text-primary"
+                      />
+                      سورة {chapter.nameAr}
+                    </span>
+                    <span className="text-[0.8125rem] leading-[1.45] text-muted-foreground">
+                      {chapter.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
+                      {toArabicNumbers(chapter.ayahCount)} آية
+                    </span>
+                  </div>
+                </div>
+                <span className="shrink-0 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
+                  ص {toArabicNumbers(chapter.startPage)}
                 </span>
-                <span>ص {toArabicNumbers(result.page)}</span>
-              </div>
-              <p className="line-clamp-2 text-[0.9375rem] leading-[1.6] text-popover-foreground">
-                {result.textDisplay}
-              </p>
-            </button>
-          );
-        })}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {hasChapters && hasVerses && (
+          <div role="separator" className="my-1 border-t border-border" />
+        )}
+
+        {hasVerses && (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
+              <span>الآيات</span>
+              <span className="tabular-nums">
+                {toArabicNumbers(snapshot.verses.length)}
+              </span>
+            </div>
+
+            {snapshot.verses.map((result) => {
+              const surah = SURAH_BY_NUMBER.get(result.surah);
+              const surahName = surah
+                ? surah.nameAr
+                : `سورة ${toArabicNumbers(result.surah)}`;
+
+              return (
+                <button
+                  key={`${result.surah}:${result.ayah}`}
+                  type="button"
+                  onClick={() => onSelectVerse(result)}
+                  className="flex w-full cursor-pointer flex-col gap-1.5 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
+                    <span className="font-medium text-primary">
+                      {surahName} · آية {toArabicNumbers(result.ayah)}
+                    </span>
+                    <span>ص {toArabicNumbers(result.page)}</span>
+                  </div>
+                  <QvpSearchVerseCanvas
+                    surah={result.surah}
+                    ayah={result.ayah}
+                    page={result.page}
+                    fallbackText={result.textDisplay}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </ScrollArea>
   );

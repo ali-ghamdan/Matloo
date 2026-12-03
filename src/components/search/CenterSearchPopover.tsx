@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { VerseSearchResult } from "@/lib/ipc";
+import type { VerseSearchResult } from "@/lib/quran-search";
 
 export type SearchPanelTab = "verses" | "hizb";
 
@@ -106,7 +106,7 @@ export function CenterSearchPopover({
         >
           <div className="border-b border-border p-2">
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="verses">الآيات</TabsTrigger>
+              <TabsTrigger value="verses">السور والآيات</TabsTrigger>
               <TabsTrigger value="hizb">الأحزاب والأرباع</TabsTrigger>
             </TabsList>
           </div>
@@ -114,6 +114,14 @@ export function CenterSearchPopover({
           <TabsContent value="verses" className="mt-0 flex min-h-[220px] flex-col">
             <VersesSearchTab
               query={query}
+              onSelectChapter={(chapter) => {
+                onJumpToAyah({
+                  surah: chapter.surah,
+                  ayah: 1,
+                  page: chapter.startPage,
+                });
+                handleClose();
+              }}
               onSelectVerse={(result) => {
                 onSelectVerse(result);
                 handleClose();

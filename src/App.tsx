@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { Titlebar } from "@/components/chrome/Titlebar";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import {
@@ -30,11 +29,13 @@ import {
   type CopyableAyahEntry,
 } from "@/lib/ayah-copy";
 import {
-  getAyahTexts,
   getLastPage,
   setLastPage,
-  type VerseSearchResult,
 } from "@/lib/ipc";
+import {
+  getAyahTexts,
+  type VerseSearchResult,
+} from "@/lib/quran-search";
 import {
   acquireMushafPage,
   clampMushafPage,
@@ -305,23 +306,21 @@ function App() {
     }
 
     const ordered = [...ayahs].sort(compareAyahs);
-    let entries: CopyableAyahEntry[] = [];
+    let entries: CopyableAyahEntry[];
 
-    if (isTauri()) {
-      try {
-        const results = await getAyahTexts(
-          ordered.map(({ surah, ayah }) => ({ surah, ayah })),
-        );
-        entries = results
-          .map((entry) => ({
-            surah: entry.surah,
-            ayah: entry.ayah,
-            text: entry.textDisplay.trim(),
-          }))
-          .filter((entry) => entry.text.length > 0);
-      } catch {
-        entries = [];
-      }
+    try {
+      const results = await getAyahTexts(
+        ordered.map(({ surah, ayah }) => ({ surah, ayah })),
+      );
+      entries = results
+        .map((entry) => ({
+          surah: entry.surah,
+          ayah: entry.ayah,
+          text: entry.textDisplay.trim(),
+        }))
+        .filter((entry) => entry.text.length > 0);
+    } catch {
+      entries = [];
     }
 
     // Browser-dev fallback using QvpPage.text() when outside Tauri runtime.

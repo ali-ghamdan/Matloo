@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import {
   CheckIcon,
   CopyIcon,
@@ -23,7 +22,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SURAHS } from "@/data/quran-metadata";
 import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
-import { getAyahRange } from "@/lib/ipc";
+import { getAyahRange } from "@/lib/quran-search";
 import {
   buildImageFilename,
   copyCanvasPngToClipboard,
@@ -85,18 +84,16 @@ function normalizeInputDigits(raw: string): number {
 async function resolveEditableRangeAyahs(
   range: EditableRange,
 ): Promise<SelectedAyah[]> {
-  if (isTauri()) {
-    try {
-      const rows = await getAyahRange(
-        { surah: range.surah, ayah: range.from },
-        { surah: range.surah, ayah: range.to },
-      );
-      if (rows.length > 0) {
-        return rows;
-      }
-    } catch {
-      // Fall through to metadata fallback.
+  try {
+    const rows = await getAyahRange(
+      { surah: range.surah, ayah: range.from },
+      { surah: range.surah, ayah: range.to },
+    );
+    if (rows.length > 0) {
+      return rows;
     }
+  } catch {
+    // Fall through to metadata fallback.
   }
 
   const surahMeta = SURAHS[range.surah - 1];

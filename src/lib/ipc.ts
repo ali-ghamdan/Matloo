@@ -26,30 +26,6 @@ export interface ToggleBookmarkResult {
   item: BookmarkItem | null;
 }
 
-export interface VerseSearchResult {
-  surah: number;
-  ayah: number;
-  page: number;
-  textDisplay: string;
-}
-
-export interface AyahRefInput {
-  surah: number;
-  ayah: number;
-}
-
-export interface AyahTextResult {
-  surah: number;
-  ayah: number;
-  textDisplay: string;
-}
-
-export interface AyahPageRef {
-  surah: number;
-  ayah: number;
-  page: number;
-}
-
 export interface CreateBookmarkInput {
   name: string;
   bookmarkType: BookmarkType;
@@ -125,27 +101,6 @@ export function toggleMultiBookmark(
     ayah: target.ayah,
     page: target.page,
   });
-}
-
-export function searchVerses(
-  query: string,
-  limit?: number,
-): Promise<VerseSearchResult[]> {
-  return invoke<VerseSearchResult[]>("search_verses", {
-    query,
-    limit: limit ?? null,
-  });
-}
-
-export function getAyahTexts(ayahs: AyahRefInput[]): Promise<AyahTextResult[]> {
-  return invoke<AyahTextResult[]>("get_ayah_texts", { ayahs });
-}
-
-export function getAyahRange(
-  start: AyahRefInput,
-  end: AyahRefInput,
-): Promise<AyahPageRef[]> {
-  return invoke<AyahPageRef[]>("get_ayah_range", { start, end });
 }
 
 export function saveImageWithDialog(

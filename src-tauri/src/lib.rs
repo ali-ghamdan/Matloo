@@ -5,7 +5,7 @@ mod tajweed;
 
 use std::sync::{Arc, Mutex};
 
-use tauri::{Manager, WebviewWindowBuilder, path::BaseDirectory};
+use tauri::{Manager, WebviewWindowBuilder};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -22,11 +22,8 @@ pub fn run() {
 
             let app_data_dir = app.path().app_data_dir()?;
             let db_path = app_data_dir.join("matloo.db");
-            let hafs_resource_path = app
-                .path()
-                .resolve("resources/hafs.json", BaseDirectory::Resource)?;
 
-            let conn = db::init_database(&db_path, &hafs_resource_path)?;
+            let conn = db::init_database(&db_path)?;
             app.manage(Mutex::new(conn));
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
@@ -95,9 +92,6 @@ pub fn run() {
             commands::bookmarks::delete_bookmark,
             commands::bookmarks::assign_single_bookmark,
             commands::bookmarks::toggle_multi_bookmark,
-            commands::search::search_verses,
-            commands::search::get_ayah_texts,
-            commands::search::get_ayah_range,
             commands::export::save_image_with_dialog,
             commands::tasmee::create_tasmee_session,
             commands::tasmee::record_tasmee_event,

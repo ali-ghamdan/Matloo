@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 3;
+const LATEST_SCHEMA_VERSION: i32 = 4;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS app_state (
@@ -126,6 +126,11 @@ ALTER TABLE tasmee_sessions ADD COLUMN audio_mime_type TEXT;
 ALTER TABLE tasmee_sessions ADD COLUMN summary_json TEXT;
 "#;
 
+const MIGRATION_V4_SQL: &str = r#"
+DROP INDEX IF EXISTS idx_quran_search_index_page;
+DROP TABLE IF EXISTS quran_search_index;
+"#;
+
 /// Runs all pending SQLite schema migrations idempotently inside transactions.
 pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     let current_version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -147,6 +152,13 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     if current_version < 3 {
         let tx = conn.transaction()?;
         tx.execute_batch(MIGRATION_V3_SQL)?;
+        tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
+    }
+
+    if current_version < 4 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_V4_SQL)?;
         tx.pragma_update(None, "user_version", LATEST_SCHEMA_VERSION)?;
         tx.commit()?;
     }
@@ -176,7 +188,6 @@ mod tests {
             "app_state",
             "bookmarks",
             "bookmark_items",
-            "quran_search_index",
             "tasmee_sessions",
             "tasmee_events",
             "weak_spots",
@@ -190,5 +201,14 @@ mod tests {
                 .expect("query sqlite_master");
             assert_eq!(exists, 1, "expected table {table} to exist");
         }
+
+        let dropped_search_table: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'quran_search_index'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query dropped search table");
+        assert_eq!(dropped_search_table, 0);
     }
 }

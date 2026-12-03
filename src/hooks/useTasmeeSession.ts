@@ -7,7 +7,6 @@ import {
   deleteAllTasmeeSessions,
   dismissTasmeeMistake,
   finishTasmeeSession,
-  getAyahTexts,
   getTasmeeSessionReview,
   listTasmeeSessions,
   listWeakSpots,
@@ -22,6 +21,7 @@ import {
   type TasmeeSessionRecord,
   type WeakSpotRecord,
 } from "@/lib/ipc";
+import { getAyahTexts } from "@/lib/quran-search";
 import {
   consumeLastNativeAudioWav,
   getTajweedModel,
@@ -588,7 +588,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
           endAyah: config.endAyah,
         });
 
-        if (isTauri() && loadedSlice.ayahs.length > 0) {
+        if (loadedSlice.ayahs.length > 0) {
           getAyahTexts([...loadedSlice.ayahs])
             .then((rows) => {
               const map = new Map<string, string>();

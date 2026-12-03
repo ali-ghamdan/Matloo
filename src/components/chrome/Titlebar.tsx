@@ -19,7 +19,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { VerseSearchResult } from "@/lib/ipc";
+import type { VerseSearchResult } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
 export interface TitlebarProps {

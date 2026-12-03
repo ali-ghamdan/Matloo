@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { SURAHS } from "@/data/quran-metadata";
-import { getAyahRange, type BookmarkWithItems } from "@/lib/ipc";
+import type { BookmarkWithItems } from "@/lib/ipc";
+import { getAyahRange } from "@/lib/quran-search";
 import { expandAyahRange } from "@/lib/tasmee-reference";
 
 export interface SelectedAyah {
@@ -158,11 +158,6 @@ export function useAyahSelection(): UseAyahSelectionResult {
     }
 
     const requestId = ++rangeRequestIdRef.current;
-
-    if (!isTauri()) {
-      setSelectedAyahs(buildFallbackRange(anchor, target));
-      return;
-    }
 
     getAyahRange(
       { surah: anchor.surah, ayah: anchor.ayah },

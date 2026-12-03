@@ -1,7 +1,6 @@
 {
   "bundle": {
     "resources": [
-      "resources/hafs.json",
       "vendor/lib/libtajweedformer.so",
       "vendor/lib/qlcore.so"
     ]
