@@ -7,6 +7,8 @@ use crate::db::unix_timestamp_secs;
 use crate::error::AppError;
 
 const LAST_PAGE_KEY: &str = "last_page";
+pub const ACTIVE_MUSHAF_KEY: &str = "active_mushaf_id";
+pub const DEFAULT_MUSHAF_ID: &str = "hafs";
 const MIN_PAGE: u16 = 1;
 const MAX_PAGE: u16 = 604;
 
@@ -61,6 +63,38 @@ pub fn set_last_page_impl(conn: &Connection, page: u16) -> Result<(), AppError> 
     Ok(())
 }
 
+pub fn get_active_mushaf_impl(conn: &Connection) -> Result<String, AppError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_state WHERE key = ?1",
+            params![ACTIVE_MUSHAF_KEY],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    Ok(raw
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| DEFAULT_MUSHAF_ID.to_string()))
+}
+
+pub fn set_active_mushaf_impl(conn: &Connection, mushaf_id: &str) -> Result<(), AppError> {
+    let trimmed = mushaf_id.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Validation("mushaf_id cannot be empty".to_string()));
+    }
+    let now = unix_timestamp_secs();
+    conn.execute(
+        "INSERT INTO app_state (key, value, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET
+           value = excluded.value,
+           updated_at = excluded.updated_at",
+        params![ACTIVE_MUSHAF_KEY, trimmed, now],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +134,13 @@ mod tests {
             set_last_page_impl(&conn, 605),
             Err(AppError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn active_mushaf_defaults_to_hafs_and_round_trips() {
+        let conn = setup_db();
+        assert_eq!(get_active_mushaf_impl(&conn).expect("default"), "hafs");
+        set_active_mushaf_impl(&conn, "warsh_madani").expect("set warsh");
+        assert_eq!(get_active_mushaf_impl(&conn).expect("get warsh"), "warsh_madani");
     }
 }

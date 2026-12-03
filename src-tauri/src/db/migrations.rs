@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 4;
+const LATEST_SCHEMA_VERSION: i32 = 5;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS app_state (
@@ -131,6 +131,15 @@ DROP INDEX IF EXISTS idx_quran_search_index_page;
 DROP TABLE IF EXISTS quran_search_index;
 "#;
 
+const MIGRATION_V5_SQL: &str = r#"
+ALTER TABLE bookmarks ADD COLUMN resource_id TEXT NOT NULL DEFAULT 'hafs';
+ALTER TABLE bookmark_items ADD COLUMN resource_id TEXT NOT NULL DEFAULT 'hafs';
+CREATE INDEX IF NOT EXISTS idx_bookmarks_resource_id
+  ON bookmarks (resource_id);
+CREATE INDEX IF NOT EXISTS idx_bookmark_items_resource_id
+  ON bookmark_items (resource_id);
+"#;
+
 /// Runs all pending SQLite schema migrations idempotently inside transactions.
 pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     let current_version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -159,6 +168,13 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     if current_version < 4 {
         let tx = conn.transaction()?;
         tx.execute_batch(MIGRATION_V4_SQL)?;
+        tx.pragma_update(None, "user_version", 4)?;
+        tx.commit()?;
+    }
+
+    if current_version < 5 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_V5_SQL)?;
         tx.pragma_update(None, "user_version", LATEST_SCHEMA_VERSION)?;
         tx.commit()?;
     }

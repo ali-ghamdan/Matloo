@@ -25,6 +25,7 @@ pub fn run() {
 
             let conn = db::init_database(&db_path)?;
             app.manage(Mutex::new(conn));
+            app.manage(commands::resources::DownloadRegistry::default());
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
             )));
@@ -92,6 +93,15 @@ pub fn run() {
             commands::bookmarks::delete_bookmark,
             commands::bookmarks::assign_single_bookmark,
             commands::bookmarks::toggle_multi_bookmark,
+            commands::resources::fetch_resources_manifest,
+            commands::resources::inspect_local_resources,
+            commands::resources::download_resource,
+            commands::resources::pause_resource_download,
+            commands::resources::cancel_resource_download,
+            commands::resources::delete_resource,
+            commands::resources::get_active_mushaf,
+            commands::resources::set_active_mushaf,
+            commands::resources::read_resource_page,
             commands::export::save_image_with_dialog,
             commands::tasmee::create_tasmee_session,
             commands::tasmee::record_tasmee_event,

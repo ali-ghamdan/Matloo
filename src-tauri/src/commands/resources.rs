@@ -1,0 +1,981 @@
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+
+use futures_util::StreamExt;
+use reqwest::header::RANGE;
+use reqwest::StatusCode;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
+
+use crate::commands::state::{DEFAULT_MUSHAF_ID, get_active_mushaf_impl, set_active_mushaf_impl};
+use crate::error::AppError;
+
+const RECEIPT_FILENAME: &str = ".resource.json";
+const UPDATE_STAGING_DIR: &str = ".update";
+const PART_SUFFIX: &str = ".part";
+const PROGRESS_EVENT_NAME: &str = "resource-download-progress";
+const MIN_PAGE: u16 = 1;
+const MAX_PAGE: u16 = 604;
+
+pub struct DownloadRegistry {
+    tokens: Mutex<HashMap<String, CancellationToken>>,
+}
+
+impl Default for DownloadRegistry {
+    fn default() -> Self {
+        Self {
+            tokens: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl DownloadRegistry {
+    fn register(&self, key: &str) -> Result<CancellationToken, AppError> {
+        let mut guard = self.tokens.lock().map_err(|_| AppError::LockPoisoned)?;
+        if let Some(prev) = guard.remove(key) {
+            prev.cancel();
+        }
+        let token = CancellationToken::new();
+        guard.insert(key.to_string(), token.clone());
+        Ok(token)
+    }
+
+    fn cancel(&self, key: &str) -> Result<bool, AppError> {
+        let mut guard = self.tokens.lock().map_err(|_| AppError::LockPoisoned)?;
+        if let Some(token) = guard.remove(key) {
+            token.cancel();
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    fn clear(&self, key: &str) {
+        if let Ok(mut guard) = self.tokens.lock() {
+            guard.remove(key);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Manifest {
+    pub version: u32,
+    pub resources: Vec<ManifestResource>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManifestResource {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub resource_type: String,
+    pub name_ar: String,
+    #[serde(default)]
+    pub description_ar: String,
+    pub version: String,
+    #[serde(default)]
+    pub archive: bool,
+    #[serde(default)]
+    pub archive_url: Option<String>,
+    #[serde(default)]
+    pub archive_sha256: Option<String>,
+    #[serde(default)]
+    pub archive_size: Option<u64>,
+    pub files: Vec<ManifestFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ManifestFile {
+    pub name: String,
+    pub download_url: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LocalResourceReceipt {
+    id: String,
+    #[serde(rename = "type")]
+    resource_type: String,
+    name_ar: String,
+    #[serde(default)]
+    description_ar: String,
+    version: String,
+    files: Vec<ManifestFile>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceInstallStatus {
+    Verified,
+    UpdateAvailable,
+    Incomplete,
+    NotDownloaded,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceStatusDto {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub resource_type: String,
+    pub name_ar: String,
+    pub description_ar: String,
+    pub version: String,
+    pub installed_version: Option<String>,
+    pub archive: bool,
+    pub total_size: u64,
+    pub bytes_on_disk: u64,
+    pub status: ResourceInstallStatus,
+    pub files: Vec<ManifestFile>,
+    pub archive_url: Option<String>,
+    pub archive_sha256: Option<String>,
+    pub archive_size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceDownloadProgress {
+    pub resource_id: String,
+    pub resource_type: String,
+    pub file_name: String,
+    pub file_index: usize,
+    pub total_files: usize,
+    pub bytes_downloaded: u64,
+    pub total_bytes: u64,
+    pub state: String,
+}
+
+fn resources_root_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let config_dir = app
+        .path()
+        .config_dir()
+        .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?;
+    Ok(config_dir.join("matloo").join("resources"))
+}
+
+fn validate_segment(segment: &str, label: &str) -> Result<(), AppError> {
+    if segment.is_empty()
+        || segment.contains("..")
+        || segment.contains('/')
+        || segment.contains('\\')
+        || !segment
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    {
+        return Err(AppError::Validation(format!(
+            "invalid {label} segment: {segment}"
+        )));
+    }
+    Ok(())
+}
+
+fn resolve_safe_relative_path(base_dir: &Path, relative: &str) -> Result<PathBuf, AppError> {
+    let rel = Path::new(relative);
+    if rel.is_absolute() || relative.is_empty() {
+        return Err(AppError::Validation(format!(
+            "invalid relative file path: {relative}"
+        )));
+    }
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(_) => {}
+            _ => {
+                return Err(AppError::Validation(format!(
+                    "disallowed path component in: {relative}"
+                )));
+            }
+        }
+    }
+    Ok(base_dir.join(rel))
+}
+
+fn resource_dir(root: &Path, resource_type: &str, id: &str) -> Result<PathBuf, AppError> {
+    validate_segment(resource_type, "resource type")?;
+    validate_segment(id, "resource id")?;
+    Ok(root.join(resource_type).join(id))
+}
+
+fn resource_key(resource_type: &str, id: &str) -> String {
+    format!("{resource_type}/{id}")
+}
+
+pub fn compute_file_sha256(path: &Path) -> Result<String, AppError> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read_bytes = file.read(&mut buffer)?;
+        if read_bytes == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read_bytes]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn dir_size_bytes(dir: &Path) -> u64 {
+    if !dir.exists() {
+        return 0;
+    }
+    let mut total = 0u64;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                total = total.saturating_add(dir_size_bytes(&path));
+            } else if let Ok(meta) = entry.metadata() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+fn dir_has_any_entries(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .map(|mut it| it.next().is_some())
+        .unwrap_or(false)
+}
+
+fn verify_file_list(base_dir: &Path, files: &[ManifestFile]) -> Result<bool, AppError> {
+    if files.is_empty() {
+        return Ok(false);
+    }
+    for file in files {
+        let path = resolve_safe_relative_path(base_dir, &file.name)?;
+        if !path.is_file() {
+            return Ok(false);
+        }
+        let actual = compute_file_sha256(&path)?;
+        if !actual.eq_ignore_ascii_case(&file.sha256) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn read_receipt(dir: &Path) -> Option<LocalResourceReceipt> {
+    let receipt_path = dir.join(RECEIPT_FILENAME);
+    let raw = fs::read_to_string(receipt_path).ok()?;
+    serde_json::from_str::<LocalResourceReceipt>(&raw).ok()
+}
+
+pub fn evaluate_resource_status(
+    resources_root: &Path,
+    resource: &ManifestResource,
+) -> Result<ResourceStatusDto, AppError> {
+    let dir = resource_dir(resources_root, &resource.resource_type, &resource.id)?;
+    let total_size: u64 = resource.files.iter().map(|f| f.size).sum();
+    let bytes_on_disk = dir_size_bytes(&dir);
+
+    let mut installed_version: Option<String> = None;
+    let status = if !dir.exists() || !dir_has_any_entries(&dir) {
+        ResourceInstallStatus::NotDownloaded
+    } else if let Some(receipt) = read_receipt(&dir) {
+        let receipt_files_valid = verify_file_list(&dir, &receipt.files).unwrap_or(false);
+        if receipt_files_valid {
+            installed_version = Some(receipt.version.clone());
+            let manifest_files_valid =
+                receipt.version == resource.version && verify_file_list(&dir, &resource.files).unwrap_or(false);
+            if manifest_files_valid {
+                ResourceInstallStatus::Verified
+            } else if receipt.version != resource.version {
+                ResourceInstallStatus::UpdateAvailable
+            } else {
+                ResourceInstallStatus::Incomplete
+            }
+        } else if verify_file_list(&dir, &resource.files).unwrap_or(false) {
+            installed_version = Some(resource.version.clone());
+            ResourceInstallStatus::Verified
+        } else {
+            ResourceInstallStatus::Incomplete
+        }
+    } else if verify_file_list(&dir, &resource.files).unwrap_or(false) {
+        installed_version = Some(resource.version.clone());
+        ResourceInstallStatus::Verified
+    } else {
+        ResourceInstallStatus::Incomplete
+    };
+
+    Ok(ResourceStatusDto {
+        id: resource.id.clone(),
+        resource_type: resource.resource_type.clone(),
+        name_ar: resource.name_ar.clone(),
+        description_ar: resource.description_ar.clone(),
+        version: resource.version.clone(),
+        installed_version,
+        archive: resource.archive,
+        total_size,
+        bytes_on_disk,
+        status,
+        files: resource.files.clone(),
+        archive_url: resource.archive_url.clone(),
+        archive_sha256: resource.archive_sha256.clone(),
+        archive_size: resource.archive_size,
+    })
+}
+
+pub fn scan_local_resources_offline(resources_root: &Path) -> Result<Vec<ResourceStatusDto>, AppError> {
+    if !resources_root.exists() {
+        return Ok(Vec::new());
+    }
+
+    let mut results = Vec::new();
+    for type_entry in fs::read_dir(resources_root)?.flatten() {
+        let type_path = type_entry.path();
+        if !type_path.is_dir() {
+            continue;
+        }
+        for id_entry in fs::read_dir(&type_path)?.flatten() {
+            let id_path = id_entry.path();
+            if !id_path.is_dir() {
+                continue;
+            }
+            if let Some(receipt) = read_receipt(&id_path) {
+                let valid = verify_file_list(&id_path, &receipt.files).unwrap_or(false);
+                let total_size = receipt.files.iter().map(|f| f.size).sum();
+                let bytes_on_disk = dir_size_bytes(&id_path);
+                results.push(ResourceStatusDto {
+                    id: receipt.id,
+                    resource_type: receipt.resource_type,
+                    name_ar: receipt.name_ar,
+                    description_ar: receipt.description_ar,
+                    version: receipt.version.clone(),
+                    installed_version: if valid { Some(receipt.version) } else { None },
+                    archive: false,
+                    total_size,
+                    bytes_on_disk,
+                    status: if valid {
+                        ResourceInstallStatus::Verified
+                    } else {
+                        ResourceInstallStatus::Incomplete
+                    },
+                    files: receipt.files,
+                    archive_url: None,
+                    archive_sha256: None,
+                    archive_size: None,
+                });
+            }
+        }
+    }
+
+    results.sort_by(|a, b| a.resource_type.cmp(&b.resource_type).then(a.id.cmp(&b.id)));
+    Ok(results)
+}
+
+fn is_verified_mushaf(resources_root: &Path, mushaf_id: &str) -> Result<bool, AppError> {
+    if mushaf_id == DEFAULT_MUSHAF_ID {
+        return Ok(true);
+    }
+    let dir = resource_dir(resources_root, "mushaf", mushaf_id)?;
+    let Some(receipt) = read_receipt(&dir) else {
+        return Ok(false);
+    };
+    verify_file_list(&dir, &receipt.files)
+}
+
+pub fn extract_zip_archive(archive_path: &Path, target_dir: &Path) -> Result<(), AppError> {
+    let file = File::open(archive_path)?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| AppError::Validation(format!("invalid zip archive: {e}")))?;
+
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| AppError::Validation(format!("failed reading zip entry: {e}")))?;
+        let Some(enclosed) = entry.enclosed_name() else {
+            return Err(AppError::Validation(
+                "zip archive contains unsafe path traversal".to_string(),
+            ));
+        };
+        let out_path = target_dir.join(enclosed);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path)?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut out_file = File::create(&out_path)?;
+            io::copy(&mut entry, &mut out_file)?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn download_single_file_with_resume<F>(
+    client: &reqwest::Client,
+    url: &str,
+    part_path: &Path,
+    expected_sha256: &str,
+    token: &CancellationToken,
+    mut on_chunk: F,
+) -> Result<(), AppError>
+where
+    F: FnMut(u64),
+{
+    if let Some(parent) = part_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    let existing_len = tokio::fs::metadata(part_path)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(0);
+
+    let mut req = client.get(url);
+    if existing_len > 0 {
+        req = req.header(RANGE, format!("bytes={existing_len}-"));
+    }
+
+    let response = req
+        .send()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?;
+
+    let status = response.status();
+    let (mut file, mut downloaded) = if status == StatusCode::PARTIAL_CONTENT && existing_len > 0 {
+        let f = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(part_path)
+            .await?;
+        (f, existing_len)
+    } else if status.is_success() {
+        let f = tokio::fs::File::create(part_path).await?;
+        (f, 0u64)
+    } else if status == StatusCode::RANGE_NOT_SATISFIABLE && existing_len > 0 {
+        // File may already be completely downloaded in `.part`; proceed to hash check.
+        let actual = compute_file_sha256(part_path)?;
+        if actual.eq_ignore_ascii_case(expected_sha256) {
+            on_chunk(existing_len);
+            return Ok(());
+        }
+        return Err(AppError::Validation(format!(
+            "SHA-256 mismatch on resumed file: expected {expected_sha256}, got {actual}"
+        )));
+    } else {
+        return Err(AppError::Network(format!(
+            "unexpected HTTP status {status} for {url}"
+        )));
+    };
+
+    on_chunk(downloaded);
+    let mut stream = response.bytes_stream();
+
+    loop {
+        tokio::select! {
+            _ = token.cancelled() => {
+                file.flush().await?;
+                return Err(AppError::Cancelled);
+            }
+            next = stream.next() => {
+                match next {
+                    Some(Ok(chunk)) => {
+                        file.write_all(&chunk).await?;
+                        downloaded = downloaded.saturating_add(chunk.len() as u64);
+                        on_chunk(downloaded);
+                    }
+                    Some(Err(e)) => {
+                        file.flush().await?;
+                        return Err(AppError::Network(e.to_string()));
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+
+    file.flush().await?;
+    drop(file);
+
+    let actual = compute_file_sha256(part_path)?;
+    if !actual.eq_ignore_ascii_case(expected_sha256) {
+        return Err(AppError::Validation(format!(
+            "SHA-256 mismatch: expected {expected_sha256}, got {actual}"
+        )));
+    }
+
+    Ok(())
+}
+
+fn remove_part_files_recursive(dir: &Path) -> Result<(), AppError> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().and_then(|n| n.to_str()) == Some(UPDATE_STAGING_DIR) {
+                fs::remove_dir_all(&path)?;
+            } else {
+                remove_part_files_recursive(&path)?;
+            }
+        } else if let Some(name) = path.file_name().and_then(|n| n.to_str())
+            && name.ends_with(PART_SUFFIX)
+        {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn fetch_resources_manifest(
+    manifest_url: String,
+    app: AppHandle,
+) -> Result<Vec<ResourceStatusDto>, AppError> {
+    let client = reqwest::Client::new();
+    let manifest: Manifest = client
+        .get(&manifest_url)
+        .send()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?
+        .error_for_status()
+        .map_err(|e| AppError::Network(e.to_string()))?
+        .json()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?;
+
+    let root = resources_root_dir(&app)?;
+    let mut statuses = Vec::with_capacity(manifest.resources.len());
+    for resource in &manifest.resources {
+        statuses.push(evaluate_resource_status(&root, resource)?);
+    }
+    Ok(statuses)
+}
+
+#[tauri::command]
+pub fn inspect_local_resources(
+    manifest: Option<Manifest>,
+    app: AppHandle,
+) -> Result<Vec<ResourceStatusDto>, AppError> {
+    let root = resources_root_dir(&app)?;
+    if let Some(m) = manifest {
+        let mut statuses = Vec::with_capacity(m.resources.len());
+        for resource in &m.resources {
+            statuses.push(evaluate_resource_status(&root, resource)?);
+        }
+        Ok(statuses)
+    } else {
+        scan_local_resources_offline(&root)
+    }
+}
+
+#[tauri::command]
+pub async fn download_resource(
+    resource: ManifestResource,
+    app: AppHandle,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<ResourceStatusDto, AppError> {
+    let root = resources_root_dir(&app)?;
+    let target_dir = resource_dir(&root, &resource.resource_type, &resource.id)?;
+    let key = resource_key(&resource.resource_type, &resource.id);
+    let token = registry.register(&key)?;
+
+    let is_update = read_receipt(&target_dir)
+        .map(|r| r.version != resource.version)
+        .unwrap_or(false);
+    let staging_base = if is_update {
+        target_dir.join(UPDATE_STAGING_DIR)
+    } else {
+        target_dir.clone()
+    };
+
+    let client = reqwest::Client::new();
+    let total_files = resource.files.len().max(1);
+    let total_bytes: u64 = if resource.archive {
+        resource
+            .archive_size
+            .unwrap_or_else(|| resource.files.iter().map(|f| f.size).sum())
+    } else {
+        resource.files.iter().map(|f| f.size).sum()
+    };
+
+    let result: Result<(), AppError> = async {
+        tokio::fs::create_dir_all(&staging_base).await?;
+
+        if resource.archive {
+            let archive_url = resource.archive_url.as_deref().ok_or_else(|| {
+                AppError::Validation("archive resource missing archive_url".to_string())
+            })?;
+            let archive_sha = resource.archive_sha256.as_deref().ok_or_else(|| {
+                AppError::Validation("archive resource missing archive_sha256".to_string())
+            })?;
+            let archive_part = staging_base.join(format!("archive.zip{PART_SUFFIX}"));
+
+            download_single_file_with_resume(
+                &client,
+                archive_url,
+                &archive_part,
+                archive_sha,
+                &token,
+                |downloaded| {
+                    let _ = app.emit(
+                        PROGRESS_EVENT_NAME,
+                        ResourceDownloadProgress {
+                            resource_id: resource.id.clone(),
+                            resource_type: resource.resource_type.clone(),
+                            file_name: "archive.zip".to_string(),
+                            file_index: 0,
+                            total_files: 1,
+                            bytes_downloaded: downloaded,
+                            total_bytes,
+                            state: "downloading".to_string(),
+                        },
+                    );
+                },
+            )
+            .await?;
+
+            extract_zip_archive(&archive_part, &staging_base)?;
+            let _ = fs::remove_file(&archive_part);
+
+            if !verify_file_list(&staging_base, &resource.files)? {
+                return Err(AppError::Validation(
+                    "extracted archive files failed SHA-256 verification".to_string(),
+                ));
+            }
+        } else {
+            let mut completed_bytes = 0u64;
+            for (idx, file) in resource.files.iter().enumerate() {
+                let final_path = resolve_safe_relative_path(&staging_base, &file.name)?;
+                if final_path.is_file()
+                    && compute_file_sha256(&final_path)
+                        .map(|h| h.eq_ignore_ascii_case(&file.sha256))
+                        .unwrap_or(false)
+                {
+                    completed_bytes = completed_bytes.saturating_add(file.size);
+                    continue;
+                }
+
+                let part_path = PathBuf::from(format!("{}{PART_SUFFIX}", final_path.display()));
+                let base_bytes = completed_bytes;
+
+                download_single_file_with_resume(
+                    &client,
+                    &file.download_url,
+                    &part_path,
+                    &file.sha256,
+                    &token,
+                    |file_downloaded| {
+                        let _ = app.emit(
+                            PROGRESS_EVENT_NAME,
+                            ResourceDownloadProgress {
+                                resource_id: resource.id.clone(),
+                                resource_type: resource.resource_type.clone(),
+                                file_name: file.name.clone(),
+                                file_index: idx,
+                                total_files,
+                                bytes_downloaded: base_bytes.saturating_add(file_downloaded),
+                                total_bytes,
+                                state: "downloading".to_string(),
+                            },
+                        );
+                    },
+                )
+                .await?;
+
+                fs::rename(&part_path, &final_path)?;
+                completed_bytes = completed_bytes.saturating_add(file.size);
+            }
+        }
+
+        if is_update {
+            let old_files: HashSet<String> = read_receipt(&target_dir)
+                .map(|r| r.files.into_iter().map(|f| f.name).collect())
+                .unwrap_or_default();
+            let new_files: HashSet<String> =
+                resource.files.iter().map(|f| f.name.clone()).collect();
+
+            for file in &resource.files {
+                let src = resolve_safe_relative_path(&staging_base, &file.name)?;
+                let dst = resolve_safe_relative_path(&target_dir, &file.name)?;
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::rename(&src, &dst)?;
+            }
+
+            for stale in old_files.difference(&new_files) {
+                if let Ok(stale_path) = resolve_safe_relative_path(&target_dir, stale) {
+                    let _ = fs::remove_file(stale_path);
+                }
+            }
+            let _ = fs::remove_dir_all(&staging_base);
+        }
+
+        let receipt = LocalResourceReceipt {
+            id: resource.id.clone(),
+            resource_type: resource.resource_type.clone(),
+            name_ar: resource.name_ar.clone(),
+            description_ar: resource.description_ar.clone(),
+            version: resource.version.clone(),
+            files: resource.files.clone(),
+        };
+        let receipt_json = serde_json::to_string_pretty(&receipt)?;
+        let receipt_tmp = target_dir.join(format!("{RECEIPT_FILENAME}.tmp"));
+        fs::write(&receipt_tmp, receipt_json)?;
+        fs::rename(&receipt_tmp, target_dir.join(RECEIPT_FILENAME))?;
+
+        let _ = app.emit(
+            PROGRESS_EVENT_NAME,
+            ResourceDownloadProgress {
+                resource_id: resource.id.clone(),
+                resource_type: resource.resource_type.clone(),
+                file_name: String::new(),
+                file_index: total_files,
+                total_files,
+                bytes_downloaded: total_bytes,
+                total_bytes,
+                state: "verified".to_string(),
+            },
+        );
+
+        Ok(())
+    }
+    .await;
+
+    registry.clear(&key);
+    result?;
+    evaluate_resource_status(&root, &resource)
+}
+
+#[tauri::command]
+pub fn pause_resource_download(
+    resource_type: String,
+    id: String,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<(), AppError> {
+    validate_segment(&resource_type, "resource type")?;
+    validate_segment(&id, "resource id")?;
+    let key = resource_key(&resource_type, &id);
+    registry.cancel(&key)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_resource_download(
+    resource_type: String,
+    id: String,
+    app: AppHandle,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<(), AppError> {
+    let root = resources_root_dir(&app)?;
+    let dir = resource_dir(&root, &resource_type, &id)?;
+    let key = resource_key(&resource_type, &id);
+    registry.cancel(&key)?;
+    remove_part_files_recursive(&dir)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_resource(
+    resource_type: String,
+    id: String,
+    app: AppHandle,
+    registry: State<'_, DownloadRegistry>,
+    db: State<'_, Mutex<Connection>>,
+) -> Result<(), AppError> {
+    let root = resources_root_dir(&app)?;
+    let dir = resource_dir(&root, &resource_type, &id)?;
+    let key = resource_key(&resource_type, &id);
+    registry.cancel(&key)?;
+
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+
+    if resource_type == "mushaf" {
+        let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+        let active = get_active_mushaf_impl(&conn)?;
+        if active == id {
+            set_active_mushaf_impl(&conn, DEFAULT_MUSHAF_ID)?;
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_active_mushaf(db: State<'_, Mutex<Connection>>) -> Result<String, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    get_active_mushaf_impl(&conn)
+}
+
+#[tauri::command]
+pub fn set_active_mushaf(
+    mushaf_id: String,
+    app: AppHandle,
+    db: State<'_, Mutex<Connection>>,
+) -> Result<String, AppError> {
+    let trimmed = mushaf_id.trim();
+    if trimmed != DEFAULT_MUSHAF_ID {
+        let root = resources_root_dir(&app)?;
+        if !is_verified_mushaf(&root, trimmed)? {
+            return Err(AppError::Validation(format!(
+                "mushaf resource '{trimmed}' is not installed and verified"
+            )));
+        }
+    }
+
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    set_active_mushaf_impl(&conn, trimmed)?;
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+pub fn read_resource_page(
+    mushaf_id: String,
+    page: u16,
+    app: AppHandle,
+) -> Result<tauri::ipc::Response, AppError> {
+    if !(MIN_PAGE..=MAX_PAGE).contains(&page) {
+        return Err(AppError::Validation(format!(
+            "page must be between {MIN_PAGE} and {MAX_PAGE}, got {page}"
+        )));
+    }
+    let root = resources_root_dir(&app)?;
+    let dir = resource_dir(&root, "mushaf", &mushaf_id)?;
+    let file_path = dir.join(format!("{page:03}.qvp"));
+    if !file_path.is_file() {
+        return Err(AppError::NotFound(format!(
+            "mushaf page {page:03}.qvp not found for '{mushaf_id}'"
+        )));
+    }
+    let bytes = fs::read(&file_path)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("matloo_res_test_{tag}_{nanos}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    fn sha256_bytes(data: &[u8]) -> String {
+        let mut h = Sha256::new();
+        h.update(data);
+        hex::encode(h.finalize())
+    }
+
+    #[test]
+    fn evaluate_status_transitions_cleanly_across_filesystem_states() {
+        let root = temp_test_dir("states");
+        let payload = b"qvp-page-001-bytes";
+        let hash = sha256_bytes(payload);
+
+        let resource_v1 = ManifestResource {
+            id: "warsh_madani".to_string(),
+            resource_type: "mushaf".to_string(),
+            name_ar: "مصحف ورش".to_string(),
+            description_ar: String::new(),
+            version: "1.0.0".to_string(),
+            archive: false,
+            archive_url: None,
+            archive_sha256: None,
+            archive_size: None,
+            files: vec![ManifestFile {
+                name: "001.qvp".to_string(),
+                download_url: "https://example.com/001.qvp".to_string(),
+                sha256: hash.clone(),
+                size: payload.len() as u64,
+            }],
+        };
+
+        // 1. Not downloaded
+        let s0 = evaluate_resource_status(&root, &resource_v1).expect("eval not downloaded");
+        assert_eq!(s0.status, ResourceInstallStatus::NotDownloaded);
+
+        // 2. Partial/corrupt file -> Incomplete
+        let dir = resource_dir(&root, "mushaf", "warsh_madani").expect("dir");
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("001.qvp"), b"corrupt").expect("write corrupt");
+        let s1 = evaluate_resource_status(&root, &resource_v1).expect("eval incomplete");
+        assert_eq!(s1.status, ResourceInstallStatus::Incomplete);
+
+        // 3. Valid file + receipt -> Verified
+        fs::write(dir.join("001.qvp"), payload).expect("write valid");
+        let receipt = LocalResourceReceipt {
+            id: resource_v1.id.clone(),
+            resource_type: resource_v1.resource_type.clone(),
+            name_ar: resource_v1.name_ar.clone(),
+            description_ar: String::new(),
+            version: "1.0.0".to_string(),
+            files: resource_v1.files.clone(),
+        };
+        fs::write(
+            dir.join(RECEIPT_FILENAME),
+            serde_json::to_string(&receipt).expect("serialize receipt"),
+        )
+        .expect("write receipt");
+        let s2 = evaluate_resource_status(&root, &resource_v1).expect("eval verified");
+        assert_eq!(s2.status, ResourceInstallStatus::Verified);
+        assert_eq!(s2.installed_version.as_deref(), Some("1.0.0"));
+
+        // 4. Newer manifest version -> UpdateAvailable
+        let mut resource_v2 = resource_v1.clone();
+        resource_v2.version = "1.1.0".to_string();
+        let s3 = evaluate_resource_status(&root, &resource_v2).expect("eval update");
+        assert_eq!(s3.status, ResourceInstallStatus::UpdateAvailable);
+        assert_eq!(s3.installed_version.as_deref(), Some("1.0.0"));
+
+        // 5. Offline scan discovers verified resource
+        let offline = scan_local_resources_offline(&root).expect("offline scan");
+        assert_eq!(offline.len(), 1);
+        assert_eq!(offline[0].id, "warsh_madani");
+        assert_eq!(offline[0].status, ResourceInstallStatus::Verified);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_path_traversal_segments_and_relative_paths() {
+        assert!(validate_segment("../etc", "id").is_err());
+        assert!(validate_segment("a/b", "id").is_err());
+        assert!(resolve_safe_relative_path(Path::new("/tmp"), "../secret.db").is_err());
+        assert!(resolve_safe_relative_path(Path::new("/tmp"), "001.mp3").is_ok());
+    }
+
+    #[test]
+    fn extract_zip_archive_unpacks_valid_files() {
+        let root = temp_test_dir("zip");
+        let zip_path = root.join("pack.zip");
+        let out_dir = root.join("out");
+        fs::create_dir_all(&out_dir).expect("mkdir out");
+
+        {
+            let file = File::create(&zip_path).expect("create zip");
+            let mut writer = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            writer.start_file("001.qvp", opts).expect("start file");
+            writer.write_all(b"hello-qvp").expect("write zip body");
+            writer.finish().expect("finish zip");
+        }
+
+        extract_zip_archive(&zip_path, &out_dir).expect("extract zip");
+        assert_eq!(
+            fs::read(out_dir.join("001.qvp")).expect("read extracted"),
+            b"hello-qvp"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

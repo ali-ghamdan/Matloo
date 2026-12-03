@@ -20,6 +20,12 @@ pub enum AppError {
 
     #[error("not found: {0}")]
     NotFound(String),
+
+    #[error("network error: {0}")]
+    Network(String),
+
+    #[error("operation cancelled")]
+    Cancelled,
 }
 
 impl serde::Serialize for AppError {
