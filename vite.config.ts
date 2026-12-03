@@ -4,7 +4,20 @@ import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 import path from "node:path";
 
-function readQuranLabEnv(rootDir: string): { key: string; appId: string } {
+function pickFirstNonEmpty(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+  }
+  return "";
+}
+
+function readQuranLabEnv(rootDir: string): {
+  webKey: string;
+  appId: string;
+} {
   const fileValues: Record<string, string> = {};
   const envFilePath = path.resolve(rootDir, ".env.quranlab");
 
@@ -31,9 +44,18 @@ function readQuranLabEnv(rootDir: string): { key: string; appId: string } {
     }
   }
 
+  const webKey = pickFirstNonEmpty(
+    process.env.QURANLAB_KEY_WEB,
+    fileValues.QURANLAB_KEY_WEB,
+  );
+  const appId = pickFirstNonEmpty(
+    process.env.QURANLAB_APP_ID,
+    fileValues.QURANLAB_APP_ID,
+  );
+
   return {
-    key: process.env.QURANLAB_KEY ?? fileValues.QURANLAB_KEY ?? "",
-    appId: process.env.QURANLAB_APP_ID ?? fileValues.QURANLAB_APP_ID ?? "",
+    webKey,
+    appId,
   };
 }
 
@@ -57,7 +79,7 @@ export default defineConfig({
   },
   plugins: [react(), tailwindcss()],
   define: {
-    __QURANLAB_KEY__: JSON.stringify(quranLabEnv.key),
+    __QURANLAB_KEY_WEB__: JSON.stringify(quranLabEnv.webKey),
     __QURANLAB_APP_ID__: JSON.stringify(quranLabEnv.appId),
     __APP_VERSION__: JSON.stringify(appVersion),
   },

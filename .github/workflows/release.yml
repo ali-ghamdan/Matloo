@@ -207,6 +207,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos-latest' && (secrets.APPLE_SIGNING_IDENTITY || '-') || '' }}
+          QURANLAB_KEY_WEB: ${{ secrets.QURANLAB_KEY_WEB }}
           QURANLAB_KEY: ${{ secrets.QURANLAB_KEY }}
           QURANLAB_APP_ID: ${{ secrets.QURANLAB_APP_ID }}
           QURANLAB_DESKTOP_KEY: ${{ secrets.QURANLAB_DESKTOP_KEY }}

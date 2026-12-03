@@ -79,7 +79,7 @@ let referenceReady = false;
 
 function getCredentials(): { key: string; appId: string } {
   return {
-    key: __QURANLAB_KEY__.trim(),
+    key: __QURANLAB_KEY_WEB__.trim(),
     appId: __QURANLAB_APP_ID__.trim(),
   };
 }
@@ -103,7 +103,7 @@ export function getTajweedClient(): Promise<TajweedClient> {
   if (!key) {
     return Promise.reject(
       new Error(
-        "QURANLAB_KEY is not configured. Add it to .env.quranlab before initializing TajweedFormer.",
+        "QURANLAB_KEY_WEB is not configured. Add it to .env.quranlab before initializing TajweedFormer.",
       ),
     );
   }
@@ -531,7 +531,7 @@ export function mapTajweedErrorToArabic(error: unknown): TajweedUserError {
           code: error.code,
           titleAr: "مفتاح Quran Lab غير صالح",
           messageAr:
-            "تعذّر التحقق من مفتاح التشغيل (QURANLAB_KEY). تأكد من صلاحية المفتاح في ملف .env.quranlab.",
+            "تعذّر التحقق من مفتاح التشغيل (QURANLAB_KEY_WEB). تأكد من صلاحية المفتاح في ملف .env.quranlab.",
           retryable: false,
           docsUrl,
         };
@@ -606,7 +606,7 @@ export function mapTajweedErrorToArabic(error: unknown): TajweedUserError {
       code: "missing_key",
       titleAr: "مفتاح التسميع غير مهيّأ",
       messageAr:
-        "أضف QURANLAB_KEY إلى ملف .env.quranlab في جذر المشروع لتفعيل التسميع الذكي.",
+        "أضف QURANLAB_KEY_WEB إلى ملف .env.quranlab في جذر المشروع لتفعيل التسميع الذكي.",
       retryable: false,
       docsUrl: "https://sdk.quranlab.ai/docs/quickstart/web",
     };

@@ -245,7 +245,9 @@ export function useTasmeeSession(
   const checkModelStatus = useCallback(async () => {
     if (!isTajweedFormerConfigured()) {
       setModelStatus("error");
-      setModelError(mapTajweedErrorToArabic(new Error("Missing QURANLAB_KEY")));
+      setModelError(
+        mapTajweedErrorToArabic(new Error("Missing QURANLAB_KEY_WEB")),
+      );
       return;
     }
 

@@ -5,7 +5,7 @@ Operating rules for agents working on **Matloo (متلو)** (`ali-ghamdan/Matloo
 ## Stack
 
 * Tauri v2 (Rust, desktop only: Windows/macOS/Linux) · Vite + React + TypeScript · Tailwind CSS v4 + `shadcn/ui` · `@quran.ws/engine` (bundled Hafs ~26 MB) · SQLite (`rusqlite`, WAL mode)
-* Local AI Tasmee' (v0.2): `@quran-lab/tajweedformer@4.0.3` (TajweedFormer v4 Web SDK, `https://sdk.quranlab.ai/docs/quickstart/web`) · credentials in git-ignored `.env.quranlab` (`QURANLAB_KEY`, `QURANLAB_APP_ID`)
+* Local AI Tasmee' (v0.2): `@quran-lab/tajweedformer@4.0.3` (TajweedFormer v4 Web SDK, `https://sdk.quranlab.ai/docs/quickstart/web`) · credentials in git-ignored `.env.quranlab` (`QURANLAB_KEY` for Windows/Linux native, `QURANLAB_KEY_WEB` for Web npm package, `QURANLAB_APP_ID`)
 
 ## Required Skills
 
@@ -15,7 +15,7 @@ Operating rules for agents working on **Matloo (متلو)** (`ali-ghamdan/Matloo
 ## Non-Obvious Invariants
 
 * **Offline-first core, Arabic-only RTL, dark theme only:** Zero runtime network requests on launch or during normal reading. Initialize `TajweedClient` lazily only when the user explicitly opens/starts Tasmee' (the SDK downloads ~55.5 MB once and caches it for offline reuse). Keep `<html lang="ar" dir="rtl">` and `<DirectionProvider direction="rtl">`. Do not add light mode or a theme switcher.
-* **Secrets hygiene (`.env.quranlab`):** `QURANLAB_KEY` and `QURANLAB_APP_ID` live exclusively in git-ignored `.env.quranlab` (locally) or CI secrets. Never hardcode, log, or commit keys.
+* **Secrets hygiene (`.env.quranlab`):** `QURANLAB_KEY`, `QURANLAB_KEY_WEB`, and `QURANLAB_APP_ID` live exclusively in git-ignored `.env.quranlab` (locally) or CI secrets. Never hardcode, log, or commit keys.
 * **NPL-1.3 compliance:** Never extract, decrypt, convert, copy, or bundle TajweedFormer v4 model files outside `@quran-lab/tajweedformer`. Never present AI output as an authoritative religious ruling—always show a clear study-aid disclaimer in Tasmee' UI.
 * **Responsive 1-Page / 2-Page (no manual toggle):** Small width (`< 1024px`) renders **1-Page** continuous vertical scroll **locked at 100% scale**. Large width (`>= 1024px`) renders **2-Page paginated** RTL spreads (odd right, even left; `←` next 2 pages, `→` previous 2 pages).
 * **Main-screen rules:** Custom slim `40px` Tauri titlebar (`Right`: OS controls + sidebar toggle; `Center`: search with Verses & Hizb/Rub' tabs; `Left`: bookmark & Tasmee' triggers). Sidebar **floats** over the right edge without pushing or reflowing the Mushaf. Editable page number (`1–604`) sits **under each page** inside a custom Quranic border.

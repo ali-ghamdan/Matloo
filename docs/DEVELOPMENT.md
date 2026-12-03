@@ -73,8 +73,8 @@ cp .env.quranlab.example .env.quranlab
 
 | Variable | Used By | Notes |
 | :--- | :--- | :--- |
-| `QURANLAB_KEY` | Web SDK fallback (`vite.config.ts`) & native fallback | Required for `@quran-lab/tajweedformer` Web SDK; native backend falls back to this if `QURANLAB_DESKTOP_KEY` is unset. |
-| `QURANLAB_DESKTOP_KEY` | Native `tajweedformer-c` (`src-tauri/src/tajweed/mod.rs`) | Preferred key for native Linux/Windows `x86_64` backend. |
+| `QURANLAB_KEY` | Native `tajweedformer-c` (`src-tauri/src/tajweed/mod.rs`) | Required key for Windows and Linux (`x86_64`) native backend (`QURANLAB_DESKTOP_KEY` is also accepted as an override). |
+| `QURANLAB_KEY_WEB` | Web npm package `@quran-lab/tajweedformer` (`vite.config.ts`) | Required key for the TajweedFormer Web SDK (used on macOS and web). |
 | `QURANLAB_APP_ID` | Both | Optional override; native backend defaults to `com.matloo.app`. |
 
 Never commit `.env.quranlab` or embed keys in source files.
