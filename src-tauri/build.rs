@@ -15,6 +15,8 @@ fn main() {
         println!("cargo:rustc-link-lib=dylib=tajweedformer");
         println!("cargo:rustc-link-arg=-Wl,-rpath,{lib_dir}");
         println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/../lib/Matloo/vendor/lib");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/../lib/Matloo");
         println!("cargo:rerun-if-changed=vendor/lib/libtajweedformer.so");
     }
 

@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Matloo",
+  "mainBinaryName": "matloo",
   "version": "0.3.1",
   "identifier": "com.matloo.app",
   "build": {
@@ -34,16 +35,26 @@
     "copyright": "Copyright (c) 2026 Ali Ghamdan",
     "license": "Waqf-2.0",
     "licenseFile": "../LICENSE",
-    "shortDescription": "Offline-first Arabic Hafs Quran reader",
-    "longDescription": "Matloo (متلو) is an offline-first desktop Quran reader (Hafs) with responsive 1-page and 2-page RTL reading, dual-mode bookmarks, and normalized Arabic search.",
+    "shortDescription": "قارئ القرآن الكريم لسطح المكتب يعمل دون إنترنت مع التسميع الذكي المحلي",
+    "longDescription": "متلو هو قارئ للقرآن الكريم لسطح المكتب يعمل دون إنترنت بواجهة عربية داكنة، مع عرض صفحة أو صفحتين، وعلامات مرجعية، وبحث عربي، وتسميع ذكي محلي.",
     "resources": [],
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/matloo.desktop.hbs"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/matloo.desktop.hbs"
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "10.15",
       "entitlements": "Entitlements.plist"
