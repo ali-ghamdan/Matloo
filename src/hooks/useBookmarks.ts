@@ -28,7 +28,7 @@ export interface UseBookmarksResult {
   ) => Promise<void>;
 }
 
-export function useBookmarks(): UseBookmarksResult {
+export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
   const [bookmarks, setBookmarks] = useState<BookmarkWithItems[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(() => isTauri());
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function useBookmarks(): UseBookmarksResult {
     }
 
     try {
-      const list = await listBookmarksIpc();
+      const list = await listBookmarksIpc(resourceId);
       setBookmarks(list);
       setError(null);
     } catch {
@@ -48,7 +48,7 @@ export function useBookmarks(): UseBookmarksResult {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [resourceId]);
 
   useEffect(() => {
     if (!isTauri()) {
@@ -56,7 +56,7 @@ export function useBookmarks(): UseBookmarksResult {
     }
 
     let cancelled = false;
-    listBookmarksIpc()
+    listBookmarksIpc(resourceId)
       .then((list) => {
         if (!cancelled) {
           setBookmarks(list);
@@ -74,16 +74,16 @@ export function useBookmarks(): UseBookmarksResult {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [resourceId]);
 
   const createBookmark = useCallback(
     async (input: CreateBookmarkInput): Promise<BookmarkWithItems> => {
-      const created = await createBookmarkIpc(input);
+      const created = await createBookmarkIpc(input, resourceId);
       setBookmarks((prev) => [created, ...prev]);
       setError(null);
       return created;
     },
-    [],
+    [resourceId],
   );
 
   const updateBookmark = useCallback(
@@ -110,11 +110,11 @@ export function useBookmarks(): UseBookmarksResult {
         return;
       }
       await assignSingleBookmarkIpc(target);
-      const list = await listBookmarksIpc();
+      const list = await listBookmarksIpc(resourceId);
       setBookmarks(list);
       setError(null);
     },
-    [],
+    [resourceId],
   );
 
   const toggleMultiBookmarkForAyahs = useCallback(
@@ -149,11 +149,11 @@ export function useBookmarks(): UseBookmarksResult {
         });
       }
 
-      const list = await listBookmarksIpc();
+      const list = await listBookmarksIpc(resourceId);
       setBookmarks(list);
       setError(null);
     },
-    [bookmarks],
+    [bookmarks, resourceId],
   );
 
   return {

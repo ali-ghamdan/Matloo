@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   BookmarkIcon,
   CopyIcon,
+  FolderDownIcon,
   MicIcon,
   MinusIcon,
   PanelRightIcon,
@@ -27,10 +28,12 @@ export interface TitlebarProps {
   isBookmarksActive: boolean;
   isTasmeeActive?: boolean;
   isTajweedEnabled?: boolean;
+  isTasmeeDisabled?: boolean;
   onToggleSidebar: () => void;
   onOpenBookmarks: () => void;
   onOpenTasmee: () => void;
   onToggleTajweed: () => void;
+  onOpenResources: () => void;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
@@ -42,10 +45,12 @@ export function Titlebar({
   isBookmarksActive,
   isTasmeeActive = false,
   isTajweedEnabled = false,
+  isTasmeeDisabled = false,
   onToggleSidebar,
   onOpenBookmarks,
   onOpenTasmee,
   onToggleTajweed,
+  onOpenResources,
   searchQuery = "",
   onSearchQueryChange,
   onSelectSearchVerse,
@@ -260,6 +265,7 @@ export function Titlebar({
                 variant="ghost"
                 size="icon-sm"
                 onClick={onOpenTasmee}
+                disabled={isTasmeeDisabled}
                 aria-label="التسميع الذكي المحلي"
                 aria-pressed={isTasmeeActive}
                 className={cn(
@@ -271,7 +277,29 @@ export function Titlebar({
           >
             <MicIcon />
           </TooltipTrigger>
-          <TooltipContent side="bottom">التسميع الذكي</TooltipContent>
+          <TooltipContent side="bottom">
+            {isTasmeeDisabled
+              ? "التسميع الذكي متاح للمصحف الافتراضي فقط حالياً"
+              : "التسميع الذكي"}
+          </TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onOpenResources}
+                aria-label="إدارة الموارد"
+                className="text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <FolderDownIcon />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">إدارة الموارد</TooltipContent>
         </Tooltip>
 
         <Tooltip>

@@ -1,5 +1,6 @@
 import { QvpEngine, type QvpPage } from "@quran.ws/engine";
 import qvpWasmUrl from "@quran.ws/engine/qvp_ffi.wasm?url";
+import { readResourcePage } from "@/lib/ipc";
 
 export const MUSHAF_MIN_PAGE = 1;
 export const MUSHAF_MAX_PAGE = 604;
@@ -21,6 +22,7 @@ interface CachedPageEntry {
 let enginePromise: Promise<QvpEngine> | null = null;
 let engineInstance: QvpEngine | null = null;
 let usageCounter = 0;
+let activeMushafId = "hafs";
 
 const pageCache = new Map<number, CachedPageEntry>();
 const pendingPages = new Map<number, Promise<QvpPage>>();
@@ -35,6 +37,23 @@ export function clampMushafPage(page: number): number {
 export function formatPageFileName(page: number): string {
   const safePage = clampMushafPage(page);
   return `${String(safePage).padStart(3, "0")}.qvp`;
+}
+
+export function getEngineActiveMushaf(): string {
+  return activeMushafId;
+}
+
+export function setEngineActiveMushaf(mushafId: string): void {
+  const normalized = mushafId.trim() || "hafs";
+  if (normalized === activeMushafId) {
+    return;
+  }
+  activeMushafId = normalized;
+  for (const entry of pageCache.values()) {
+    entry.page.free();
+  }
+  pageCache.clear();
+  pendingPages.clear();
 }
 
 export function getQuranEngine(): Promise<QvpEngine> {
@@ -85,6 +104,7 @@ function evictUnusedPages(): void {
  */
 export async function acquireMushafPage(pageNumber: number): Promise<QvpPage> {
   const safePage = clampMushafPage(pageNumber);
+  const targetMushafId = activeMushafId;
 
   const cached = pageCache.get(safePage);
   if (cached) {
@@ -96,16 +116,20 @@ export async function acquireMushafPage(pageNumber: number): Promise<QvpPage> {
   let loader = pendingPages.get(safePage);
   if (!loader) {
     loader = (async () => {
-      const [engine, response] = await Promise.all([
-        getQuranEngine(),
-        fetch(`/mushaf/${formatPageFileName(safePage)}`),
-      ]);
-      if (!response.ok) {
-        throw new Error(
-          `Failed to load local Mushaf page ${safePage} (${response.status})`,
-        );
+      const engine = await getQuranEngine();
+      let bytes: Uint8Array;
+      if (targetMushafId === "hafs") {
+        const response = await fetch(`/mushaf/${formatPageFileName(safePage)}`);
+        if (!response.ok) {
+          throw new Error(
+            `Failed to load local Mushaf page ${safePage} (${response.status})`,
+          );
+        }
+        bytes = new Uint8Array(await response.arrayBuffer());
+      } else {
+        bytes = await readResourcePage(targetMushafId, safePage);
       }
-      const bytes = new Uint8Array(await response.arrayBuffer());
+
       const page = engine.loadPage(bytes);
       page.setDefaultColor(MUSHAF_INK_HEX);
       page.buildPaths();

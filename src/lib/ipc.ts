@@ -13,6 +13,7 @@ export interface BookmarkItem {
 
 export interface BookmarkWithItems {
   id: number;
+  resourceId: string;
   name: string;
   type: BookmarkType;
   color: string;
@@ -53,17 +54,23 @@ export function setLastPage(page: number): Promise<void> {
   return invoke<void>("set_last_page", { page });
 }
 
-export function listBookmarks(): Promise<BookmarkWithItems[]> {
-  return invoke<BookmarkWithItems[]>("list_bookmarks");
+export function listBookmarks(
+  resourceId?: string,
+): Promise<BookmarkWithItems[]> {
+  return invoke<BookmarkWithItems[]>("list_bookmarks", {
+    resourceId: resourceId ?? null,
+  });
 }
 
 export function createBookmark(
   input: CreateBookmarkInput,
+  resourceId?: string,
 ): Promise<BookmarkWithItems> {
   return invoke<BookmarkWithItems>("create_bookmark", {
     name: input.name,
     bookmarkType: input.bookmarkType,
     color: input.color,
+    resourceId: resourceId ?? null,
   });
 }
 
@@ -457,4 +464,118 @@ export function nativeTajweedReportRecited(
     ayahTo,
     outcome: outcome ?? null,
   });
+}
+
+export type ResourceInstallStatus =
+  | "verified"
+  | "update_available"
+  | "incomplete"
+  | "not_downloaded";
+
+export interface ManifestFile {
+  name: string;
+  download_url: string;
+  sha256: string;
+  size: number;
+}
+
+export interface ManifestResource {
+  id: string;
+  type: string;
+  name_ar: string;
+  description_ar: string;
+  version: string;
+  archive: boolean;
+  archive_url?: string | null;
+  archive_sha256?: string | null;
+  archive_size?: number | null;
+  files: ManifestFile[];
+}
+
+export interface ResourceStatusDto {
+  id: string;
+  type: string;
+  nameAr: string;
+  descriptionAr: string;
+  version: string;
+  installedVersion: string | null;
+  archive: boolean;
+  totalSize: number;
+  bytesOnDisk: number;
+  status: ResourceInstallStatus;
+  files: ManifestFile[];
+  archiveUrl: string | null;
+  archiveSha256: string | null;
+  archiveSize: number | null;
+}
+
+export interface ResourceDownloadProgress {
+  resourceId: string;
+  resourceType: string;
+  fileName: string;
+  fileIndex: number;
+  totalFiles: number;
+  bytesDownloaded: number;
+  totalBytes: number;
+  state: string;
+}
+
+export function fetchResourcesManifest(
+  manifestUrl: string,
+): Promise<ResourceStatusDto[]> {
+  return invoke<ResourceStatusDto[]>("fetch_resources_manifest", {
+    manifestUrl,
+  });
+}
+
+export function inspectLocalResources(): Promise<ResourceStatusDto[]> {
+  return invoke<ResourceStatusDto[]>("inspect_local_resources", {
+    manifest: null,
+  });
+}
+
+export function downloadResource(
+  resource: ManifestResource,
+): Promise<ResourceStatusDto> {
+  return invoke<ResourceStatusDto>("download_resource", { resource });
+}
+
+export function pauseResourceDownload(
+  resourceType: string,
+  id: string,
+): Promise<void> {
+  return invoke<void>("pause_resource_download", { resourceType, id });
+}
+
+export function cancelResourceDownload(
+  resourceType: string,
+  id: string,
+): Promise<void> {
+  return invoke<void>("cancel_resource_download", { resourceType, id });
+}
+
+export function deleteResource(
+  resourceType: string,
+  id: string,
+): Promise<void> {
+  return invoke<void>("delete_resource", { resourceType, id });
+}
+
+export function getActiveMushaf(): Promise<string> {
+  return invoke<string>("get_active_mushaf");
+}
+
+export function setActiveMushaf(mushafId: string): Promise<string> {
+  return invoke<string>("set_active_mushaf", { mushafId });
+}
+
+export async function readResourcePage(
+  mushafId: string,
+  page: number,
+): Promise<Uint8Array> {
+  const buffer = await invoke<ArrayBuffer>("read_resource_page", {
+    mushafId,
+    page,
+  });
+  return new Uint8Array(buffer);
 }

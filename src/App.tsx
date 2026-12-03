@@ -11,6 +11,7 @@ import {
   FloatingSidebar,
   type SidebarTab,
 } from "@/components/sidebar/FloatingSidebar";
+import { ResourcesDialog } from "@/components/resources/ResourcesDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
 import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
 import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
@@ -29,7 +30,9 @@ import {
   type CopyableAyahEntry,
 } from "@/lib/ayah-copy";
 import {
+  getActiveMushaf,
   getLastPage,
+  setActiveMushaf,
   setLastPage,
 } from "@/lib/ipc";
 import {
@@ -41,6 +44,7 @@ import {
   clampMushafPage,
   MUSHAF_MIN_PAGE,
   releaseMushafPage,
+  setEngineActiveMushaf,
 } from "@/lib/quran-engine";
 
 const SAVE_DEBOUNCE_MS = 200;
@@ -69,6 +73,8 @@ async function writeTextToClipboard(text: string): Promise<void> {
 function App() {
   const { mode, spreadPageWidth, spreadPageHeight } = useReadingMode();
   const [currentPage, setCurrentPage] = useState<number>(MUSHAF_MIN_PAGE);
+  const [activeMushafId, setActiveMushafId] = useState<string>("hafs");
+  const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
@@ -94,7 +100,7 @@ function App() {
     deleteBookmark,
     assignSingleBookmark,
     toggleMultiBookmarkForAyahs,
-  } = useBookmarks();
+  } = useBookmarks(activeMushafId);
   const {
     selectedAyahs,
     selectedAyahKeySet,
@@ -110,11 +116,16 @@ function App() {
   useEffect(() => {
     let cancelled = false;
 
-    getLastPage()
-      .then((savedPage) => {
+    Promise.all([
+      getLastPage().catch(() => MUSHAF_MIN_PAGE),
+      getActiveMushaf().catch(() => "hafs"),
+    ])
+      .then(([savedPage, savedMushaf]) => {
         if (cancelled) {
           return;
         }
+        setEngineActiveMushaf(savedMushaf);
+        setActiveMushafId(savedMushaf);
         const safePage = clampMushafPage(savedPage);
         lastPersistedPageRef.current = safePage;
         setCurrentPage(safePage);
@@ -224,12 +235,30 @@ function App() {
   const tasmee = useTasmeeSession(handlePageJump);
 
   const handleOpenTasmee = useCallback(() => {
+    if (activeMushafId !== "hafs") {
+      return;
+    }
     setIsTasmeeSetupOpen(true);
     void tasmee.refreshHistory();
     if (tasmee.modelStatus === "idle") {
       void tasmee.checkModelStatus();
     }
-  }, [tasmee]);
+  }, [activeMushafId, tasmee]);
+
+  const handleActivateMushaf = useCallback(
+    async (nextMushafId: string) => {
+      const resolved = await setActiveMushaf(nextMushafId);
+      if (resolved !== "hafs" && tasmee.isActive) {
+        await tasmee.stopSession();
+      }
+      setEngineActiveMushaf(resolved);
+      setActiveMushafId(resolved);
+      clearSelection();
+      setHighlightedAyah(null);
+      setJumpToken((token) => token + 1);
+    },
+    [clearSelection, tasmee],
+  );
 
   const handleSelectSearchVerse = useCallback(
     (result: VerseSearchResult) => {
@@ -387,10 +416,12 @@ function App() {
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
           isTajweedEnabled={isTajweedEnabled}
+          isTasmeeDisabled={activeMushafId !== "hafs"}
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
           onToggleTajweed={handleToggleTajweed}
+          onOpenResources={() => setIsResourcesOpen(true)}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           onSelectSearchVerse={handleSelectSearchVerse}
@@ -423,6 +454,7 @@ function App() {
             </div>
           ) : mode === "spread" ? (
             <MushafSpreadView
+              key={activeMushafId}
               currentPage={currentPage}
               pageWidth={spreadPageWidth}
               pageHeight={spreadPageHeight}
@@ -449,6 +481,7 @@ function App() {
             />
           ) : (
             <MushafSinglePageView
+              key={activeMushafId}
               currentPage={currentPage}
               jumpToken={jumpToken}
               highlightedAyah={highlightedAyah}
@@ -574,6 +607,19 @@ function App() {
           ayahs={imageExportAyahs}
           mushafDisabledTajweedFamilies={disabledTajweedFamilies}
           onClose={() => setImageExportAyahs(null)}
+        />
+
+        <ResourcesDialog
+          open={isResourcesOpen}
+          activeMushafId={activeMushafId}
+          tasmeeModelStatus={tasmee.modelStatus}
+          tasmeeDownloadProgress={tasmee.downloadProgress}
+          tasmeeStorage={tasmee.storageSummary}
+          onOpenChange={setIsResourcesOpen}
+          onActivateMushaf={handleActivateMushaf}
+          onDownloadTasmeeModel={() => void tasmee.downloadModel()}
+          onRemoveTasmeeModel={() => void tasmee.clearCachedModel()}
+          onCheckTasmeeModel={() => void tasmee.checkModelStatus()}
         />
       </div>
     </TooltipProvider>
