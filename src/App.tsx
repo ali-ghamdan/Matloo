@@ -221,6 +221,7 @@ function App() {
         surah: target.surah,
         ayah: target.ayah,
         page: safePage,
+        wordNumber: target.wordNumber,
         token: nextToken,
       });
       setJumpToken((token) => token + 1);
@@ -232,7 +233,7 @@ function App() {
     setHighlightedAyah((prev) => (prev?.token === token ? null : prev));
   }, []);
 
-  const tasmee = useTasmeeSession(handlePageJump);
+  const tasmee = useTasmeeSession(handleJumpToAyah);
 
   const handleOpenTasmee = useCallback(() => {
     if (activeMushafId !== "hafs") {
@@ -601,6 +602,7 @@ function App() {
             void tasmee.dismissFlag(key, ruleClass)
           }
           onJumpToAyah={handleJumpToAyah}
+          onFocusWord={handleJumpToAyah}
         />
 
         <CopyAsImageDialog

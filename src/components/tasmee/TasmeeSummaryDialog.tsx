@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { QvpSummaryVerseCanvas } from "@/components/tasmee/QvpSummaryVerseCanvas";
 import { SURAHS } from "@/data/quran-metadata";
 import {
@@ -31,7 +32,8 @@ export interface TasmeeSummaryDialogProps {
   summary: TasmeeSessionSummary | null;
   onClose: () => void;
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
-  onJumpToAyah: (target: { surah: number; ayah: number; page: number }) => void;
+  onJumpToAyah: (target: AyahTeleportTarget) => void;
+  onFocusWord?: (target: AyahTeleportTarget) => void;
 }
 
 function formatArabicDuration(seconds: number): string {
@@ -45,15 +47,84 @@ function formatArabicDuration(seconds: number): string {
   return `${toArabicNumbers(mins)}:${toArabicNumbers(secsPadded)}`;
 }
 
+interface ActivePlaybackWord {
+  wordKey: string;
+  ayahKey: string;
+  surah: number;
+  ayah: number;
+  wordNumber: number;
+  page: number;
+}
+
+function findActivePlaybackWord(
+  summary: TasmeeSessionSummary | null,
+  isPlaying: boolean,
+  playbackMs: number,
+): ActivePlaybackWord | null {
+  if (!summary || (!isPlaying && playbackMs <= 0)) {
+    return null;
+  }
+  let latestStarted: (ActivePlaybackWord & { startMs: number }) | null = null;
+
+  for (const ayah of summary.ayahs) {
+    const ayahKey = `${ayah.surah}:${ayah.ayah}`;
+    for (const w of ayah.words) {
+      if (w.startMs === undefined || w.endMs === undefined) {
+        continue;
+      }
+      if (playbackMs >= w.startMs && playbackMs <= w.endMs) {
+        return {
+          wordKey: w.wordKey,
+          ayahKey,
+          surah: ayah.surah,
+          ayah: ayah.ayah,
+          wordNumber: w.wordNumber,
+          page: ayah.page,
+        };
+      }
+      if (
+        w.startMs <= playbackMs &&
+        (!latestStarted || w.startMs >= latestStarted.startMs)
+      ) {
+        latestStarted = {
+          wordKey: w.wordKey,
+          ayahKey,
+          surah: ayah.surah,
+          ayah: ayah.ayah,
+          wordNumber: w.wordNumber,
+          page: ayah.page,
+          startMs: w.startMs,
+        };
+      }
+    }
+  }
+
+  if (!latestStarted) {
+    return null;
+  }
+  return {
+    wordKey: latestStarted.wordKey,
+    ayahKey: latestStarted.ayahKey,
+    surah: latestStarted.surah,
+    ayah: latestStarted.ayah,
+    wordNumber: latestStarted.wordNumber,
+    page: latestStarted.page,
+  };
+}
+
 export function TasmeeSummaryDialog({
   summary,
   onClose,
   onDismissFlag,
   onJumpToAyah,
+  onFocusWord,
 }: TasmeeSummaryDialogProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const clipEndMsRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const ayahCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const lastSyncedWordKeyRef = useRef<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
@@ -95,24 +166,56 @@ export function TasmeeSummaryDialog({
     return map;
   }, [flagsByWordKey]);
 
-  const activePlaybackWordKey = useMemo(() => {
-    if (!summary || !isPlaying) {
-      return null;
-    }
-    for (const ayah of summary.ayahs) {
-      for (const w of ayah.words) {
-        if (
-          w.startMs !== undefined &&
-          w.endMs !== undefined &&
-          playbackMs >= w.startMs &&
-          playbackMs <= w.endMs
-        ) {
-          return w.wordKey;
-        }
+  const activePlaybackWord = useMemo(
+    () => findActivePlaybackWord(summary, isPlaying, playbackMs),
+    [summary, isPlaying, playbackMs],
+  );
+
+  const activePlaybackWordKey = activePlaybackWord?.wordKey ?? null;
+
+  const scrollTimelineToWord = useCallback(
+    (ayahKey: string, wordOffset?: { top: number; bottom: number }) => {
+      const container = listScrollRef.current;
+      const card = ayahCardRefs.current.get(ayahKey);
+      if (!container || !card) {
+        return;
       }
+      const containerRect = container.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      const cardTopInScroll =
+        cardRect.top - containerRect.top + container.scrollTop;
+      const targetCenter = wordOffset
+        ? cardTopInScroll + (wordOffset.top + wordOffset.bottom) / 2 + 28
+        : cardTopInScroll + cardRect.height / 2;
+      const desiredTop = Math.max(
+        0,
+        targetCenter - container.clientHeight / 2,
+      );
+      const currentTop = container.scrollTop;
+      if (Math.abs(desiredTop - currentTop) > 24) {
+        container.scrollTo({ top: desiredTop, behavior: "smooth" });
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!activePlaybackWord) {
+      lastSyncedWordKeyRef.current = null;
+      return;
     }
-    return null;
-  }, [isPlaying, playbackMs, summary]);
+    if (lastSyncedWordKeyRef.current === activePlaybackWord.wordKey) {
+      return;
+    }
+    lastSyncedWordKeyRef.current = activePlaybackWord.wordKey;
+    scrollTimelineToWord(activePlaybackWord.ayahKey);
+    onFocusWord?.({
+      surah: activePlaybackWord.surah,
+      ayah: activePlaybackWord.ayah,
+      page: activePlaybackWord.page,
+      wordNumber: activePlaybackWord.wordNumber,
+    });
+  }, [activePlaybackWord, onFocusWord, scrollTimelineToWord]);
 
   // Reset playback state when dialog closes.
   const handleClose = useCallback(() => {
@@ -122,6 +225,7 @@ export function TasmeeSummaryDialog({
     setHoveredWord(null);
     setSelectedWord(null);
     clipEndMsRef.current = null;
+    lastSyncedWordKeyRef.current = null;
     onClose();
   }, [onClose]);
 
@@ -309,7 +413,10 @@ export function TasmeeSummaryDialog({
           </div>
         )}
 
-        <div className="max-h-96 space-y-4 overflow-y-auto pe-1">
+        <div
+          ref={listScrollRef}
+          className="max-h-96 space-y-4 overflow-y-auto pe-1"
+        >
           {summary.ayahs.length === 0 ? (
             <div className="rounded-lg border border-border bg-muted/20 p-4 text-center text-sm text-muted-foreground">
               لا توجد تفاصيل آيات محفوظة لهذه الجلسة.
@@ -322,11 +429,22 @@ export function TasmeeSummaryDialog({
               const ayahFlags = ayah.words.flatMap(
                 (w) => flagsByWordKey.get(w.wordKey) ?? [],
               );
+              const ayahKey = `${ayah.surah}:${ayah.ayah}`;
+              const isActiveAyah = activePlaybackWord?.ayahKey === ayahKey;
 
               return (
                 <div
-                  key={`${ayah.surah}:${ayah.ayah}`}
-                  className="rounded-lg border border-border bg-card p-3"
+                  key={ayahKey}
+                  ref={(node) => {
+                    if (node) {
+                      ayahCardRefs.current.set(ayahKey, node);
+                    } else {
+                      ayahCardRefs.current.delete(ayahKey);
+                    }
+                  }}
+                  className={`rounded-lg border bg-card p-3 transition-colors ${
+                    isActiveAyah ? "border-primary/60" : "border-border"
+                  }`}
                 >
                   <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
                     <span>
@@ -354,6 +472,9 @@ export function TasmeeSummaryDialog({
                       flagsByWordKey={primaryFlagByWordKey}
                       activePlaybackWordKey={activePlaybackWordKey}
                       selectedWordKey={selectedWord?.wordKey ?? null}
+                      onActiveWordRect={({ top, bottom }) =>
+                        scrollTimelineToWord(ayahKey, { top, bottom })
+                      }
                       onHoverFlagWord={(wordKey, anchor) => {
                         if (wordKey && anchor) {
                           setHoveredWord({ wordKey, ...anchor });

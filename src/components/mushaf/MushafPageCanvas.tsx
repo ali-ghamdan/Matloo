@@ -35,8 +35,21 @@ export interface MushafPageCanvasProps {
   width: number;
   height: number;
   highlightedAyahKey?: string | null;
+  highlightedWordNumber?: number | null;
   highlightedAyahToken?: number | null;
   onHighlightComplete?: (token: number) => void;
+  onFocusTargetRect?: (info: {
+    page: number;
+    token: number;
+    top: number;
+    bottom: number;
+  }) => void;
+  onActiveTasmeeWordRect?: (info: {
+    page: number;
+    wordKey: string;
+    top: number;
+    bottom: number;
+  }) => void;
   isTajweedEnabled?: boolean;
   disabledTajweedFamilies?: ReadonlySet<string>;
   onToggleTajweedFamily?: (familyId: string) => void;
@@ -161,8 +174,11 @@ export function MushafPageCanvas({
   width,
   height,
   highlightedAyahKey = null,
+  highlightedWordNumber = null,
   highlightedAyahToken = null,
   onHighlightComplete,
+  onFocusTargetRect,
+  onActiveTasmeeWordRect,
   isTajweedEnabled = false,
   disabledTajweedFamilies,
   onToggleTajweedFamily,
@@ -188,6 +204,8 @@ export function MushafPageCanvas({
   const pageRef = useRef<QvpPage | null>(null);
   const viewRef = useRef<QvpView | null>(null);
   const shineHandleRef = useRef<number | null>(null);
+  const lastReportedFocusTokenRef = useRef<number | null>(null);
+  const lastReportedTasmeeWordRef = useRef<string | null>(null);
   const tajweedHandlesRef = useRef<number[]>([]);
   const tajweedSpansRef = useRef<Map<number, AppliedTajweedSpan[]>>(new Map());
   const hoverTimerRef = useRef<number | null>(null);
@@ -503,6 +521,26 @@ export function MushafPageCanvas({
       bookmarkColorsByAyah,
       selectedAyahKeySet,
     );
+
+    if (
+      tasmeeOverlay?.active &&
+      tasmeeOverlay.activeWordKey &&
+      activeWordIndexOnPage >= 0 &&
+      lastReportedTasmeeWordRef.current !== tasmeeOverlay.activeWordKey
+    ) {
+      const box = page.wordBoundsView(activeWordIndexOnPage);
+      if (box.y1 > box.y0) {
+        lastReportedTasmeeWordRef.current = tasmeeOverlay.activeWordKey;
+        onActiveTasmeeWordRect?.({
+          page: safePage,
+          wordKey: tasmeeOverlay.activeWordKey,
+          top: box.y0,
+          bottom: box.y1,
+        });
+      }
+    } else if (!tasmeeOverlay?.active) {
+      lastReportedTasmeeWordRef.current = null;
+    }
   }, [
     status,
     safePage,
@@ -514,6 +552,7 @@ export function MushafPageCanvas({
     selectedAyahKeySet,
     bookmarkColorsByAyah,
     tajweedRevision,
+    onActiveTasmeeWordRect,
   ]);
 
   // Layer 1: Transient teleport shine animation that fades out automatically.
@@ -535,6 +574,51 @@ export function MushafPageCanvas({
       return;
     }
 
+    const parsedAyah = parseAyahKey(highlightedAyahKey);
+    const targetWordIndex =
+      parsedAyah && highlightedWordNumber != null
+        ? page.findWord(
+            parsedAyah.surah,
+            parsedAyah.ayah,
+            highlightedWordNumber,
+          )
+        : -1;
+    const highlightTarget: string | number[] =
+      targetWordIndex >= 0 ? [targetWordIndex] : highlightedAyahKey;
+    const showAyahMarkShine = targetWordIndex < 0;
+
+    if (lastReportedFocusTokenRef.current !== highlightedAyahToken) {
+      lastReportedFocusTokenRef.current = highlightedAyahToken;
+      if (targetWordIndex >= 0) {
+        const box = page.wordBoundsView(targetWordIndex);
+        if (box.y1 > box.y0) {
+          onFocusTargetRect?.({
+            page: safePage,
+            token: highlightedAyahToken,
+            top: box.y0,
+            bottom: box.y1,
+          });
+        }
+      } else if (parsedAyah) {
+        let minY = Number.POSITIVE_INFINITY;
+        let maxY = Number.NEGATIVE_INFINITY;
+        for (const frag of page.ayahs) {
+          if (frag.surah === parsedAyah.surah && frag.ayah === parsedAyah.ayah) {
+            minY = Math.min(minY, view.offsetY + view.scale * frag.y0);
+            maxY = Math.max(maxY, view.offsetY + view.scale * frag.y1);
+          }
+        }
+        if (Number.isFinite(minY) && maxY > minY) {
+          onFocusTargetRect?.({
+            page: safePage,
+            token: highlightedAyahToken,
+            top: minY,
+            bottom: maxY,
+          });
+        }
+      }
+    }
+
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const clearShineHandle = () => {
       if (shineHandleRef.current !== null) {
@@ -550,7 +634,7 @@ export function MushafPageCanvas({
     if (prefersReducedMotion) {
       clearShineHandle();
       const reducedBand = withHexAlpha(SHINE_BASE_HEX, toAlphaHex(0.28));
-      shineHandleRef.current = page.highlight(highlightedAyahKey, {
+      shineHandleRef.current = page.highlight(highlightTarget, {
         mode: "band",
         band: reducedBand,
         layer: 1,
@@ -563,7 +647,9 @@ export function MushafPageCanvas({
         dpr,
         bookmarkColorsByAyah,
         selectedAyahKeySet,
-        { ayahKey: highlightedAyahKey, color: reducedBand },
+        showAyahMarkShine
+          ? { ayahKey: highlightedAyahKey, color: reducedBand }
+          : null,
       );
 
       const timerId = window.setTimeout(() => {
@@ -611,12 +697,14 @@ export function MushafPageCanvas({
       let shineOverlay: { ayahKey: string; color: string } | null = null;
       if (alpha > 0.005) {
         const bandColor = withHexAlpha(SHINE_BASE_HEX, toAlphaHex(alpha));
-        shineHandleRef.current = page.highlight(highlightedAyahKey, {
+        shineHandleRef.current = page.highlight(highlightTarget, {
           mode: "band",
           band: bandColor,
           layer: 1,
         });
-        shineOverlay = { ayahKey: highlightedAyahKey, color: bandColor };
+        if (showAyahMarkShine) {
+          shineOverlay = { ayahKey: highlightedAyahKey, color: bandColor };
+        }
       }
       renderer.draw(page, viewRef.current, dpr);
       drawAyahMarkHighlights(
@@ -667,8 +755,10 @@ export function MushafPageCanvas({
     status,
     safePage,
     highlightedAyahKey,
+    highlightedWordNumber,
     highlightedAyahToken,
     onHighlightComplete,
+    onFocusTargetRect,
     width,
     height,
     tasmeeOverlay,
@@ -677,6 +767,7 @@ export function MushafPageCanvas({
     selectedAyahKeySet,
     bookmarkColorsByAyah,
     tajweedRevision,
+    onActiveTasmeeWordRect,
   ]);
 
   const resolveAyahAtClientPoint = useCallback(

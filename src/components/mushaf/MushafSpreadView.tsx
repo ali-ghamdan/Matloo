@@ -133,6 +133,11 @@ export function MushafSpreadView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              highlightedWordNumber={
+                highlightedAyah?.page === rightPage
+                  ? (highlightedAyah.wordNumber ?? null)
+                  : null
+              }
               highlightedAyahToken={
                 highlightedAyah?.page === rightPage ? highlightedAyah.token : null
               }
@@ -184,6 +189,11 @@ export function MushafSpreadView({
               highlightedAyahKey={
                 highlightedAyah?.page === leftPage
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
+                  : null
+              }
+              highlightedWordNumber={
+                highlightedAyah?.page === leftPage
+                  ? (highlightedAyah.wordNumber ?? null)
                   : null
               }
               highlightedAyahToken={

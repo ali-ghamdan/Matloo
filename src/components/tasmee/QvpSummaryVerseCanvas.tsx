@@ -22,6 +22,11 @@ export interface QvpSummaryVerseCanvasProps {
   flagsByWordKey: ReadonlyMap<string, TasmeeFlagItem>;
   activePlaybackWordKey: string | null;
   selectedWordKey: string | null;
+  onActiveWordRect?: (info: {
+    wordKey: string;
+    top: number;
+    bottom: number;
+  }) => void;
   onHoverFlagWord: (
     wordKey: string | null,
     anchor?: { x: number; y: number },
@@ -56,6 +61,7 @@ export function QvpSummaryVerseCanvas({
   flagsByWordKey,
   activePlaybackWordKey,
   selectedWordKey,
+  onActiveWordRect,
   onHoverFlagWord,
   onSelectFlagWord,
   onJumpToAyah,
@@ -364,7 +370,26 @@ export function QvpSummaryVerseCanvas({
       draws: styledDraws,
     });
     ctx.restore();
-  }, [renderRev, activePlaybackWordKey, selectedWordKey, flagsByWordKey]);
+
+    if (activePlaybackWordKey && onActiveWordRect) {
+      const activeRect = wordRects.find(
+        (wr) => wr.wordKey === activePlaybackWordKey,
+      );
+      if (activeRect) {
+        onActiveWordRect({
+          wordKey: activeRect.wordKey,
+          top: activeRect.y,
+          bottom: activeRect.y + activeRect.h,
+        });
+      }
+    }
+  }, [
+    renderRev,
+    activePlaybackWordKey,
+    selectedWordKey,
+    flagsByWordKey,
+    onActiveWordRect,
+  ]);
 
   const hitTestFlaggedWord = (
     clientX: number,
@@ -417,7 +442,14 @@ export function QvpSummaryVerseCanvas({
         className="cursor-pointer rounded-md p-1.5 text-right font-serif text-xl leading-[2.45] transition-colors hover:bg-muted/30"
       >
         {ayah.words.map((w) => (
-          <span key={w.wordKey} className="me-1.5">
+          <span
+            key={w.wordKey}
+            className={`me-1.5 ${
+              w.wordKey === activePlaybackWordKey
+                ? "rounded bg-primary/25 px-1 text-primary ring-1 ring-primary"
+                : ""
+            }`}
+          >
             {w.textUthmani || "—"}
           </span>
         ))}

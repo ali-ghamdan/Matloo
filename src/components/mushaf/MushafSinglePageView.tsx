@@ -24,6 +24,7 @@ export interface HighlightedAyahTarget {
   surah: number;
   ayah: number;
   page: number;
+  wordNumber?: number;
   token: number;
 }
 
@@ -163,6 +164,53 @@ export function MushafSinglePageView({
     setWindowCenter((prev) => (prev === approxPage ? prev : approxPage));
   }, []);
 
+  const handleFocusTargetRect = useCallback(
+    ({ page, top, bottom }: { page: number; token: number; top: number; bottom: number }) => {
+      const container = scrollContainerRef.current;
+      if (!container) {
+        return;
+      }
+      const targetCenterY =
+        DESK_PADDING_Y + (clampMushafPage(page) - 1) * PAGE_STRIDE + (top + bottom) / 2;
+      const desiredScrollTop = Math.max(
+        0,
+        targetCenterY - container.clientHeight / 2,
+      );
+      programmaticTargetRef.current = clampMushafPage(page);
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+      }
+      programmaticTimerRef.current = window.setTimeout(() => {
+        programmaticTargetRef.current = null;
+        programmaticTimerRef.current = null;
+      }, 300);
+      container.scrollTo({ top: desiredScrollTop, behavior: "smooth" });
+    },
+    [],
+  );
+
+  const handleActiveTasmeeWordRect = useCallback(
+    ({ page, top, bottom }: { page: number; wordKey: string; top: number; bottom: number }) => {
+      const container = scrollContainerRef.current;
+      if (!container) {
+        return;
+      }
+      const pageTop = DESK_PADDING_Y + (clampMushafPage(page) - 1) * PAGE_STRIDE;
+      const absTop = pageTop + top;
+      const absBottom = pageTop + bottom;
+      const viewTop = container.scrollTop + 72;
+      const viewBottom = container.scrollTop + container.clientHeight - 168;
+      if (absTop < viewTop || absBottom > viewBottom) {
+        const desiredScrollTop = Math.max(
+          0,
+          (absTop + absBottom) / 2 - container.clientHeight * 0.4,
+        );
+        container.scrollTo({ top: desiredScrollTop, behavior: "smooth" });
+      }
+    },
+    [],
+  );
+
   const windowStart = Math.max(MUSHAF_MIN_PAGE, windowCenter - OVERSCAN_PAGES);
   const windowEnd = Math.min(MUSHAF_MAX_PAGE, windowCenter + OVERSCAN_PAGES);
 
@@ -287,10 +335,17 @@ export function MushafSinglePageView({
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`
                   : null
               }
+              highlightedWordNumber={
+                highlightedAyah?.page === page
+                  ? (highlightedAyah.wordNumber ?? null)
+                  : null
+              }
               highlightedAyahToken={
                 highlightedAyah?.page === page ? highlightedAyah.token : null
               }
               onHighlightComplete={onHighlightComplete}
+              onFocusTargetRect={handleFocusTargetRect}
+              onActiveTasmeeWordRect={handleActiveTasmeeWordRect}
               isTajweedEnabled={isTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={onToggleTajweedFamily}

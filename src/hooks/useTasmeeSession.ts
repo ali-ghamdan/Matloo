@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import type { TajweedHeads, TajweedSession } from "@quran-lab/tajweedformer";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { SURAHS } from "@/data/quran-metadata";
 import {
   createTasmeeSession,
@@ -154,7 +155,9 @@ export function getRuleLabelAr(ruleClass: string): string {
   return RULE_LABELS_AR[ruleClass] ?? ruleClass;
 }
 
-export function useTasmeeSession(onJumpToPage: (page: number) => void) {
+export function useTasmeeSession(
+  onJumpToAyah: (target: AyahTeleportTarget) => void,
+) {
   const [modelStatus, setModelStatus] = useState<ModelStatus>("idle");
   const [downloadProgress, setDownloadProgress] =
     useState<TajweedDownloadProgress | null>(null);
@@ -206,6 +209,8 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
   const pauseRequestedRef = useRef<boolean>(false);
   const stopRequestedRef = useRef<boolean>(false);
   const uthmanicWordsRef = useRef<Map<string, string>>(new Map());
+  const ayahPageMapRef = useRef<Map<string, number>>(new Map());
+  const lastFollowedPageRef = useRef<number | null>(null);
   const lastHandledEventSeqRef = useRef<number>(0);
   const startListeningTakeRef = useRef<
     ((slice: TasmeeReferenceSlice, config: TasmeeStartConfig) => Promise<void>) | null
@@ -570,6 +575,8 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
       setHeardText("");
       lastHandledEventSeqRef.current = 0;
       uthmanicWordsRef.current = new Map();
+      ayahPageMapRef.current = new Map();
+      lastFollowedPageRef.current = null;
       peeksCountRef.current = 0;
 
       try {
@@ -589,21 +596,25 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         });
 
         if (loadedSlice.ayahs.length > 0) {
-          getAyahTexts([...loadedSlice.ayahs])
-            .then((rows) => {
-              const map = new Map<string, string>();
-              for (const row of rows) {
-                const tokens = row.textDisplay
-                  .trim()
-                  .split(/\s+/)
-                  .filter((t) => t.length > 0);
-                for (let idx = 0; idx < tokens.length; idx += 1) {
-                  map.set(`${row.surah}:${row.ayah}:${idx + 1}`, tokens[idx]);
-                }
+          try {
+            const rows = await getAyahTexts([...loadedSlice.ayahs]);
+            const wordMap = new Map<string, string>();
+            const pageMap = new Map<string, number>();
+            for (const row of rows) {
+              pageMap.set(`${row.surah}:${row.ayah}`, row.page);
+              const tokens = row.textDisplay
+                .trim()
+                .split(/\s+/)
+                .filter((t) => t.length > 0);
+              for (let idx = 0; idx < tokens.length; idx += 1) {
+                wordMap.set(`${row.surah}:${row.ayah}:${idx + 1}`, tokens[idx]);
               }
-              uthmanicWordsRef.current = map;
-            })
-            .catch(() => {});
+            }
+            uthmanicWordsRef.current = wordMap;
+            ayahPageMapRef.current = pageMap;
+          } catch {
+            // Fall back to surah metadata if Hafs text lookup is unavailable.
+          }
         }
 
         const tracker = new TasmeeStreamTracker(loadedSlice, {
@@ -624,45 +635,89 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
           void recorder.start();
         }
 
+        const resolvedStartPage =
+          ayahPageMapRef.current.get(
+            `${config.startSurah}:${config.startAyah}`,
+          ) ??
+          config.startPage ??
+          SURAHS[config.startSurah - 1]?.startPage ??
+          1;
+        const resolvedEndPage =
+          ayahPageMapRef.current.get(`${config.endSurah}:${config.endAyah}`) ??
+          config.endPage;
+        const resolvedConfig: TasmeeStartConfig = {
+          ...config,
+          startPage: resolvedStartPage,
+          endPage: resolvedEndPage,
+        };
+
         setSlice(loadedSlice);
-        setActiveConfig(config);
+        setActiveConfig(resolvedConfig);
         setCursorSnapshot(tracker.snapshot());
         setIsActive(true);
 
-        const targetPage =
-          config.startPage ?? SURAHS[config.startSurah - 1]?.startPage ?? 1;
-        onJumpToPage(targetPage);
+        lastFollowedPageRef.current = resolvedStartPage;
+        onJumpToAyah({
+          surah: config.startSurah,
+          ayah: config.startAyah,
+          page: resolvedStartPage,
+          wordNumber: 1,
+        });
 
         if (isTauri()) {
           const rec = await createTasmeeSession({
-            mode: config.mode,
-            rangeType: config.rangeType,
-            startPage: config.startPage,
-            endPage: config.endPage,
-            startSurah: config.startSurah,
-            startAyah: config.startAyah,
-            endSurah: config.endSurah,
-            endAyah: config.endAyah,
+            mode: resolvedConfig.mode,
+            rangeType: resolvedConfig.rangeType,
+            startPage: resolvedConfig.startPage,
+            endPage: resolvedConfig.endPage,
+            startSurah: resolvedConfig.startSurah,
+            startAyah: resolvedConfig.startAyah,
+            endSurah: resolvedConfig.endSurah,
+            endAyah: resolvedConfig.endAyah,
             maskStyle:
-              config.mode === "follow_along" ? "none" : config.maskStyle,
-            sensitivity: config.sensitivity,
-            holdOnMistake: config.holdOnMistake,
-            detectTajweed: config.detectTajweed,
+              resolvedConfig.mode === "follow_along"
+                ? "none"
+                : resolvedConfig.maskStyle,
+            sensitivity: resolvedConfig.sensitivity,
+            holdOnMistake: resolvedConfig.holdOnMistake,
+            detectTajweed: resolvedConfig.detectTajweed,
           });
           sessionRecordIdRef.current = rec.id;
         } else {
           sessionRecordIdRef.current = null;
         }
 
-        void startListeningTake(loadedSlice, config);
+        void startListeningTake(loadedSlice, resolvedConfig);
       } catch (error: unknown) {
         setSessionError(mapTajweedErrorToArabic(error));
         setIsActive(false);
         setIsListening(false);
       }
     },
-    [onJumpToPage, startListeningTake],
+    [onJumpToAyah, startListeningTake],
   );
+
+  // Automatically teleport when the active Tasmee word crosses onto a new page.
+  useEffect(() => {
+    if (!isActive) {
+      lastFollowedPageRef.current = null;
+      return;
+    }
+    const activeWordKey = cursorSnapshot?.activeWordKey;
+    if (!activeWordKey) {
+      return;
+    }
+    const parts = activeWordKey.split(":").map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+      return;
+    }
+    const [surah, ayah, wordNumber] = parts;
+    const targetPage = ayahPageMapRef.current.get(`${surah}:${ayah}`);
+    if (targetPage !== undefined && targetPage !== lastFollowedPageRef.current) {
+      lastFollowedPageRef.current = targetPage;
+      onJumpToAyah({ surah, ayah, page: targetPage, wordNumber });
+    }
+  }, [cursorSnapshot?.activeWordKey, isActive, onJumpToAyah]);
 
   const pauseSession = useCallback(async () => {
     pauseRequestedRef.current = true;
@@ -784,6 +839,7 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         ayahs: buildSummaryAyahs(
           slice,
           uthmanicWordsRef.current,
+          ayahPageMapRef.current,
           snap?.wordStatuses ?? {},
           wordTimings,
         ),
@@ -1099,11 +1155,31 @@ export function useTasmeeSession(onJumpToPage: (page: number) => void) {
         ayahs: [],
       };
 
+      const baseSummary = parsed ?? fallbackSummary;
+      let hydratedAyahs = baseSummary.ayahs;
+      if (baseSummary.ayahs.length > 0) {
+        try {
+          const rows = await getAyahTexts(
+            baseSummary.ayahs.map((a) => ({ surah: a.surah, ayah: a.ayah })),
+          );
+          const pageByAyah = new Map(
+            rows.map((r) => [`${r.surah}:${r.ayah}`, r.page]),
+          );
+          hydratedAyahs = baseSummary.ayahs.map((a) => ({
+            ...a,
+            page: pageByAyah.get(`${a.surah}:${a.ayah}`) ?? a.page,
+          }));
+        } catch {
+          // Keep stored page numbers if lookup fails.
+        }
+      }
+
       const finalSummary: TasmeeSessionSummary = {
-        ...(parsed ?? fallbackSummary),
+        ...baseSummary,
         sessionId: review.session.id,
         audioUrl,
         audioMimeType: review.audioMimeType,
+        ayahs: hydratedAyahs,
       };
 
       setSummary((prev) => {
@@ -1234,6 +1310,7 @@ async function persistCalibratedFlag(
 function buildSummaryAyahs(
   slice: TasmeeReferenceSlice | null,
   uthmanicWords: ReadonlyMap<string, string>,
+  ayahPages: ReadonlyMap<string, number>,
   wordStatuses: Readonly<Record<string, LiveWordStatus>>,
   wordTimings: Readonly<Record<string, WordTimingSpan>>,
 ): TasmeeSummaryAyah[] {
@@ -1249,7 +1326,7 @@ function buildSummaryAyahs(
       entry = {
         surah: word.surah,
         ayah: word.ayah,
-        page: surahMeta?.startPage ?? 1,
+        page: ayahPages.get(ayahKey) ?? surahMeta?.startPage ?? 1,
         words: [],
       };
       byAyah.set(ayahKey, entry);

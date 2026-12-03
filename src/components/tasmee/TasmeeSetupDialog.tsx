@@ -108,7 +108,8 @@ export function TasmeeSetupDialog({
         clampedStart === 1 && clampedEnd === selectedSurah.ayahCount
           ? "surah"
           : "ayah_range",
-      startPage: selectedSurah.startPage ?? currentPage,
+      startPage:
+        clampedStart === 1 ? (selectedSurah.startPage ?? currentPage) : null,
       endPage: null,
       startSurah: selectedSurah.number,
       startAyah: clampedStart,

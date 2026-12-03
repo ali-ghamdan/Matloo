@@ -43,6 +43,7 @@ export interface AyahRefInput {
 export interface AyahTextResult {
   surah: number;
   ayah: number;
+  page: number;
   textDisplay: string;
 }
 
@@ -293,12 +294,22 @@ export async function getAyahTexts(
       results.push({
         surah: verse.sura_id,
         ayah: verse.aya_id,
+        page: verse.page_id,
         textDisplay: verse.uthmani,
       });
     }
   }
 
   return results;
+}
+
+export async function getAyahPage(
+  surah: number,
+  ayah: number,
+): Promise<number | null> {
+  const engine = await getHafsEngine();
+  const verse = engine.bySurahAyah.get(`${surah}:${ayah}`);
+  return verse ? verse.page_id : null;
 }
 
 export async function getAyahRange(

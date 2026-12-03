@@ -17,6 +17,7 @@ export interface AyahTeleportTarget {
   surah: number;
   ayah: number;
   page: number;
+  wordNumber?: number;
 }
 
 export interface HizbRubuTabProps {
