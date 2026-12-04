@@ -339,12 +339,12 @@ export function saveTasmeeSessionReview(
 
 export function saveTasmeeAudio(
   sessionId: number,
-  bytes: number[],
+  audioBase64: string,
   mimeType: string,
 ): Promise<void> {
   return invoke<void>("save_tasmee_audio", {
     sessionId,
-    bytes,
+    audioBase64,
     mimeType,
   });
 }

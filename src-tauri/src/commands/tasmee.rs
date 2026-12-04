@@ -1031,9 +1031,14 @@ pub fn save_tasmee_audio(
     app: tauri::AppHandle,
     db: State<'_, Mutex<Connection>>,
     session_id: i64,
-    bytes: Vec<u8>,
+    audio_base64: String,
     mime_type: String,
 ) -> Result<(), AppError> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&audio_base64)
+        .map_err(|e| AppError::Validation(format!("invalid base64 audio: {e}")))?;
+
     let dir = app
         .path()
         .app_data_dir()
