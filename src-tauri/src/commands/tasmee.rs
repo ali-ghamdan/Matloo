@@ -1041,9 +1041,10 @@ pub fn save_tasmee_audio(
 
     let dir = app
         .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Validation(format!("cannot resolve app data dir: {e}")))?
-        .join("tasmee_audio");
+        .config_dir()
+        .map_err(|e| AppError::Validation(format!("cannot resolve config dir: {e}")))?
+        .join("matloo")
+        .join("sessions");
     fs::create_dir_all(&dir)?;
 
     let ext = audio_extension_for_mime(&mime_type);

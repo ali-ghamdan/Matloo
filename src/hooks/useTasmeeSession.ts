@@ -3,16 +3,28 @@ import { isTauri } from "@tauri-apps/api/core";
 import type { TajweedHeads, TajweedSession } from "@quran-lab/tajweedformer";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { SURAHS } from "@/data/quran-metadata";
-import type {
-  TasmeeMaskStyle,
-  TasmeeMode,
-  TasmeeRangeType,
-  TasmeeSensitivity,
-  TasmeeSessionRecord,
-  WeakSpotRecord,
+import {
+  createTasmeeSession,
+  deleteAllTasmeeSessions,
+  dismissTasmeeMistake,
+  finishTasmeeSession,
+  getTasmeeSessionReview,
+  listTasmeeSessions,
+  listWeakSpots,
+  recordTasmeeEvent,
+  saveTasmeeAudio,
+  saveTasmeeSessionReview,
+  updateTasmeeSessionProgress,
+  type TasmeeMaskStyle,
+  type TasmeeMode,
+  type TasmeeRangeType,
+  type TasmeeSensitivity,
+  type TasmeeSessionRecord,
+  type WeakSpotRecord,
 } from "@/lib/ipc";
 import { getAyahTexts } from "@/lib/quran-search";
 import {
+  consumeLastNativeAudioWav,
   getTajweedModel,
   getTajweedStorage,
   isNativeTajweedBackend,
@@ -36,7 +48,11 @@ import {
   type StreamCursorSnapshot,
   type WordTimingSpan,
 } from "@/lib/tasmee-feedback";
-import { playTasmeeErrorBuzz } from "@/lib/tasmee-audio";
+import { TasmeeVoiceRecorder } from "@/lib/tasmee-recorder";
+import {
+  playTasmeeErrorBuzz,
+  playTasmeeWarningTone,
+} from "@/lib/tasmee-audio";
 import { formatLastHeardLine } from "@/lib/tasmee-phoneme-arabic";
 import {
   loadTasmeeReferenceSlice,
@@ -143,9 +159,6 @@ export function getRuleLabelAr(ruleClass: string): string {
   return RULE_LABELS_AR[ruleClass] ?? ruleClass;
 }
 
-const EMPTY_SESSIONS: TasmeeSessionRecord[] = [];
-const EMPTY_WEAK_SPOTS: WeakSpotRecord[] = [];
-
 export function useTasmeeSession(
   onJumpToAyah: (target: AyahTeleportTarget) => void,
 ) {
@@ -182,19 +195,25 @@ export function useTasmeeSession(
   const [sessionError, setSessionError] = useState<TajweedUserError | null>(
     null,
   );
+  const [recentSessions, setRecentSessions] = useState<TasmeeSessionRecord[]>(
+    [],
+  );
+  const [weakSpots, setWeakSpots] = useState<WeakSpotRecord[]>([]);
 
+  const sessionRecordIdRef = useRef<number | null>(null);
   const sdkSessionRef = useRef<TajweedSession | null>(null);
   const trackerRef = useRef<TasmeeStreamTracker | null>(null);
   const flagsRef = useRef<TasmeeFlagItem[]>([]);
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
   const isStartingRef = useRef<boolean>(false);
+  const recorderRef = useRef<TasmeeVoiceRecorder | null>(null);
+  const sessionStartedAtRef = useRef<number>(0);
   const hasSpeechInTakeRef = useRef<boolean>(false);
   const finishPromiseRef = useRef<Promise<TajweedHeads> | null>(null);
   const takeLifecyclePromiseRef = useRef<Promise<void> | null>(null);
   const pauseRequestedRef = useRef<boolean>(false);
   const stopRequestedRef = useRef<boolean>(false);
-  const sessionStartedAtRef = useRef<number>(0);
   const uthmanicWordsRef = useRef<Map<string, string>>(new Map());
   const ayahPageMapRef = useRef<Map<string, number>>(new Map());
   const lastFollowedPageRef = useRef<number | null>(null);
@@ -202,7 +221,21 @@ export function useTasmeeSession(
   const sliceRef = useRef<TasmeeReferenceSlice | null>(null);
   const stopSessionRef = useRef<(() => Promise<void>) | null>(null);
 
-  const refreshHistory = useCallback(async () => {}, []);
+  const refreshHistory = useCallback(async () => {
+    if (!isTauri()) {
+      return;
+    }
+    try {
+      const [sessions, spots] = await Promise.all([
+        listTasmeeSessions(20),
+        listWeakSpots(50),
+      ]);
+      setRecentSessions(sessions);
+      setWeakSpots(spots);
+    } catch {
+      // Ignore history load errors when outside Tauri runtime.
+    }
+  }, []);
 
   const checkModelStatus = useCallback(async () => {
     const useNative = await isNativeTajweedBackend();
@@ -270,57 +303,6 @@ export function useTasmeeSession(
       setModelStatus("error");
       setModelError(mapTajweedErrorToArabic(error));
     }
-  }, []);
-
-  const finalizeSummary = useCallback((currentSlice: TasmeeReferenceSlice | null) => {
-    const snap = trackerRef.current?.snapshot();
-    const wordTimings = snap?.wordTimings ?? {};
-    const wordsRecited = snap?.cursorWordIndex ?? 0;
-    const totalWords = currentSlice?.words.length ?? 0;
-
-    const enrichedFlags: TasmeeFlagItem[] = flagsRef.current.map((flag) => {
-      const timing = wordTimings[flag.wordKey];
-      if (!timing || (flag.startMs !== undefined && flag.endMs !== undefined)) {
-        return flag;
-      }
-      return {
-        ...flag,
-        startMs: timing.startMs,
-        endMs: timing.endMs,
-      };
-    });
-
-    const summaryObj: TasmeeSessionSummary = {
-      sessionId: null,
-      wordsRecited,
-      totalWords,
-      mistakesCount: enrichedFlags.length,
-      peeksCount: peeksCountRef.current,
-      flags: enrichedFlags,
-      ayahs: buildSummaryAyahs(
-        currentSlice,
-        uthmanicWordsRef.current,
-        ayahPageMapRef.current,
-        snap?.wordStatuses ?? {},
-        wordTimings,
-      ),
-      audioUrl: null,
-      audioMimeType: null,
-    };
-
-    setSummary(summaryObj);
-    setIsStarting(false);
-    setIsListening(false);
-    setSpeechDetected(false);
-    setIsProcessing(false);
-    setProcessingStage(null);
-    setIsPaused(false);
-    setIsActive(false);
-    setTempUnmaskedAyahKey(null);
-    setInspectedFlagKey(null);
-    setHeardText("");
-    trackerRef.current = null;
-    sliceRef.current = null;
   }, []);
 
   const startListeningTake = useCallback(
@@ -405,15 +387,18 @@ export function useTasmeeSession(
             const ev = snap.lastEvent;
             lastHandledEventSeqRef.current = ev.seq;
 
-            if (
-              ev.kind === "warning" ||
-              ev.kind === "wrong_retry" ||
-              ev.kind === "wrong_skip"
-            ) {
-              if (config.soundEnabled) {
+            if (config.soundEnabled) {
+              if (ev.kind === "warning") {
+                playTasmeeWarningTone();
+              } else if (
+                ev.kind === "wrong_retry" ||
+                ev.kind === "wrong_skip"
+              ) {
                 playTasmeeErrorBuzz();
               }
+            }
 
+            if (ev.kind === "warning" || ev.kind === "wrong_skip") {
               const parts = ev.wordKey.split(":").map(Number);
               if (parts.length === 3) {
                 const liveFlag: TasmeeFlagItem = {
@@ -423,7 +408,7 @@ export function useTasmeeSession(
                   ayah: parts[1],
                   wordNumber: parts[2],
                   ruleClass: ev.ruleClass ?? "word",
-                  severity: ev.kind === "warning" ? "amber" : "red",
+                  severity: ev.kind === "wrong_skip" ? "red" : "amber",
                   status: "experimental",
                   score: 1,
                   threshold: 0,
@@ -506,13 +491,22 @@ export function useTasmeeSession(
             },
           );
 
-          if (evaluation.flags.length > 0) {
+          const newFlags = await Promise.all(
+            evaluation.flags.map((f) =>
+              persistCalibratedFlag(
+                sessionRecordIdRef.current,
+                f,
+                config.startPage,
+              ),
+            ),
+          );
+
+          if (newFlags.length > 0) {
             setFlags((prev) => {
               const merged = new Map(
                 prev.map((x) => [`${x.wordKey}::${x.ruleClass}`, x]),
               );
-              for (const f of evaluation.flags) {
-                const item = toFlagItem(f);
+              for (const item of newFlags) {
                 merged.set(`${item.wordKey}::${item.ruleClass}`, item);
               }
               const next = Array.from(merged.values());
@@ -520,10 +514,34 @@ export function useTasmeeSession(
               return next;
             });
           }
+
+          if (evalSlice.ayahs.length > 0) {
+            try {
+              const firstAyah = evalSlice.ayahs[0];
+              const lastAyah = evalSlice.ayahs[evalSlice.ayahs.length - 1];
+              if (firstAyah.surah === lastAyah.surah) {
+                take.reportRecited(
+                  firstAyah.surah,
+                  firstAyah.ayah,
+                  lastAyah.ayah,
+                );
+              }
+            } catch {
+              // Ignore reportRecited errors on already closed sessions.
+            }
+          }
         }
 
         const finalSnap = tracker.snapshot();
         setCursorSnapshot(finalSnap);
+        if (isTauri() && sessionRecordIdRef.current !== null) {
+          updateTasmeeSessionProgress({
+            sessionId: sessionRecordIdRef.current,
+            lastWordKey: finalSnap.activeWordKey,
+            wordsRecited: finalSnap.cursorWordIndex,
+            status: finalSnap.isComplete ? "completed" : "paused",
+          }).catch(() => {});
+        }
 
         const canAutoContinue =
           !abortTakeRef.current &&
@@ -628,6 +646,11 @@ export function useTasmeeSession(
         trackerRef.current = tracker;
         sliceRef.current = loadedSlice;
         sessionStartedAtRef.current = Date.now();
+        if (!(await isNativeTajweedBackend())) {
+          const recorder = new TasmeeVoiceRecorder();
+          recorderRef.current = recorder;
+          void recorder.start();
+        }
 
         const resolvedStartPage =
           ayahPageMapRef.current.get(
@@ -657,6 +680,29 @@ export function useTasmeeSession(
           page: resolvedStartPage,
           wordNumber: 1,
         });
+
+        if (isTauri()) {
+          const rec = await createTasmeeSession({
+            mode: resolvedConfig.mode,
+            rangeType: resolvedConfig.rangeType,
+            startPage: resolvedConfig.startPage,
+            endPage: resolvedConfig.endPage,
+            startSurah: resolvedConfig.startSurah,
+            startAyah: resolvedConfig.startAyah,
+            endSurah: resolvedConfig.endSurah,
+            endAyah: resolvedConfig.endAyah,
+            maskStyle:
+              resolvedConfig.mode === "follow_along"
+                ? "none"
+                : resolvedConfig.maskStyle,
+            sensitivity: resolvedConfig.sensitivity,
+            holdOnMistake: resolvedConfig.holdOnMistake,
+            detectTajweed: resolvedConfig.detectTajweed,
+          });
+          sessionRecordIdRef.current = rec.id;
+        } else {
+          sessionRecordIdRef.current = null;
+        }
 
         void startListeningTake(loadedSlice, resolvedConfig);
       } catch (error: unknown) {
@@ -691,6 +737,7 @@ export function useTasmeeSession(
 
   const pauseSession = useCallback(async () => {
     pauseRequestedRef.current = true;
+    recorderRef.current?.pause();
     const activeTake = sdkSessionRef.current;
     if (activeTake && hasSpeechInTakeRef.current && !isStartingRef.current) {
       setIsListening(false);
@@ -718,6 +765,16 @@ export function useTasmeeSession(
     setIsProcessing(false);
     setProcessingStage(null);
     setIsPaused(true);
+
+    const snap = trackerRef.current?.snapshot();
+    if (isTauri() && sessionRecordIdRef.current !== null && snap) {
+      updateTasmeeSessionProgress({
+        sessionId: sessionRecordIdRef.current,
+        lastWordKey: snap.activeWordKey,
+        wordsRecited: snap.cursorWordIndex,
+        status: "paused",
+      }).catch(() => {});
+    }
   }, []);
 
   const resumeSession = useCallback(async () => {
@@ -725,6 +782,7 @@ export function useTasmeeSession(
       return;
     }
     setSessionError(null);
+    recorderRef.current?.resume();
     await startListeningTake(slice, activeConfig);
   }, [slice, activeConfig, isListening, startListeningTake]);
 
@@ -753,13 +811,106 @@ export function useTasmeeSession(
         }
       }
 
+      const nativeWav = isTauri() ? consumeLastNativeAudioWav() : null;
+      const recordedAudio = nativeWav
+        ? {
+            bytes: nativeWav,
+            mimeType: "audio/wav",
+            blobUrl: URL.createObjectURL(
+              new Blob([nativeWav.buffer as ArrayBuffer], { type: "audio/wav" }),
+            ),
+          }
+        : await (recorderRef.current?.stop() ?? Promise.resolve(null));
+      recorderRef.current = null;
+
       setProcessingStage("preparing_summary");
-      finalizeSummary(sliceRef.current ?? slice);
+      const currentSlice = sliceRef.current ?? slice;
+      const snap = trackerRef.current?.snapshot();
+      const wordTimings = snap?.wordTimings ?? {};
+      const wordsRecited = snap?.cursorWordIndex ?? 0;
+      const totalWords = currentSlice?.words.length ?? 0;
+      const sessionId = sessionRecordIdRef.current;
+
+      const enrichedFlags: TasmeeFlagItem[] = flagsRef.current.map((flag) => {
+        const timing = wordTimings[flag.wordKey];
+        if (!timing || (flag.startMs !== undefined && flag.endMs !== undefined)) {
+          return flag;
+        }
+        return {
+          ...flag,
+          startMs: timing.startMs,
+          endMs: timing.endMs,
+        };
+      });
+
+      const summaryObj: TasmeeSessionSummary = {
+        sessionId,
+        wordsRecited,
+        totalWords,
+        mistakesCount: enrichedFlags.length,
+        peeksCount: peeksCountRef.current,
+        flags: enrichedFlags,
+        ayahs: buildSummaryAyahs(
+          currentSlice,
+          uthmanicWordsRef.current,
+          ayahPageMapRef.current,
+          snap?.wordStatuses ?? {},
+          wordTimings,
+        ),
+        audioUrl: recordedAudio?.blobUrl ?? null,
+        audioMimeType: recordedAudio?.mimeType ?? null,
+      };
+
+      if (isTauri() && sessionId !== null) {
+        try {
+          await Promise.all([
+            finishTasmeeSession(
+              sessionId,
+              wordsRecited,
+              snap?.activeWordKey ?? null,
+            ),
+            saveTasmeeSessionReview(
+              sessionId,
+              JSON.stringify({ ...summaryObj, audioUrl: null }),
+            ),
+          ]);
+        } catch {
+          // Ignore persistence errors during teardown.
+        }
+        if (recordedAudio) {
+          void saveTasmeeAudio(
+            sessionId,
+            bytesToBase64(recordedAudio.bytes),
+            recordedAudio.mimeType,
+          ).catch(() => {});
+        }
+      }
+
+      setSummary((prev) => {
+        if (prev?.audioUrl?.startsWith("blob:")) {
+          URL.revokeObjectURL(prev.audioUrl);
+        }
+        return summaryObj;
+      });
+
+      setIsStarting(false);
+      setIsListening(false);
+      setSpeechDetected(false);
+      setIsPaused(false);
+      setIsActive(false);
+      setTempUnmaskedAyahKey(null);
+      setInspectedFlagKey(null);
+      sessionRecordIdRef.current = null;
+      setHeardText("");
+      trackerRef.current = null;
+      sliceRef.current = null;
+
+      void refreshHistory();
     } finally {
       setIsProcessing(false);
       setProcessingStage(null);
     }
-  }, [finalizeSummary, slice]);
+  }, [refreshHistory, slice]);
 
   useEffect(() => {
     stopSessionRef.current = stopSession;
@@ -767,29 +918,45 @@ export function useTasmeeSession(
 
   const peekNextWord = useCallback(() => {
     const tracker = trackerRef.current;
-    if (!tracker || !slice) {
+    const currentSlice = sliceRef.current ?? slice;
+    if (!tracker || !currentSlice) {
       return;
     }
     const before = tracker.snapshot();
-    if (!slice.words[before.cursorWordIndex]) {
+    const word = currentSlice.words[before.cursorWordIndex];
+    if (!word) {
       return;
     }
     const after = tracker.revealCurrentWord();
     setCursorSnapshot(after);
     peeksCountRef.current += 1;
-  }, [slice]);
+
+    if (isTauri() && sessionRecordIdRef.current !== null) {
+      recordTasmeeEvent({
+        sessionId: sessionRecordIdRef.current,
+        wordKey: word.wordKey,
+        surah: word.surah,
+        ayah: word.ayah,
+        wordIndex: word.wordNumber,
+        pageNumber: activeConfig?.startPage ?? null,
+        eventType: "peek_word",
+        severity: "info",
+      }).catch(() => {});
+    }
+  }, [activeConfig?.startPage, slice]);
 
   const peekNextAyahFirstWord = useCallback(() => {
     const tracker = trackerRef.current;
-    if (!tracker || !slice) {
+    const currentSlice = sliceRef.current ?? slice;
+    if (!tracker || !currentSlice) {
       return;
     }
     const snap = tracker.snapshot();
-    const current = slice.words[snap.cursorWordIndex];
+    const current = currentSlice.words[snap.cursorWordIndex];
     if (!current) {
       return;
     }
-    const nextAyahWord = slice.words
+    const nextAyahWord = currentSlice.words
       .slice(snap.cursorWordIndex)
       .find((w) => w.surah !== current.surah || w.ayah !== current.ayah);
     if (!nextAyahWord) {
@@ -798,7 +965,20 @@ export function useTasmeeSession(
     const after = tracker.revealCurrentWord();
     setCursorSnapshot(after);
     peeksCountRef.current += 1;
-  }, [slice]);
+
+    if (isTauri() && sessionRecordIdRef.current !== null) {
+      recordTasmeeEvent({
+        sessionId: sessionRecordIdRef.current,
+        wordKey: nextAyahWord.wordKey,
+        surah: nextAyahWord.surah,
+        ayah: nextAyahWord.ayah,
+        wordIndex: nextAyahWord.wordNumber,
+        pageNumber: activeConfig?.startPage ?? null,
+        eventType: "peek_ayah",
+        severity: "info",
+      }).catch(() => {});
+    }
+  }, [activeConfig?.startPage, slice]);
 
   const setTempUnmaskActiveAyah = useCallback(
     (visible: boolean) => {
@@ -820,6 +1000,12 @@ export function useTasmeeSession(
 
   const dismissFlag = useCallback(
     async (wordKey: string, ruleClass?: string) => {
+      const target = flagsRef.current.find((item) =>
+        ruleClass
+          ? item.wordKey === wordKey && item.ruleClass === ruleClass
+          : item.wordKey === wordKey,
+      );
+
       setFlags((prev) => {
         const next = prev.filter((item) =>
           ruleClass
@@ -829,8 +1015,13 @@ export function useTasmeeSession(
         flagsRef.current = next;
         return next;
       });
+
+      if (isTauri() && target?.eventId) {
+        dismissTasmeeMistake(target.eventId).catch(() => {});
+        void refreshHistory();
+      }
     },
-    [],
+    [refreshHistory],
   );
 
   useEffect(() => {
@@ -927,22 +1118,109 @@ export function useTasmeeSession(
   }, []);
 
   const dismissSummary = useCallback(() => {
-    setSummary(null);
+    setSummary((prev) => {
+      if (prev?.audioUrl?.startsWith("blob:")) {
+        URL.revokeObjectURL(prev.audioUrl);
+      }
+      return null;
+    });
   }, []);
 
-  const openSavedSessionReview = useCallback(async (_sessionId: number) => {
-    void _sessionId;
+  const openSavedSessionReview = useCallback(async (sessionId: number) => {
+    if (!isTauri()) {
+      return;
+    }
+    setIsProcessing(true);
+    setProcessingStage("preparing_summary");
+    try {
+      const review = await getTasmeeSessionReview(sessionId);
+      let parsed: TasmeeSessionSummary | null = null;
+      if (review.summaryJson) {
+        try {
+          parsed = JSON.parse(review.summaryJson) as TasmeeSessionSummary;
+        } catch {
+          parsed = null;
+        }
+      }
+
+      let audioUrl: string | null = null;
+      if (review.audioBase64) {
+        const binary = atob(review.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], {
+          type: review.audioMimeType ?? "audio/webm",
+        });
+        audioUrl = URL.createObjectURL(blob);
+      }
+
+      const fallbackSummary: TasmeeSessionSummary = {
+        sessionId: review.session.id,
+        wordsRecited: review.session.wordsRecited,
+        totalWords: review.session.wordsRecited,
+        mistakesCount: review.session.mistakesCount,
+        peeksCount: review.session.peeksCount,
+        flags: [],
+        ayahs: [],
+      };
+
+      const baseSummary = parsed ?? fallbackSummary;
+      let hydratedAyahs = baseSummary.ayahs;
+      if (baseSummary.ayahs.length > 0) {
+        try {
+          const rows = await getAyahTexts(
+            baseSummary.ayahs.map((a) => ({ surah: a.surah, ayah: a.ayah })),
+          );
+          const pageByAyah = new Map(
+            rows.map((r) => [`${r.surah}:${r.ayah}`, r.page]),
+          );
+          hydratedAyahs = baseSummary.ayahs.map((a) => ({
+            ...a,
+            page: pageByAyah.get(`${a.surah}:${a.ayah}`) ?? a.page,
+          }));
+        } catch {
+          // Keep stored page numbers if lookup fails.
+        }
+      }
+
+      const finalSummary: TasmeeSessionSummary = {
+        ...baseSummary,
+        sessionId: review.session.id,
+        audioUrl,
+        audioMimeType: review.audioMimeType,
+        ayahs: hydratedAyahs,
+      };
+
+      setSummary((prev) => {
+        if (prev?.audioUrl?.startsWith("blob:")) {
+          URL.revokeObjectURL(prev.audioUrl);
+        }
+        return finalSummary;
+      });
+    } finally {
+      setIsProcessing(false);
+      setProcessingStage(null);
+    }
   }, []);
 
-  const clearAllSavedSessions = useCallback(async () => {}, []);
+  const clearAllSavedSessions = useCallback(async () => {
+    if (isTauri()) {
+      await deleteAllTasmeeSessions();
+    }
+    setRecentSessions([]);
+    setWeakSpots([]);
+  }, []);
 
   useEffect(() => {
     queueMicrotask(() => {
+      void refreshHistory();
       if (isTauri()) {
         void checkModelStatus();
       }
     });
-  }, [checkModelStatus]);
+  }, [refreshHistory, checkModelStatus]);
 
   return {
     modelStatus,
@@ -973,8 +1251,8 @@ export function useTasmeeSession(
     clearAllSavedSessions,
     sessionError,
     clearSessionError: () => setSessionError(null),
-    recentSessions: EMPTY_SESSIONS,
-    weakSpots: EMPTY_WEAK_SPOTS,
+    recentSessions,
+    weakSpots,
     refreshHistory,
     startSession,
     pauseSession,
@@ -988,9 +1266,45 @@ export function useTasmeeSession(
   };
 }
 
-function toFlagItem(flag: CalibratedFlag): TasmeeFlagItem {
+async function persistCalibratedFlag(
+  sessionId: number | null,
+  flag: CalibratedFlag,
+  pageNumber: number | null,
+): Promise<TasmeeFlagItem> {
+  let eventId: number | null = null;
+  if (isTauri() && sessionId !== null) {
+    try {
+      const eventType =
+        flag.kind === "qalqalah"
+          ? "tajweed"
+          : flag.ruleClass === "vowel_sub" ||
+              flag.ruleClass === "vowel_del" ||
+              flag.ruleClass === "vowel_ins" ||
+              flag.ruleClass === "short_to_long" ||
+              flag.ruleClass === "long_to_short"
+            ? "tashkeel"
+            : "wrong_word";
+
+      const recorded = await recordTasmeeEvent({
+        sessionId,
+        wordKey: flag.wordKey,
+        surah: flag.surah,
+        ayah: flag.ayah,
+        wordIndex: flag.wordNumber,
+        pageNumber,
+        eventType,
+        severity: flag.severity,
+        tajweedRule: flag.ruleClass,
+        confidence: flag.score,
+      });
+      eventId = recorded.id;
+    } catch {
+      eventId = null;
+    }
+  }
+
   return {
-    eventId: null,
+    eventId,
     wordKey: flag.wordKey,
     surah: flag.surah,
     ayah: flag.ayah,
@@ -1042,4 +1356,14 @@ function buildSummaryAyahs(
     });
   }
   return Array.from(byAyah.values());
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const CHUNK_SIZE = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const chunk = bytes.subarray(i, i + CHUNK_SIZE);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
 }
