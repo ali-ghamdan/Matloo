@@ -90,10 +90,13 @@ pub async fn native_tajweed_finish_session(
 }
 
 #[tauri::command]
-pub fn native_tajweed_cancel_session(
+pub async fn native_tajweed_cancel_session(
     manager: State<'_, Arc<NativeTajweedManager>>,
 ) -> Result<(), AppError> {
-    manager.cancel_session()
+    let mgr = Arc::clone(&manager);
+    tauri::async_runtime::spawn_blocking(move || mgr.cancel_session())
+        .await
+        .map_err(|e| AppError::Validation(e.to_string()))?
 }
 
 #[tauri::command]

@@ -685,12 +685,13 @@ impl NativeTajweedManager {
     }
 
     pub fn cancel_session(&self) -> Result<(), AppError> {
-        let mut active = {
+        let active = {
             let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
             guard.active_session.take()
         };
-        if let Some(ref mut act) = active {
+        if let Some(mut act) = active {
             act.stop_flag.store(true, Ordering::Relaxed);
+            drop(act._stream);
             if let Some(worker) = act.worker.take() {
                 let _ = worker.join();
             }
