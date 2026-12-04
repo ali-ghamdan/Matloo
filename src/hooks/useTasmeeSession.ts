@@ -138,6 +138,11 @@ export interface TasmeeSessionSummary {
 
 export type ModelStatus = "idle" | "checking" | "downloading" | "ready" | "error";
 
+export type TasmeeProcessingStage =
+  | "finishing_audio"
+  | "evaluating_tajweed"
+  | "preparing_summary";
+
 const RULE_LABELS_AR: Readonly<Record<string, string>> = {
   cons_sub: "إبدال حرف",
   cons_del: "حذف حرف",
@@ -185,6 +190,8 @@ export function useTasmeeSession(
   const [flags, setFlags] = useState<TasmeeFlagItem[]>([]);
   const [inspectedFlagKey, setInspectedFlagKey] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingStage, setProcessingStage] =
+    useState<TasmeeProcessingStage | null>(null);
   const [summary, setSummary] = useState<TasmeeSessionSummary | null>(null);
   const [sessionError, setSessionError] = useState<TajweedUserError | null>(
     null,
@@ -448,6 +455,7 @@ export function useTasmeeSession(
             setIsListening(false);
             setSpeechDetected(false);
             setIsProcessing(true);
+            setProcessingStage("finishing_audio");
             if (!finishPromiseRef.current) {
               finishPromiseRef.current = take.finish();
             }
@@ -490,6 +498,7 @@ export function useTasmeeSession(
             optInChecks.push("qalqalah");
           }
 
+          setProcessingStage("evaluating_tajweed");
           const evaluation = evaluateTakeWithCalibration(
             heads,
             model.calibration,
@@ -563,6 +572,7 @@ export function useTasmeeSession(
           shouldAutoStop = true;
         } else {
           setIsProcessing(false);
+          setProcessingStage(null);
           setIsPaused(true);
         }
       } catch (error: unknown) {
@@ -572,6 +582,7 @@ export function useTasmeeSession(
         setIsListening(false);
         setSpeechDetected(false);
         setIsProcessing(false);
+        setProcessingStage(null);
         if (!abortTakeRef.current) {
           setSessionError(mapTajweedErrorToArabic(error));
           setIsPaused(true);
@@ -597,6 +608,7 @@ export function useTasmeeSession(
   const startSession = useCallback(
     async (config: TasmeeStartConfig) => {
       setSessionError(null);
+      setProcessingStage(null);
       setSummary(null);
       setFlags([]);
       flagsRef.current = [];
@@ -808,6 +820,7 @@ export function useTasmeeSession(
   const stopSession = useCallback(async () => {
     stopRequestedRef.current = true;
     setIsProcessing(true);
+    setProcessingStage((prev) => prev ?? "preparing_summary");
     try {
       const activeTake = sdkSessionRef.current;
       if (activeTake && hasSpeechInTakeRef.current && !isStartingRef.current) {
@@ -879,6 +892,7 @@ export function useTasmeeSession(
       };
 
       if (isTauri() && sessionId !== null) {
+        setProcessingStage("preparing_summary");
         try {
           await Promise.all([
             finishTasmeeSession(
@@ -926,6 +940,7 @@ export function useTasmeeSession(
       void refreshHistory();
     } finally {
       setIsProcessing(false);
+      setProcessingStage(null);
     }
   }, [refreshHistory, slice]);
 
@@ -1227,6 +1242,7 @@ export function useTasmeeSession(
       });
     } finally {
       setIsProcessing(false);
+      setProcessingStage(null);
     }
   }, []);
 
@@ -1260,6 +1276,7 @@ export function useTasmeeSession(
     isStarting,
     isListening,
     isProcessing,
+    processingStage,
     isPaused,
     speechDetected,
     heardText,

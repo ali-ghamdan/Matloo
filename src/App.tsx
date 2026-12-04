@@ -527,6 +527,7 @@ function App() {
               }
               inspectedFlags={tasmee.inspectedFlags}
               isProcessing={tasmee.isProcessing}
+              processingStage={tasmee.processingStage}
               error={tasmee.sessionError}
               showUnverifiedPrompt={Boolean(
                 tasmee.calibrationSummary?.hasCalibration &&

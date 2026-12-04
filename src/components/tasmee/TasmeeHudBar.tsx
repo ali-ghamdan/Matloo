@@ -13,6 +13,7 @@ import { Kbd } from "@/components/ui/kbd";
 import {
   getRuleLabelAr,
   type TasmeeFlagItem,
+  type TasmeeProcessingStage,
 } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { TajweedUserError } from "@/lib/tajweedformer";
@@ -21,6 +22,7 @@ export interface TasmeeHudBarProps {
   isStarting: boolean;
   isListening: boolean;
   isProcessing?: boolean;
+  processingStage?: TasmeeProcessingStage | null;
   isPaused: boolean;
   speechDetected: boolean;
   heardText: string;
@@ -45,6 +47,7 @@ export function TasmeeHudBar({
   isStarting,
   isListening,
   isProcessing = false,
+  processingStage = null,
   isPaused,
   speechDetected,
   heardText,
@@ -73,8 +76,30 @@ export function TasmeeHudBar({
     }
   }, [heardText]);
 
-  const statusLabel = isProcessing
-    ? "جارٍ معالجة التسميع وإعداد الملخص..."
+  const processingDetails: Record<
+    TasmeeProcessingStage,
+    { label: string; percent: number }
+  > = {
+    finishing_audio: {
+      label: "جارٍ إنهاء التحليل الصوتي...",
+      percent: 35,
+    },
+    evaluating_tajweed: {
+      label: "جارٍ تدقيق أحكام التجويد والحركات...",
+      percent: 70,
+    },
+    preparing_summary: {
+      label: "جارٍ حفظ الجلسة وإعداد الملخص...",
+      percent: 95,
+    },
+  };
+
+  const activeProcessing = isProcessing
+    ? processingDetails[processingStage ?? "preparing_summary"]
+    : null;
+
+  const statusLabel = activeProcessing
+    ? activeProcessing.label
     : isStarting
       ? "جارٍ تشغيل الميكروفون..."
       : isListening
@@ -182,33 +207,64 @@ export function TasmeeHudBar({
         </div>
       )}
 
-      <div
-        role="region"
-        aria-label="آخر ما سُمع"
-        className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-border bg-popover/95 px-3.5 py-2 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
-      >
-        <span className="shrink-0 text-[0.75rem] text-muted-foreground">
-          آخر ما سُمع:
-        </span>
+      {activeProcessing ? (
         <div
-          ref={transcriptScrollRef}
+          role="status"
           aria-live="polite"
-          className="min-w-0 flex-1 truncate whitespace-nowrap text-start font-medium text-foreground"
+          className="pointer-events-auto flex w-full max-w-xl flex-col gap-2 rounded-xl border border-border bg-popover/95 px-4 py-3 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
         >
-          {heardText.length > 0 ? (
-            <span>{heardText}</span>
-          ) : (
-            <span className="text-[0.8125rem] font-normal text-muted-foreground">
-              ابدأ التلاوة...
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-medium text-foreground">
+              <Loader2Icon className="size-4 animate-spin text-primary" />
+              <span>
+                {totalWords > 0 && wordsRecited >= totalWords
+                  ? "اكتمل تسميع المقطع"
+                  : "جارٍ إنهاء الجلسة"}
+              </span>
+            </div>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {toArabicNumbers(activeProcessing.percent)}٪
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {activeProcessing.label}
+          </p>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-primary transition-all duration-300"
+              style={{ width: `${activeProcessing.percent}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div
+          role="region"
+          aria-label="آخر ما سُمع"
+          className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-border bg-popover/95 px-3.5 py-2 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
+        >
+          <span className="shrink-0 text-[0.75rem] text-muted-foreground">
+            آخر ما سُمع:
+          </span>
+          <div
+            ref={transcriptScrollRef}
+            aria-live="polite"
+            className="min-w-0 flex-1 truncate whitespace-nowrap text-start font-medium text-foreground"
+          >
+            {heardText.length > 0 ? (
+              <span>{heardText}</span>
+            ) : (
+              <span className="text-[0.8125rem] font-normal text-muted-foreground">
+                ابدأ التلاوة...
+              </span>
+            )}
+          </div>
+          {attemptsOnCurrentWord > 0 && (
+            <span className="shrink-0 rounded bg-destructive/15 px-2 py-0.5 text-[0.75rem] font-medium text-destructive tabular-nums">
+              محاولة {toArabicNumbers(attemptsOnCurrentWord)} / {toArabicNumbers(3)}
             </span>
           )}
         </div>
-        {attemptsOnCurrentWord > 0 && (
-          <span className="shrink-0 rounded bg-destructive/15 px-2 py-0.5 text-[0.75rem] font-medium text-destructive tabular-nums">
-            محاولة {toArabicNumbers(attemptsOnCurrentWord)} / {toArabicNumbers(3)}
-          </span>
-        )}
-      </div>
+      )}
 
       <div
         role="region"
@@ -224,7 +280,9 @@ export function TasmeeHudBar({
                   : "animate-pulse bg-primary"
                 : isStarting
                   ? "animate-pulse bg-bookmark-multi"
-                  : "bg-muted-foreground"
+                  : isProcessing
+                    ? "animate-pulse bg-primary"
+                    : "bg-muted-foreground"
             }`}
             aria-hidden="true"
           />
@@ -246,6 +304,7 @@ export function TasmeeHudBar({
             variant="ghost"
             size="sm"
             onClick={onPeekWord}
+            disabled={isProcessing || isStarting}
             aria-label="كشف الكلمة التالية"
           >
             <EyeIcon className="size-4" />
