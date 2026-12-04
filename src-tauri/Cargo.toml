@@ -24,6 +24,7 @@ log = "0.4"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-process = "2"
 rusqlite = { version = "0.42", features = ["bundled"] }
 thiserror = "2.0"
 base64 = "0.22"
@@ -35,6 +36,9 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "sync", "rt"] }
 tokio-util = "0.7"
 futures-util = "0.3"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "3.0", features = ["v2_30"] }

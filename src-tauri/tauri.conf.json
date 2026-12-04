@@ -29,6 +29,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "publisher": "Ali Ghamdan",
     "category": "Education",
@@ -62,6 +63,17 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIyNkFGQkY0QUNGRTJGQzIKUldUQ0wvNnM5UHRxc2lQNWJVQzN5L2NMZ2U3dVArSWRqb1QweXZCZFVqNTZKTmtLeG9rNlo1dVEK",
+      "endpoints": [
+        "https://github.com/ali-ghamdan/Matloo/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

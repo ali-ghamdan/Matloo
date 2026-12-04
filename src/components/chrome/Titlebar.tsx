@@ -8,6 +8,7 @@ import {
   MicIcon,
   MinusIcon,
   PanelRightIcon,
+  RefreshCwIcon,
   SquareIcon,
   XIcon,
 } from "lucide-react";
@@ -34,6 +35,7 @@ export interface TitlebarProps {
   onOpenTasmee: () => void;
   onToggleTajweed: () => void;
   onOpenResources: () => void;
+  onOpenUpdater: () => void;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
@@ -51,6 +53,7 @@ export function Titlebar({
   onOpenTasmee,
   onToggleTajweed,
   onOpenResources,
+  onOpenUpdater,
   searchQuery = "",
   onSearchQueryChange,
   onSelectSearchVerse,
@@ -234,6 +237,24 @@ export function Titlebar({
             <FolderDownIcon />
           </TooltipTrigger>
           <TooltipContent side="bottom">إدارة الموارد</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onOpenUpdater}
+                aria-label="التحقق من التحديثات"
+                className="text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <RefreshCwIcon />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">التحقق من التحديثات</TooltipContent>
         </Tooltip>
       </div>
 

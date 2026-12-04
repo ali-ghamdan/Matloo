@@ -12,6 +12,7 @@ import {
   type SidebarTab,
 } from "@/components/sidebar/FloatingSidebar";
 import { ResourcesDialog } from "@/components/resources/ResourcesDialog";
+import { UpdaterDialog } from "@/components/updater/UpdaterDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
 import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
 import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
@@ -75,6 +76,7 @@ function App() {
   const [currentPage, setCurrentPage] = useState<number>(MUSHAF_MIN_PAGE);
   const [activeMushafId, setActiveMushafId] = useState<string>("hafs");
   const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
+  const [isUpdaterOpen, setIsUpdaterOpen] = useState<boolean>(false);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
@@ -423,6 +425,7 @@ function App() {
           onOpenTasmee={handleOpenTasmee}
           onToggleTajweed={handleToggleTajweed}
           onOpenResources={() => setIsResourcesOpen(true)}
+          onOpenUpdater={() => setIsUpdaterOpen(true)}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           onSelectSearchVerse={handleSelectSearchVerse}
@@ -622,6 +625,11 @@ function App() {
           onDownloadTasmeeModel={() => void tasmee.downloadModel()}
           onRemoveTasmeeModel={() => void tasmee.clearCachedModel()}
           onCheckTasmeeModel={() => void tasmee.checkModelStatus()}
+        />
+
+        <UpdaterDialog
+          open={isUpdaterOpen}
+          onOpenChange={setIsUpdaterOpen}
         />
       </div>
     </TooltipProvider>
