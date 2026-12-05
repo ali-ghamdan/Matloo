@@ -39,6 +39,14 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function errorMessage(err: unknown, fallback: string): string {
+  if (typeof err === "string" && err.trim().length > 0) return err;
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return fallback;
+}
+
 export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
   const [currentVersion, setCurrentVersion] = useState<string>("");
   const [state, setState] = useState<UpdateState>({ status: "idle" });
@@ -74,8 +82,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
         setState({ status: "up_to_date" });
       }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "تعذر التحقق من التحديثات.";
+      const message = errorMessage(err, "تعذر التحقق من التحديثات.");
       setState({ status: "error", message });
     }
   }, []);
@@ -144,8 +151,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
       });
       setState({ status: "installed", version: update.version });
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "تعذر تنزيل التحديث وتثبيته.";
+      const message = errorMessage(err, "تعذر تنزيل التحديث وتثبيته.");
       setState({ status: "error", message });
     }
   };
@@ -154,8 +160,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
     try {
       await relaunch();
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "يرجى إعادة تشغيل التطبيق يدوياً.";
+      const message = errorMessage(err, "يرجى إعادة تشغيل التطبيق يدوياً.");
       setState({ status: "error", message });
     }
   };
