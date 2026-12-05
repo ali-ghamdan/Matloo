@@ -39,7 +39,6 @@ import {
 } from "@/lib/ipc";
 import {
   getAyahTexts,
-  getFirstAyahOnPage,
   type VerseSearchResult,
 } from "@/lib/quran-search";
 import {
@@ -348,35 +347,6 @@ function App() {
     setTafsirTargetAyahs(ordered);
     setIsTafsirOpen(true);
   }, []);
-
-  const handleToggleTafsir = useCallback(() => {
-    if (isTafsirOpen) {
-      setIsTafsirOpen(false);
-      return;
-    }
-
-    setIsTafsirOpen(true);
-    if (selectedAyahs.length > 0) {
-      const ordered = [...selectedAyahs].sort(compareAyahs).map((a) => ({
-        surah: a.surah,
-        ayah: a.ayah,
-        page: a.page,
-      }));
-      setTafsirTargetAyahs(ordered);
-      return;
-    }
-
-    if (
-      tafsirTargetAyahs.length === 0 ||
-      tafsirTargetAyahs[0].page !== currentPage
-    ) {
-      void getFirstAyahOnPage(currentPage).then((first) => {
-        if (first) {
-          setTafsirTargetAyahs([first]);
-        }
-      });
-    }
-  }, [currentPage, isTafsirOpen, selectedAyahs, tafsirTargetAyahs]);
 
   const handleOpenBookmarks = useCallback(() => {
     setSidebarTab("bookmarks");

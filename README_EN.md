@@ -101,12 +101,6 @@ pnpm tauri dev
 
 ---
 
-## Roadmap & License
-
-Planned milestones (details in [`docs/IMPLEMENTATION.md`](./docs/IMPLEMENTATION.md) and [`DESIGN.md`](./DESIGN.md)):
-
-- **Next — Resource Manager & Multi-Riwayat:** On-demand downloads for additional Quranic riwayat layouts.
-- **Later — Study Layer & Audio:** Classical tafsir and linguistic analysis, followed by offline/downloadable recitations with word/letter highlighting.
-- **Future — Mobile:** iOS & Android builds via Tauri after desktop stabilizes.
+## License
 
 Licensed as a waqf under the **Waqf General Public License 2.0**: [`LICENSE`](./LICENSE) (authoritative Arabic text), [`LICENSE-EN.txt`](./LICENSE-EN.txt) (informal English translation), and [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) (Quran Engine MIT/CC-BY-4.0, IBM Plex Sans Arabic SIL OFL 1.1, TajweedFormer v4 NPL-1.3).
