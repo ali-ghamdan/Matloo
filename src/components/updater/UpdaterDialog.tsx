@@ -30,6 +30,7 @@ type UpdateState =
       downloadedBytes: number;
       totalBytes: number | null;
     }
+  | { status: "installing"; version: string }
   | { status: "installed"; version: string }
   | { status: "error"; message: string };
 
@@ -143,7 +144,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
             break;
           case "Finished":
             setState({
-              status: "installed",
+              status: "installing",
               version: update.version,
             });
             break;
@@ -227,6 +228,15 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
             </div>
           )}
 
+          {state.status === "installing" && (
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <RefreshCwIcon className="size-4 animate-spin" />
+              <span>
+                جارٍ تثبيت التحديث <span dir="ltr">v{state.version}</span>...
+              </span>
+            </div>
+          )}
+
           {state.status === "installed" && (
             <p className="text-foreground">
               تم تثبيت الإصدار <span dir="ltr">v{state.version}</span> بنجاح. أعد
@@ -269,7 +279,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
             type="button"
             variant="ghost"
             onClick={() => handleOpenChange(false)}
-            disabled={state.status === "downloading"}
+            disabled={state.status === "downloading" || state.status === "installing"}
           >
             إغلاق
           </Button>

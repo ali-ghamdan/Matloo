@@ -179,6 +179,46 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
         tx.commit()?;
     }
 
+    ensure_tasmee_schema(conn)?;
+
+    Ok(())
+}
+
+/// Self-heals Tasmee tables and V3 columns if `PRAGMA user_version` was bumped
+/// in an earlier database state without creating them.
+fn ensure_tasmee_schema(conn: &mut Connection) -> Result<(), AppError> {
+    let tasmee_table_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasmee_sessions', 'tasmee_events', 'weak_spots')",
+        [],
+        |row| row.get(0),
+    )?;
+
+    if tasmee_table_count < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_V2_SQL)?;
+        tx.commit()?;
+    }
+
+    let mut stmt = conn.prepare("PRAGMA table_info(tasmee_sessions)")?;
+    let existing_columns: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+
+    let required_v3_columns = ["audio_path", "audio_mime_type", "summary_json"];
+    let missing_columns: Vec<&str> = required_v3_columns
+        .into_iter()
+        .filter(|col| !existing_columns.iter().any(|existing| existing == col))
+        .collect();
+
+    if !missing_columns.is_empty() {
+        let tx = conn.transaction()?;
+        for col in missing_columns {
+            tx.execute(&format!("ALTER TABLE tasmee_sessions ADD COLUMN {col} TEXT"), [])?;
+        }
+        tx.commit()?;
+    }
+
     Ok(())
 }
 
@@ -226,5 +266,44 @@ mod tests {
             )
             .expect("query dropped search table");
         assert_eq!(dropped_search_table, 0);
+    }
+
+    #[test]
+    fn migrations_repair_missing_tasmee_tables_when_user_version_is_bumped() {
+        let mut conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.execute_batch("PRAGMA foreign_keys = ON;")
+            .expect("enable foreign keys");
+
+        conn.execute_batch(MIGRATION_V1_SQL).expect("apply v1");
+        conn.pragma_update(None, "user_version", LATEST_SCHEMA_VERSION)
+            .expect("bump user_version without tasmee tables");
+
+        run_migrations(&mut conn).expect("self-heal missing tasmee tables");
+
+        for table in ["tasmee_sessions", "tasmee_events", "weak_spots"] {
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |row| row.get(0),
+                )
+                .expect("query sqlite_master");
+            assert_eq!(exists, 1, "expected repaired table {table} to exist");
+        }
+
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(tasmee_sessions)")
+            .expect("prepare table_info");
+        let cols: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .expect("query table_info")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect columns");
+        for col in ["audio_path", "audio_mime_type", "summary_json"] {
+            assert!(
+                cols.iter().any(|c| c == col),
+                "expected repaired column {col} to exist"
+            );
+        }
     }
 }
