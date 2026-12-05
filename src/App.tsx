@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Titlebar } from "@/components/chrome/Titlebar";
+import { isTauri } from "@tauri-apps/api/core";
+import { XIcon } from "lucide-react";
+import {
+  Titlebar,
+  type InstalledMushafOption,
+} from "@/components/chrome/Titlebar";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import {
   MushafSinglePageView,
@@ -13,17 +18,19 @@ import {
 } from "@/components/sidebar/FloatingSidebar";
 import { ResourcesDialog, type ResourceTab } from "@/components/resources/ResourcesDialog";
 import { TafsirDialog, type TafsirAyahTarget } from "@/components/tafsir/TafsirDialog";
-import { UpdaterDialog } from "@/components/updater/UpdaterDialog";
+import { AboutDialog } from "@/components/updater/AboutDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
 import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
 import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
 import { TasmeeSummaryDialog } from "@/components/tasmee/TasmeeSummaryDialog";
+import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   compareAyahs,
   useAyahSelection,
   type SelectedAyah,
 } from "@/hooks/useAyahSelection";
+import { useAppUpdater } from "@/hooks/useAppUpdater";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { useTasmeeSession } from "@/hooks/useTasmeeSession";
@@ -34,6 +41,7 @@ import {
 import {
   getActiveMushaf,
   getLastPage,
+  inspectLocalResources,
   setActiveMushaf,
   setLastPage,
 } from "@/lib/ipc";
@@ -50,6 +58,11 @@ import {
 } from "@/lib/quran-engine";
 
 const SAVE_DEBOUNCE_MS = 200;
+
+const DEFAULT_HAFS_OPTION: InstalledMushafOption = {
+  id: "hafs",
+  nameAr: "حفص عن عاصم",
+};
 
 async function writeTextToClipboard(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
@@ -78,7 +91,30 @@ function App() {
   const [activeMushafId, setActiveMushafId] = useState<string>("hafs");
   const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
   const [resourcesInitialTab, setResourcesInitialTab] = useState<ResourceTab>("mushaf");
-  const [isUpdaterOpen, setIsUpdaterOpen] = useState<boolean>(false);
+  const [isAboutOpen, setIsAboutOpen] = useState<boolean>(false);
+  const updater = useAppUpdater();
+  const [installedMushafs, setInstalledMushafs] = useState<
+    InstalledMushafOption[]
+  >([DEFAULT_HAFS_OPTION]);
+
+  const refreshInstalledMushafs = useCallback(async () => {
+    if (!isTauri()) return;
+    try {
+      const resources = await inspectLocalResources();
+      const verifiedMushafs = resources
+        .filter(
+          (r) =>
+            r.type === "mushaf" &&
+            (r.status === "verified" || r.status === "update_available") &&
+            r.id !== DEFAULT_HAFS_OPTION.id,
+        )
+        .map((r) => ({ id: r.id, nameAr: r.nameAr }));
+      setInstalledMushafs([DEFAULT_HAFS_OPTION, ...verifiedMushafs]);
+    } catch {
+      // Keep bundled hafs option on inspection failure.
+    }
+  }, []);
+
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
@@ -138,6 +174,7 @@ function App() {
         setCurrentPage(safePage);
         setJumpToken((token) => token + 1);
         setIsHydrated(true);
+        void refreshInstalledMushafs();
       })
       .catch(() => {
         if (cancelled) {
@@ -146,12 +183,13 @@ function App() {
         lastPersistedPageRef.current = MUSHAF_MIN_PAGE;
         setCurrentPage(MUSHAF_MIN_PAGE);
         setIsHydrated(true);
+        void refreshInstalledMushafs();
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshInstalledMushafs]);
 
   // Persist last_page to SQLite whenever currentPage changes after hydration.
   useEffect(() => {
@@ -273,8 +311,9 @@ function App() {
       clearSelection();
       setHighlightedAyah(null);
       setJumpToken((token) => token + 1);
+      void refreshInstalledMushafs();
     },
-    [clearSelection, tasmee],
+    [clearSelection, refreshInstalledMushafs, tasmee],
   );
 
   const handleSelectSearchVerse = useCallback(
@@ -457,6 +496,9 @@ function App() {
           isTasmeeActive={tasmee.isActive}
           isTajweedEnabled={isTajweedEnabled}
           isTasmeeDisabled={activeMushafId !== "hafs"}
+          activeMushafId={activeMushafId}
+          installedMushafs={installedMushafs}
+          hasAvailableUpdate={Boolean(updater.availableUpdate)}
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
@@ -465,7 +507,8 @@ function App() {
             setResourcesInitialTab("mushaf");
             setIsResourcesOpen(true);
           }}
-          onOpenUpdater={() => setIsUpdaterOpen(true)}
+          onSelectMushaf={(id) => void handleActivateMushaf(id)}
+          onOpenAbout={() => setIsAboutOpen(true)}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
           onSelectSearchVerse={handleSelectSearchVerse}
@@ -473,6 +516,40 @@ function App() {
         />
 
         <main className="relative min-h-0 flex-1 overflow-hidden bg-background text-foreground">
+          {updater.availableUpdate && !updater.isBannerDismissed && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-auto absolute top-3 end-3 z-20 flex items-center gap-2 rounded-lg border border-border bg-card/95 px-3 py-2 text-xs shadow-md"
+            >
+              <span className="text-foreground">
+                يتوفر إصدار جديد{" "}
+                <span
+                  dir="ltr"
+                  className="tabular-nums [unicode-bidi:isolate]"
+                >
+                  v{updater.availableUpdate.version}
+                </span>
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setIsAboutOpen(true)}
+              >
+                عرض التحديث
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={updater.dismissBanner}
+                aria-label="إغلاق إشعار التحديث"
+              >
+                <XIcon />
+              </Button>
+            </div>
+          )}
+
           <FloatingSidebar
             open={isSidebarOpen}
             activeTab={sidebarTab}
@@ -675,16 +752,24 @@ function App() {
           tasmeeModelStatus={tasmee.modelStatus}
           tasmeeDownloadProgress={tasmee.downloadProgress}
           tasmeeStorage={tasmee.storageSummary}
-          onOpenChange={setIsResourcesOpen}
+          onOpenChange={(open) => {
+            setIsResourcesOpen(open);
+            if (!open) void refreshInstalledMushafs();
+          }}
           onActivateMushaf={handleActivateMushaf}
           onDownloadTasmeeModel={() => void tasmee.downloadModel()}
           onRemoveTasmeeModel={() => void tasmee.clearCachedModel()}
           onCheckTasmeeModel={() => void tasmee.checkModelStatus()}
         />
 
-        <UpdaterDialog
-          open={isUpdaterOpen}
-          onOpenChange={setIsUpdaterOpen}
+        <AboutDialog
+          open={isAboutOpen}
+          currentVersion={updater.currentVersion}
+          updateState={updater.state}
+          onOpenChange={setIsAboutOpen}
+          onCheckUpdates={() => void updater.checkForUpdates()}
+          onInstallUpdate={(update) => void updater.installAvailableUpdate(update)}
+          onRelaunch={() => void updater.relaunchApp()}
         />
       </div>
     </TooltipProvider>

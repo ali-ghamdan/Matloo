@@ -5,10 +5,10 @@ import {
   BookmarkIcon,
   CopyIcon,
   FolderDownIcon,
+  InfoIcon,
   MicIcon,
   MinusIcon,
   PanelRightIcon,
-  RefreshCwIcon,
   SquareIcon,
   XIcon,
 } from "lucide-react";
@@ -17,6 +17,15 @@ import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -24,18 +33,29 @@ import {
 import type { VerseSearchResult } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
+export interface InstalledMushafOption {
+  id: string;
+  nameAr: string;
+}
+
+const MANAGE_RESOURCES_VALUE = "__manage_resources__";
+
 export interface TitlebarProps {
   isSidebarOpen: boolean;
   isBookmarksActive: boolean;
   isTasmeeActive?: boolean;
   isTajweedEnabled?: boolean;
   isTasmeeDisabled?: boolean;
+  activeMushafId: string;
+  installedMushafs: readonly InstalledMushafOption[];
+  hasAvailableUpdate?: boolean;
   onToggleSidebar: () => void;
   onOpenBookmarks: () => void;
   onOpenTasmee: () => void;
   onToggleTajweed: () => void;
+  onSelectMushaf: (mushafId: string) => void;
   onOpenResources: () => void;
-  onOpenUpdater: () => void;
+  onOpenAbout: () => void;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
@@ -48,12 +68,16 @@ export function Titlebar({
   isTasmeeActive = false,
   isTajweedEnabled = false,
   isTasmeeDisabled = false,
+  activeMushafId,
+  installedMushafs,
+  hasAvailableUpdate = false,
   onToggleSidebar,
   onOpenBookmarks,
   onOpenTasmee,
   onToggleTajweed,
+  onSelectMushaf,
   onOpenResources,
-  onOpenUpdater,
+  onOpenAbout,
   searchQuery = "",
   onSearchQueryChange,
   onSelectSearchVerse,
@@ -239,23 +263,45 @@ export function Titlebar({
           <TooltipContent side="bottom">إدارة الموارد</TooltipContent>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={onOpenUpdater}
-                aria-label="التحقق من التحديثات"
-                className="text-muted-foreground hover:text-foreground"
-              />
+        <Select
+          value={activeMushafId}
+          onValueChange={(value) => {
+            if (!value) return;
+            if (value === MANAGE_RESOURCES_VALUE) {
+              onOpenResources();
+              return;
             }
+            if (value !== activeMushafId) {
+              onSelectMushaf(value);
+            }
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="اختيار الرواية"
+            className="h-7 max-w-[190px] border-border/70 bg-background/50 text-xs text-foreground"
           >
-            <RefreshCwIcon />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">التحقق من التحديثات</TooltipContent>
-        </Tooltip>
+            <SelectValue placeholder="حفص عن عاصم" />
+          </SelectTrigger>
+          <SelectContent dir="rtl" align="start">
+            <SelectGroup>
+              {installedMushafs.map((mushaf) => (
+                <SelectItem key={mushaf.id} value={mushaf.id}>
+                  {mushaf.nameAr}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+            <SelectSeparator />
+            <SelectGroup>
+              <SelectItem
+                value={MANAGE_RESOURCES_VALUE}
+                className="text-primary"
+              >
+                تحميل روايات أخرى...
+              </SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Center: Search input with floating Verses & Hizb/Rub' Popover */}
@@ -271,8 +317,10 @@ export function Titlebar({
         />
       </div>
 
-      {/* Left corner (End in RTL): Tajweed, Tasmee' & Quick Bookmark triggers */}
+      {/* Left corner (End in RTL): About, Tajweed, Tasmee' & Quick Bookmark triggers */}
       <div className="flex shrink-0 items-center gap-1">
+
+
         <Tooltip>
           <TooltipTrigger
             render={
@@ -346,6 +394,37 @@ export function Titlebar({
             <BookmarkIcon />
           </TooltipTrigger>
           <TooltipContent side="bottom">الفواصل</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onOpenAbout}
+                aria-label={
+                  hasAvailableUpdate
+                    ? "حول متلو — يتوفر تحديث جديد"
+                    : "حول متلو"
+                }
+                className="relative text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <InfoIcon />
+            {hasAvailableUpdate && (
+              <span
+                aria-hidden="true"
+                className="absolute end-1.5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+              />
+            )}
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {hasAvailableUpdate
+              ? "حول متلو (يتوفر تحديث جديد)"
+              : "حول متلو"}
+          </TooltipContent>
         </Tooltip>
       </div>
     </header>
