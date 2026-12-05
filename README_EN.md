@@ -48,6 +48,12 @@ Preview bundles publish to [GitHub Releases](https://github.com/ali-ghamdan/Matl
 
 Opens offline to Page `1` (restores last page later); click the mic icon to download the `~55.5 MB` model once.
 
+For `.rpm` installations (e.g., Fedora), import the release signing public key once so in-app updates verify cleanly:
+
+```bash
+sudo rpm --import https://raw.githubusercontent.com/ali-ghamdan/matloo/main/GPG-KEY-matloo
+```
+
 ---
 
 ## Build from Source
