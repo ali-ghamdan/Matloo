@@ -20,7 +20,7 @@ export interface QvpTafsirVerseCanvasProps {
 }
 
 const TARGET_LINE_SPACING_PX = 36;
-const HORIZONTAL_LAYOUT_WIDTH = 100_000;
+const HORIZONTAL_LAYOUT_WIDTH = 16_000;
 const HORIZONTAL_PAD_PX = 6;
 
 export function QvpTafsirVerseCanvas({
@@ -111,11 +111,35 @@ export function QvpTafsirVerseCanvas({
           return;
         }
 
-        const firstRow = layout.rows[0];
-        const contentWidth = firstRow
-          ? Math.max(24, Math.ceil(firstRow.x1 - firstRow.x0) + HORIZONTAL_PAD_PX * 2)
-          : Math.ceil(layout.width);
-        const offsetX = firstRow ? -firstRow.x0 + HORIZONTAL_PAD_PX : 0;
+        let minX = Number.POSITIVE_INFINITY;
+        let maxX = Number.NEGATIVE_INFINITY;
+        for (const dr of layout.draws) {
+          const p = pageMap.get(dr.page);
+          const pl = layout.placements[dr.placement];
+          if (!p || !pl) {
+            continue;
+          }
+          const wIdx = p.pathWord(dr.path);
+          if (wIdx >= 0) {
+            const w = p.words[wIdx];
+            if (w) {
+              const x0 = layout.scale * (w.x0 * pl.kx + pl.dx);
+              const x1 = layout.scale * (w.x1 * pl.kx + pl.dx);
+              minX = Math.min(minX, x0, x1);
+              maxX = Math.max(maxX, x0, x1);
+            }
+          } else {
+            const cx = layout.scale * pl.dx;
+            minX = Math.min(minX, cx - 18);
+            maxX = Math.max(maxX, cx + 18);
+          }
+        }
+
+        const hasBounds = Number.isFinite(minX) && maxX > minX;
+        const contentWidth = hasBounds
+          ? Math.min(16_000, Math.max(24, Math.ceil(maxX - minX) + HORIZONTAL_PAD_PX * 2))
+          : 200;
+        const offsetX = hasBounds ? -minX + HORIZONTAL_PAD_PX : 0;
         const height = Math.ceil(layout.height);
 
         const dpr = Math.max(1, window.devicePixelRatio || 1);

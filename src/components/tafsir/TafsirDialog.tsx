@@ -511,7 +511,7 @@ export function TafsirDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[85vh] max-h-[85vh] flex-col gap-3 overflow-hidden sm:max-w-[720px]">
+      <DialogContent className="flex h-[85vh] max-h-[85vh] flex-col gap-3 overflow-hidden sm:max-w-[1080px]">
         <DialogHeader className="shrink-0 pe-6">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
