@@ -3,7 +3,6 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   BookmarkIcon,
-  BookOpenTextIcon,
   CopyIcon,
   FolderDownIcon,
   MicIcon,
@@ -30,13 +29,11 @@ export interface TitlebarProps {
   isBookmarksActive: boolean;
   isTasmeeActive?: boolean;
   isTajweedEnabled?: boolean;
-  isTafsirOpen?: boolean;
   isTasmeeDisabled?: boolean;
   onToggleSidebar: () => void;
   onOpenBookmarks: () => void;
   onOpenTasmee: () => void;
   onToggleTajweed: () => void;
-  onToggleTafsir: () => void;
   onOpenResources: () => void;
   onOpenUpdater: () => void;
   searchQuery?: string;
@@ -50,13 +47,11 @@ export function Titlebar({
   isBookmarksActive,
   isTasmeeActive = false,
   isTajweedEnabled = false,
-  isTafsirOpen = false,
   isTasmeeDisabled = false,
   onToggleSidebar,
   onOpenBookmarks,
   onOpenTasmee,
   onToggleTajweed,
-  onToggleTafsir,
   onOpenResources,
   onOpenUpdater,
   searchQuery = "",
@@ -301,27 +296,6 @@ export function Titlebar({
           <TooltipContent side="bottom">إظهار أو إخفاء ألوان التجويد</TooltipContent>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={onToggleTafsir}
-                aria-label="التفسير"
-                aria-pressed={isTafsirOpen}
-                className={cn(
-                  "text-muted-foreground hover:text-foreground",
-                  isTafsirOpen && "bg-primary/20 text-primary",
-                )}
-              />
-            }
-          >
-            <BookOpenTextIcon />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">التفسير</TooltipContent>
-        </Tooltip>
 
         <Tooltip>
           <TooltipTrigger

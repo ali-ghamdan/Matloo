@@ -486,13 +486,11 @@ function App() {
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
           isTajweedEnabled={isTajweedEnabled}
-          isTafsirOpen={isTafsirOpen}
           isTasmeeDisabled={activeMushafId !== "hafs"}
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
           onToggleTajweed={handleToggleTajweed}
-          onToggleTafsir={handleToggleTafsir}
           onOpenResources={() => {
             setResourcesInitialTab("mushaf");
             setIsResourcesOpen(true);
