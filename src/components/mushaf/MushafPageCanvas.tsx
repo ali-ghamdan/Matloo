@@ -70,6 +70,7 @@ export interface MushafPageCanvasProps {
     ayahs: readonly SelectedAyah[],
   ) => void;
   onOpenBookmarksSidebar: () => void;
+  onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
   className?: string;
 }
 
@@ -196,6 +197,7 @@ export function MushafPageCanvas({
   onAssignSingleBookmark,
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
+  onOpenTafsir,
   className,
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
@@ -254,10 +256,16 @@ export function MushafPageCanvas({
 
     return () => {
       cancelled = true;
-      pageRef.current = null;
-      viewRef.current = null;
+      const activePage = pageRef.current;
+      if (activePage && tajweedHandlesRef.current.length > 0) {
+        for (const h of tajweedHandlesRef.current) {
+          activePage.removeStyle(h);
+        }
+      }
       tajweedHandlesRef.current = [];
       tajweedSpansRef.current = new Map();
+      pageRef.current = null;
+      viewRef.current = null;
       if (acquired) {
         releaseMushafPage(safePage);
       }
@@ -320,6 +328,13 @@ export function MushafPageCanvas({
 
     return () => {
       cancelled = true;
+      if (pageRef.current === page && tajweedHandlesRef.current.length > 0) {
+        for (const h of tajweedHandlesRef.current) {
+          page.removeStyle(h);
+        }
+        tajweedHandlesRef.current = [];
+        tajweedSpansRef.current = new Map();
+      }
     };
   }, [status, safePage, isTajweedEnabled, disabledTajweedFamilies]);
 
@@ -979,6 +994,7 @@ export function MushafPageCanvas({
         onAssignSingleBookmark={onAssignSingleBookmark}
         onToggleMultiBookmark={onToggleMultiBookmark}
         onOpenBookmarksSidebar={onOpenBookmarksSidebar}
+        onOpenTafsir={onOpenTafsir}
       >
         <canvas
           ref={canvasRef}

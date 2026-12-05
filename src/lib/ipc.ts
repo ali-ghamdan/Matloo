@@ -579,3 +579,50 @@ export async function readResourcePage(
   });
   return new Uint8Array(buffer);
 }
+
+export interface InstalledTafsirDto {
+  id: string;
+  nameAr: string;
+  shortName: string | null;
+  author: string | null;
+  descriptionAr: string;
+  version: string;
+  edition: string | null;
+}
+
+export interface AyahTafsirDto {
+  tafsirId: string;
+  bookName: string;
+  author: string | null;
+  edition: string | null;
+  surah: number;
+  requestedAyah: number;
+  ayahStart: number | null;
+  nextEntryAyah: number | null;
+  textHtml: string;
+  found: boolean;
+}
+
+export function listInstalledTafsirs(): Promise<InstalledTafsirDto[]> {
+  return invoke<InstalledTafsirDto[]>("list_installed_tafsirs");
+}
+
+export function getActiveTafsir(): Promise<string | null> {
+  return invoke<string | null>("get_active_tafsir");
+}
+
+export function setActiveTafsir(tafsirId: string): Promise<string> {
+  return invoke<string>("set_active_tafsir", { tafsirId });
+}
+
+export function getAyahTafsir(
+  tafsirId: string,
+  surah: number,
+  ayah: number,
+): Promise<AyahTafsirDto> {
+  return invoke<AyahTafsirDto>("get_ayah_tafsir", {
+    tafsirId,
+    surah,
+    ayah,
+  });
+}

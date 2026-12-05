@@ -35,6 +35,7 @@ export interface MushafSpreadViewProps {
     ayahs: readonly SelectedAyah[],
   ) => void;
   onOpenBookmarksSidebar: () => void;
+  onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -74,6 +75,7 @@ export function MushafSpreadView({
   onAssignSingleBookmark,
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
+  onOpenTafsir,
 }: MushafSpreadViewProps) {
   const { rightPage, leftPage } = getSpreadPages(currentPage);
 
@@ -159,6 +161,7 @@ export function MushafSpreadView({
               onAssignSingleBookmark={onAssignSingleBookmark}
               onToggleMultiBookmark={onToggleMultiBookmark}
               onOpenBookmarksSidebar={onOpenBookmarksSidebar}
+              onOpenTafsir={onOpenTafsir}
               className="rounded-e-none shadow-none ring-1 ring-border/70"
             />
             <div
@@ -217,6 +220,7 @@ export function MushafSpreadView({
               onAssignSingleBookmark={onAssignSingleBookmark}
               onToggleMultiBookmark={onToggleMultiBookmark}
               onOpenBookmarksSidebar={onOpenBookmarksSidebar}
+              onOpenTafsir={onOpenTafsir}
               className="rounded-s-none shadow-none ring-1 ring-border/70"
             />
             <div

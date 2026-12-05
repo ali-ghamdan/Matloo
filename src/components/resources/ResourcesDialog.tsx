@@ -57,6 +57,7 @@ const DEFAULT_MANIFEST_URL =
 
 export interface ResourcesDialogProps {
   open: boolean;
+  initialTab?: ResourceTab;
   activeMushafId: string;
   tasmeeModelStatus: ModelStatus;
   tasmeeDownloadProgress: TajweedDownloadProgress | null;
@@ -66,9 +67,10 @@ export interface ResourcesDialogProps {
   onDownloadTasmeeModel: () => void;
   onRemoveTasmeeModel: () => void;
   onCheckTasmeeModel: () => void;
+  onTafsirChanged?: () => void;
 }
 
-type ResourceTab = "mushaf" | "tasmee" | "tafsir" | "recitations";
+export type ResourceTab = "mushaf" | "tasmee" | "tafsir" | "recitations";
 
 function formatBytesAr(bytes: number): string {
   if (bytes <= 0) {
@@ -107,6 +109,7 @@ function resourceKey(type: string, id: string): string {
 
 export function ResourcesDialog({
   open,
+  initialTab = "mushaf",
   activeMushafId,
   tasmeeModelStatus,
   tasmeeDownloadProgress,
@@ -116,8 +119,9 @@ export function ResourcesDialog({
   onDownloadTasmeeModel,
   onRemoveTasmeeModel,
   onCheckTasmeeModel,
+  onTafsirChanged,
 }: ResourcesDialogProps) {
-  const [activeTab, setActiveTab] = useState<ResourceTab>("mushaf");
+  const [activeTab, setActiveTab] = useState<ResourceTab>(initialTab);
   const [resources, setResources] = useState<ResourceStatusDto[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -166,6 +170,7 @@ export function ResourcesDialog({
       if (cancelled) {
         return;
       }
+      setActiveTab(initialTab);
       void loadCatalog();
       if (tasmeeModelStatus === "idle") {
         onCheckTasmeeModel();
@@ -174,7 +179,7 @@ export function ResourcesDialog({
     return () => {
       cancelled = true;
     };
-  }, [loadCatalog, onCheckTasmeeModel, open, tasmeeModelStatus]);
+  }, [initialTab, loadCatalog, onCheckTasmeeModel, open, tasmeeModelStatus]);
 
   useEffect(() => {
     if (!open || !isTauri()) {
@@ -233,6 +238,9 @@ export function ResourcesDialog({
 
       try {
         const updated = await downloadResource(toManifestResource(dto));
+        if (dto.type === "tafsir") {
+          onTafsirChanged?.();
+        }
         setResources((prev) =>
           prev.map((item) =>
             item.type === updated.type && item.id === updated.id
@@ -255,7 +263,7 @@ export function ResourcesDialog({
         });
       }
     },
-    [loadCatalog],
+    [loadCatalog, onTafsirChanged],
   );
 
   const handlePause = useCallback(async (dto: ResourceStatusDto) => {
@@ -296,12 +304,15 @@ export function ResourcesDialog({
         if (dto.type === "mushaf" && activeMushafId === dto.id) {
           await onActivateMushaf("hafs");
         }
+        if (dto.type === "tafsir") {
+          onTafsirChanged?.();
+        }
         await loadCatalog();
       } finally {
         setBusyKey(null);
       }
     },
-    [activeMushafId, loadCatalog, onActivateMushaf],
+    [activeMushafId, loadCatalog, onActivateMushaf, onTafsirChanged],
   );
 
   const renderResourceList = (
@@ -366,9 +377,6 @@ export function ResourcesDialog({
                     <div className="flex items-center gap-2">
                       <span className="text-[0.9375rem] font-medium text-foreground">
                         {item.nameAr}
-                      </span>
-                      <span className="rounded bg-secondary px-1.5 py-0.5 text-[0.75rem] tabular-nums text-muted-foreground">
-                        v{item.installedVersion ?? item.version}
                       </span>
                       {isActiveMushaf && (
                         <span className="flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[0.75rem] font-medium text-primary">
@@ -466,7 +474,7 @@ export function ResourcesDialog({
                           onClick={() => void handleDownload(item)}
                         >
                           <RefreshCwIcon className="size-3.5" />
-                          تحديث إلى v{item.version}
+                          تحديث
                         </Button>
                         <Button
                           type="button"

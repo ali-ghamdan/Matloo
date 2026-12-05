@@ -5,6 +5,7 @@ import { SidebarIndexTab } from "@/components/sidebar/SidebarIndexTab";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { BookmarkType, BookmarkWithItems } from "@/lib/ipc";
+import type { ReadingMode } from "@/hooks/useReadingMode";
 import { cn } from "@/lib/utils";
 
 export type SidebarTab = "index" | "bookmarks";
@@ -12,6 +13,7 @@ export type SidebarTab = "index" | "bookmarks";
 export interface FloatingSidebarProps {
   open: boolean;
   activeTab: SidebarTab;
+  readingMode: ReadingMode;
   currentPage: number;
   bookmarks: BookmarkWithItems[];
   isLoadingBookmarks: boolean;
@@ -35,6 +37,7 @@ export interface FloatingSidebarProps {
 export function FloatingSidebar({
   open,
   activeTab,
+  readingMode,
   currentPage,
   bookmarks,
   isLoadingBookmarks,
@@ -91,6 +94,8 @@ export function FloatingSidebar({
           className="flex min-h-0 flex-1 flex-col data-[hidden]:hidden"
         >
           <SidebarIndexTab
+            isOpen={open && activeTab === "index"}
+            readingMode={readingMode}
             currentPage={currentPage}
             onJumpToAyah={onJumpToAyah}
           />

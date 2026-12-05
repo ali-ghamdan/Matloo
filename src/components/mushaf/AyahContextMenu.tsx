@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BookmarkIcon,
+  BookOpenTextIcon,
   CheckIcon,
   CopyIcon,
   ImageIcon,
@@ -41,6 +42,7 @@ export interface AyahContextMenuProps {
     ayahs: readonly SelectedAyah[],
   ) => void;
   onOpenBookmarksSidebar: () => void;
+  onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
 }
 
 export function AyahContextMenu({
@@ -55,6 +57,7 @@ export function AyahContextMenu({
   onAssignSingleBookmark,
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
+  onOpenTafsir,
 }: AyahContextMenuProps) {
   const [open, setOpen] = useState(false);
   const allowOpenRef = useRef(false);
@@ -110,6 +113,11 @@ export function AyahContextMenu({
       ? `نسخ الآيات (${toArabicNumbers(selectedAyahs.length)})`
       : "نسخ الآية";
 
+  const tafsirLabel =
+    selectedAyahs.length > 1
+      ? `تفسير الآيات (${toArabicNumbers(selectedAyahs.length)})`
+      : "تفسير الآية";
+
   return (
     <ContextMenu open={open} onOpenChange={handleOpenChange}>
       <ContextMenuTrigger
@@ -142,6 +150,17 @@ export function AyahContextMenu({
           >
             <ImageIcon aria-hidden="true" />
             <span>نسخ كصورة...</span>
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={selectedAyahs.length === 0}
+            onClick={() => {
+              if (selectedAyahs.length > 0 && onOpenTafsir) {
+                onOpenTafsir(selectedAyahs);
+              }
+            }}
+          >
+            <BookOpenTextIcon aria-hidden="true" />
+            <span>{tafsirLabel}</span>
           </ContextMenuItem>
         </ContextMenuGroup>
 

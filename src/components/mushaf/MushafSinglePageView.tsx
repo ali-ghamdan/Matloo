@@ -55,6 +55,7 @@ export interface MushafSinglePageViewProps {
     ayahs: readonly SelectedAyah[],
   ) => void;
   onOpenBookmarksSidebar: () => void;
+  onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
 }
 
 const MEDALLION_BLOCK_HEIGHT = 48; // mt-3 (12px) + h-9 (36px)
@@ -94,6 +95,7 @@ export function MushafSinglePageView({
   onAssignSingleBookmark,
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
+  onOpenTafsir,
 }: MushafSinglePageViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pageElementsRef = useRef<Map<number, HTMLElement>>(new Map());
@@ -363,6 +365,7 @@ export function MushafSinglePageView({
               onAssignSingleBookmark={onAssignSingleBookmark}
               onToggleMultiBookmark={onToggleMultiBookmark}
               onOpenBookmarksSidebar={onOpenBookmarksSidebar}
+              onOpenTafsir={onOpenTafsir}
             />
             <QuranicPageNumber pageNumber={page} onPageJump={onPageJump} />
           </section>

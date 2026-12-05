@@ -349,3 +349,56 @@ export async function getAyahRange(
 
   return results;
 }
+
+export async function getFirstAyahOnPage(
+  page: number,
+): Promise<AyahPageRef | null> {
+  const engine = await getHafsEngine();
+  for (const verse of engine.orderedVerses) {
+    if (verse.page_id === page) {
+      return {
+        surah: verse.sura_id,
+        ayah: verse.aya_id,
+        page: verse.page_id,
+      };
+    }
+  }
+  return null;
+}
+
+export async function getAdjacentAyah(
+  surah: number,
+  ayah: number,
+  direction: "prev" | "next",
+): Promise<AyahPageRef | null> {
+  const engine = await getHafsEngine();
+  const index = engine.orderedVerses.findIndex(
+    (verse) => verse.sura_id === surah && verse.aya_id === ayah,
+  );
+  if (index === -1) {
+    return null;
+  }
+  const nextIndex = direction === "next" ? index + 1 : index - 1;
+  const target = engine.orderedVerses[nextIndex];
+  if (!target) {
+    return null;
+  }
+  return {
+    surah: target.sura_id,
+    ayah: target.aya_id,
+    page: target.page_id,
+  };
+}
+
+export async function getSurahsOnPage(page: number): Promise<number[]> {
+  const engine = await getHafsEngine();
+  const seen = new Set<number>();
+  const surahs: number[] = [];
+  for (const verse of engine.orderedVerses) {
+    if (verse.page_id === page && !seen.has(verse.sura_id)) {
+      seen.add(verse.sura_id);
+      surahs.push(verse.sura_id);
+    }
+  }
+  return surahs;
+}

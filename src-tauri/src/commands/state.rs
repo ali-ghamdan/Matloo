@@ -8,6 +8,7 @@ use crate::error::AppError;
 
 const LAST_PAGE_KEY: &str = "last_page";
 pub const ACTIVE_MUSHAF_KEY: &str = "active_mushaf_id";
+pub const ACTIVE_TAFSIR_KEY: &str = "active_tafsir_id";
 pub const DEFAULT_MUSHAF_ID: &str = "hafs";
 const MIN_PAGE: u16 = 1;
 const MAX_PAGE: u16 = 604;
@@ -91,6 +92,36 @@ pub fn set_active_mushaf_impl(conn: &Connection, mushaf_id: &str) -> Result<(), 
            value = excluded.value,
            updated_at = excluded.updated_at",
         params![ACTIVE_MUSHAF_KEY, trimmed, now],
+    )?;
+    Ok(())
+}
+
+
+pub fn get_active_tafsir_impl(conn: &Connection) -> Result<Option<String>, AppError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_state WHERE key = ?1",
+            params![ACTIVE_TAFSIR_KEY],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    Ok(raw.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()))
+}
+
+pub fn set_active_tafsir_impl(conn: &Connection, tafsir_id: &str) -> Result<(), AppError> {
+    let trimmed = tafsir_id.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Validation("tafsir_id cannot be empty".to_string()));
+    }
+    let now = unix_timestamp_secs();
+    conn.execute(
+        "INSERT INTO app_state (key, value, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET
+           value = excluded.value,
+           updated_at = excluded.updated_at",
+        params![ACTIVE_TAFSIR_KEY, trimmed, now],
     )?;
     Ok(())
 }

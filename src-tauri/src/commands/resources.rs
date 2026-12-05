@@ -99,15 +99,15 @@ pub struct ManifestFile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct LocalResourceReceipt {
-    id: String,
+pub(crate) struct LocalResourceReceipt {
+    pub(crate) id: String,
     #[serde(rename = "type")]
-    resource_type: String,
-    name_ar: String,
+    pub(crate) resource_type: String,
+    pub(crate) name_ar: String,
     #[serde(default)]
-    description_ar: String,
-    version: String,
-    files: Vec<ManifestFile>,
+    pub(crate) description_ar: String,
+    pub(crate) version: String,
+    pub(crate) files: Vec<ManifestFile>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,7 +152,7 @@ pub struct ResourceDownloadProgress {
     pub state: String,
 }
 
-fn resources_root_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+pub(crate) fn resources_root_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     let config_dir = app
         .path()
         .config_dir()
@@ -160,7 +160,7 @@ fn resources_root_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(config_dir.join("matloo").join("resources"))
 }
 
-fn validate_segment(segment: &str, label: &str) -> Result<(), AppError> {
+pub(crate) fn validate_segment(segment: &str, label: &str) -> Result<(), AppError> {
     if segment.is_empty()
         || segment.contains("..")
         || segment.contains('/')
@@ -196,7 +196,7 @@ fn resolve_safe_relative_path(base_dir: &Path, relative: &str) -> Result<PathBuf
     Ok(base_dir.join(rel))
 }
 
-fn resource_dir(root: &Path, resource_type: &str, id: &str) -> Result<PathBuf, AppError> {
+pub(crate) fn resource_dir(root: &Path, resource_type: &str, id: &str) -> Result<PathBuf, AppError> {
     validate_segment(resource_type, "resource type")?;
     validate_segment(id, "resource id")?;
     Ok(root.join(resource_type).join(id))
@@ -244,7 +244,7 @@ fn dir_has_any_entries(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn verify_file_list(base_dir: &Path, files: &[ManifestFile]) -> Result<bool, AppError> {
+pub(crate) fn verify_file_list(base_dir: &Path, files: &[ManifestFile]) -> Result<bool, AppError> {
     if files.is_empty() {
         return Ok(false);
     }
@@ -261,7 +261,7 @@ fn verify_file_list(base_dir: &Path, files: &[ManifestFile]) -> Result<bool, App
     Ok(true)
 }
 
-fn read_receipt(dir: &Path) -> Option<LocalResourceReceipt> {
+pub(crate) fn read_receipt(dir: &Path) -> Option<LocalResourceReceipt> {
     let receipt_path = dir.join(RECEIPT_FILENAME);
     let raw = fs::read_to_string(receipt_path).ok()?;
     serde_json::from_str::<LocalResourceReceipt>(&raw).ok()

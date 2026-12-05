@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SearchIcon } from "lucide-react";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Input } from "@/components/ui/input";
@@ -9,10 +9,14 @@ import {
   normalizeArabicFilter,
   SURAHS,
 } from "@/data/quran-metadata";
+import { getSpreadPages, type ReadingMode } from "@/hooks/useReadingMode";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { getSurahsOnPage } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
 export interface SidebarIndexTabProps {
+  isOpen: boolean;
+  readingMode: ReadingMode;
   currentPage: number;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
 }
@@ -32,11 +36,135 @@ function normalizeDigits(value: string): string {
     .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
 }
 
+function getSurahsOnPageFallback(page: number): number[] {
+  const startingHere = SURAHS.filter((s) => s.startPage === page).map(
+    (s) => s.number,
+  );
+  if (startingHere.length > 0) {
+    return startingHere;
+  }
+
+  let activeSurah = 1;
+  for (const surah of SURAHS) {
+    if (surah.startPage <= page) {
+      activeSurah = surah.number;
+    } else {
+      break;
+    }
+  }
+  return [activeSurah];
+}
+
 export function SidebarIndexTab({
+  isOpen,
+  readingMode,
   currentPage,
   onJumpToAyah,
 }: SidebarIndexTabProps) {
   const [filterQuery, setFilterQuery] = useState("");
+  const [pageSurahsMap, setPageSurahsMap] = useState<
+    Record<number, number[]>
+  >({});
+  const surahButtonRefs = useRef(new Map());
+  const wasOpenRef = useRef(false);
+
+  const spreadPages = useMemo(
+    () =>
+      readingMode === "spread"
+        ? getSpreadPages(currentPage)
+        : { rightPage: currentPage, leftPage: null },
+    [currentPage, readingMode],
+  );
+
+  useEffect(() => {
+    const pagesToResolve =
+      spreadPages.leftPage !== null &&
+      spreadPages.leftPage !== spreadPages.rightPage
+        ? [spreadPages.rightPage, spreadPages.leftPage]
+        : [spreadPages.rightPage];
+
+    let cancelled = false;
+    for (const page of pagesToResolve) {
+      void getSurahsOnPage(page)
+        .then((surahs) => {
+          if (!cancelled && surahs.length > 0) {
+            setPageSurahsMap((prev) =>
+              prev[page] ? prev : { ...prev, [page]: surahs },
+            );
+          }
+        })
+        .catch(() => {
+          // Keep metadata fallback if search index is not yet loaded.
+        });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [spreadPages.leftPage, spreadPages.rightPage]);
+
+  const rightPageSurahSet = useMemo(() => {
+    const list =
+      pageSurahsMap[spreadPages.rightPage] ??
+      getSurahsOnPageFallback(spreadPages.rightPage);
+    return new Set(list);
+  }, [pageSurahsMap, spreadPages.rightPage]);
+
+  const leftPageSurahSet = useMemo(() => {
+    if (
+      spreadPages.leftPage === null ||
+      spreadPages.leftPage === spreadPages.rightPage
+    ) {
+      return new Set<number>();
+    }
+    const list =
+      pageSurahsMap[spreadPages.leftPage] ??
+      getSurahsOnPageFallback(spreadPages.leftPage);
+    return new Set(list);
+  }, [pageSurahsMap, spreadPages.leftPage, spreadPages.rightPage]);
+
+  const primaryFocusSurahNumber = useMemo(() => {
+    const rightFirst = Array.from(rightPageSurahSet)[0];
+    if (rightFirst !== undefined) {
+      return rightFirst;
+    }
+    return Array.from(leftPageSurahSet)[0] ?? null;
+  }, [leftPageSurahSet, rightPageSurahSet]);
+
+  useEffect(() => {
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+
+    if (!isOpen || filterQuery.trim().length > 0 || !primaryFocusSurahNumber) {
+      return;
+    }
+
+    const targetButton = surahButtonRefs.current.get(primaryFocusSurahNumber);
+    if (!targetButton) {
+      return;
+    }
+
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
+    const timerId = window.setTimeout(
+      () => {
+        targetButton.scrollIntoView({
+          behavior: prefersReducedMotion ? "auto" : "smooth",
+          block: "center",
+        });
+        if (justOpened) {
+          targetButton.focus({ preventScroll: true });
+        }
+      },
+      justOpened ? 160 : 40,
+    );
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [filterQuery, isOpen, primaryFocusSurahNumber]);
 
   const filteredSurahs = useMemo(() => {
     const trimmed = filterQuery.trim();
@@ -96,10 +224,20 @@ export function SidebarIndexTab({
             ) : (
               <div className="flex flex-col gap-1">
                 {filteredSurahs.map((surah) => {
-                  const isCurrentStart = surah.startPage === currentPage;
+                  const onRight = rightPageSurahSet.has(surah.number);
+                  const onLeft = leftPageSurahSet.has(surah.number);
+                  const isHighlighted = onRight || onLeft;
+
                   return (
                     <button
                       key={surah.number}
+                      ref={(node) => {
+                        if (node) {
+                          surahButtonRefs.current.set(surah.number, node);
+                        } else {
+                          surahButtonRefs.current.delete(surah.number);
+                        }
+                      }}
                       type="button"
                       onClick={() =>
                         onJumpToAyah({
@@ -112,18 +250,39 @@ export function SidebarIndexTab({
                         "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start transition-colors duration-150 motion-reduce:transition-none",
                         "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-                        isCurrentStart &&
-                          "bg-sidebar-accent text-sidebar-accent-foreground",
+                        isHighlighted &&
+                          "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/35",
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-[0.8125rem] leading-[1.45] font-medium tabular-nums text-muted-foreground">
+                        <span
+                          className={cn(
+                            "flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-[0.8125rem] leading-[1.45] font-medium tabular-nums text-muted-foreground",
+                            isHighlighted && "bg-primary/20 text-primary",
+                          )}
+                        >
                           {toArabicNumbers(surah.number)}
                         </span>
                         <div className="flex min-w-0 flex-col">
-                          <span className="truncate text-[0.9375rem] leading-[1.6] font-medium text-sidebar-foreground">
-                            {surah.nameAr}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[0.9375rem] leading-[1.6] font-medium text-sidebar-foreground">
+                              {surah.nameAr}
+                            </span>
+                            {readingMode === "spread" && isHighlighted && (
+                              <span className="flex shrink-0 items-center gap-1">
+                                {onRight && (
+                                  <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-primary">
+                                    اليمنى
+                                  </span>
+                                )}
+                                {onLeft && (
+                                  <span className="rounded bg-bookmark-multi/20 px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-bookmark-multi">
+                                    اليسرى
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
                             {surah.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
                             {toArabicNumbers(surah.ayahCount)} آية

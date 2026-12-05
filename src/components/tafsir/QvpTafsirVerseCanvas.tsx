@@ -1,0 +1,187 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  CanvasRenderer,
+  type QvpPage,
+  type QvpPassage,
+  type QvpPassageLayout,
+} from "@quran.ws/engine";
+import {
+  getQuranEngine,
+  MUSHAF_INK_HEX,
+  MUSHAF_MAX_PAGE,
+} from "@/lib/quran-engine";
+import { loadIsolatedQvpPage } from "@/lib/quran-image-export";
+
+export interface QvpTafsirVerseCanvasProps {
+  surah: number;
+  ayah: number;
+  page: number;
+  fallbackText: string;
+}
+
+const TARGET_LINE_SPACING_PX = 36;
+const HORIZONTAL_LAYOUT_WIDTH = 100_000;
+const HORIZONTAL_PAD_PX = 6;
+
+export function QvpTafsirVerseCanvas({
+  surah,
+  ayah,
+  page,
+  fallbackText,
+}: QvpTafsirVerseCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [renderedSize, setRenderedSize] = useState<{
+    key: string;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const verseKey = `${surah}:${ayah}:${page}`;
+  const loadFailed = failedKey === verseKey;
+  const renderedWidth =
+    renderedSize?.key === verseKey ? renderedSize.width : null;
+  const renderedHeight =
+    renderedSize?.key === verseKey ? renderedSize.height : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    let passage: QvpPassage | null = null;
+    const segPages: QvpPage[] = [];
+    const releaseResources = () => {
+      passage?.free();
+      passage = null;
+      for (const p of segPages) {
+        p.free();
+      }
+      segPages.length = 0;
+    };
+
+    (async () => {
+      try {
+        const engine = await getQuranEngine();
+        const firstPage = await loadIsolatedQvpPage(
+          engine,
+          page,
+          MUSHAF_INK_HEX,
+          true,
+          false,
+        );
+        segPages.push(firstPage);
+        if (cancelled) {
+          return;
+        }
+
+        const pageMap = new Map<number, QvpPage>([[page, firstPage]]);
+
+        if (
+          !firstPage.ayahWordCount(surah, ayah).isComplete &&
+          page < MUSHAF_MAX_PAGE
+        ) {
+          const nextPage = await loadIsolatedQvpPage(
+            engine,
+            page + 1,
+            MUSHAF_INK_HEX,
+            true,
+            false,
+          );
+          segPages.push(nextPage);
+          if (cancelled) {
+            return;
+          }
+          pageMap.set(page + 1, nextPage);
+        }
+
+        passage = engine.loadPassage(segPages, surah, ayah, ayah);
+        const passageScale = TARGET_LINE_SPACING_PX / passage.lineSpacing;
+        const layout: QvpPassageLayout | null = passage.layout({
+          width: HORIZONTAL_LAYOUT_WIDTH,
+          scale: passageScale,
+          lineSpacing: 1.2,
+          padding: HORIZONTAL_PAD_PX,
+          align: "right",
+        });
+
+        if (!layout) {
+          throw new Error("Failed to lay out tafsir verse passage.");
+        }
+
+        const canvas = canvasRef.current;
+        if (!canvas || cancelled) {
+          return;
+        }
+
+        const firstRow = layout.rows[0];
+        const contentWidth = firstRow
+          ? Math.max(24, Math.ceil(firstRow.x1 - firstRow.x0) + HORIZONTAL_PAD_PX * 2)
+          : Math.ceil(layout.width);
+        const offsetX = firstRow ? -firstRow.x0 + HORIZONTAL_PAD_PX : 0;
+        const height = Math.ceil(layout.height);
+
+        const dpr = Math.max(1, window.devicePixelRatio || 1);
+        canvas.width = Math.ceil(contentWidth * dpr);
+        canvas.height = Math.ceil(height * dpr);
+        canvas.style.width = `${contentWidth}px`;
+        canvas.style.height = `${height}px`;
+
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          return;
+        }
+
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const styledDraws = passage.styledDrawList(pageMap);
+        CanvasRenderer.drawPassage(ctx, layout, pageMap, {
+          x: offsetX,
+          y: 0,
+          dpr,
+          ink: "page",
+          draws: styledDraws,
+        });
+
+        if (!cancelled) {
+          setRenderedSize({ key: verseKey, width: contentWidth, height });
+          setFailedKey((prev) => (prev === verseKey ? null : prev));
+        }
+      } catch {
+        if (!cancelled) {
+          setFailedKey(verseKey);
+        }
+      } finally {
+        releaseResources();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      releaseResources();
+    };
+  }, [ayah, page, surah, verseKey]);
+
+  return (
+    <div className="shrink-0" dir="rtl">
+      {loadFailed ? (
+        <span className="whitespace-nowrap text-[1.0625rem] leading-[1.9] text-mushaf-ink">
+          {fallbackText}
+        </span>
+      ) : (
+        <div
+          className="relative"
+          style={
+            renderedWidth && renderedHeight
+              ? undefined
+              : { minWidth: "64px", minHeight: `${TARGET_LINE_SPACING_PX}px` }
+          }
+        >
+          <canvas
+            ref={canvasRef}
+            className="block"
+            aria-label={fallbackText || `الآية ${ayah}`}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

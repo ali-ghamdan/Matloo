@@ -11,7 +11,8 @@ import {
   FloatingSidebar,
   type SidebarTab,
 } from "@/components/sidebar/FloatingSidebar";
-import { ResourcesDialog } from "@/components/resources/ResourcesDialog";
+import { ResourcesDialog, type ResourceTab } from "@/components/resources/ResourcesDialog";
+import { TafsirDialog, type TafsirAyahTarget } from "@/components/tafsir/TafsirDialog";
 import { UpdaterDialog } from "@/components/updater/UpdaterDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
 import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
@@ -38,6 +39,7 @@ import {
 } from "@/lib/ipc";
 import {
   getAyahTexts,
+  getFirstAyahOnPage,
   type VerseSearchResult,
 } from "@/lib/quran-search";
 import {
@@ -76,10 +78,14 @@ function App() {
   const [currentPage, setCurrentPage] = useState<number>(MUSHAF_MIN_PAGE);
   const [activeMushafId, setActiveMushafId] = useState<string>("hafs");
   const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
+  const [resourcesInitialTab, setResourcesInitialTab] = useState<ResourceTab>("mushaf");
   const [isUpdaterOpen, setIsUpdaterOpen] = useState<boolean>(false);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [isTafsirOpen, setIsTafsirOpen] = useState<boolean>(false);
+  const [tafsirTargetAyahs, setTafsirTargetAyahs] = useState<TafsirAyahTarget[]>([]);
+  const [tafsirRefreshToken, setTafsirRefreshToken] = useState<number>(0);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("index");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [highlightedAyah, setHighlightedAyah] =
@@ -227,8 +233,17 @@ function App() {
         token: nextToken,
       });
       setJumpToken((token) => token + 1);
+      if (isTafsirOpen) {
+        setTafsirTargetAyahs([
+          {
+            surah: target.surah,
+            ayah: target.ayah,
+            page: safePage,
+          },
+        ]);
+      }
     },
-    [clearSelection],
+    [clearSelection, isTafsirOpen],
   );
 
   const handleHighlightComplete = useCallback((token: number) => {
@@ -278,8 +293,17 @@ function App() {
     (ayah: SelectedAyah) => {
       setHighlightedAyah(null);
       selectSingleAyah(ayah);
+      if (isTafsirOpen) {
+        setTafsirTargetAyahs([
+          {
+            surah: ayah.surah,
+            ayah: ayah.ayah,
+            page: ayah.page,
+          },
+        ]);
+      }
     },
-    [selectSingleAyah],
+    [isTafsirOpen, selectSingleAyah],
   );
 
   const handleSelectRangeToAyah = useCallback(
@@ -310,6 +334,49 @@ function App() {
   const handleCloseSidebar = useCallback(() => {
     setIsSidebarOpen(false);
   }, []);
+
+
+  const handleOpenTafsirForAyahs = useCallback((ayahs: readonly SelectedAyah[]) => {
+    if (ayahs.length === 0) {
+      return;
+    }
+    const ordered = [...ayahs].sort(compareAyahs).map((a) => ({
+      surah: a.surah,
+      ayah: a.ayah,
+      page: a.page,
+    }));
+    setTafsirTargetAyahs(ordered);
+    setIsTafsirOpen(true);
+  }, []);
+
+  const handleToggleTafsir = useCallback(() => {
+    if (isTafsirOpen) {
+      setIsTafsirOpen(false);
+      return;
+    }
+
+    setIsTafsirOpen(true);
+    if (selectedAyahs.length > 0) {
+      const ordered = [...selectedAyahs].sort(compareAyahs).map((a) => ({
+        surah: a.surah,
+        ayah: a.ayah,
+        page: a.page,
+      }));
+      setTafsirTargetAyahs(ordered);
+      return;
+    }
+
+    if (
+      tafsirTargetAyahs.length === 0 ||
+      tafsirTargetAyahs[0].page !== currentPage
+    ) {
+      void getFirstAyahOnPage(currentPage).then((first) => {
+        if (first) {
+          setTafsirTargetAyahs([first]);
+        }
+      });
+    }
+  }, [currentPage, isTafsirOpen, selectedAyahs, tafsirTargetAyahs]);
 
   const handleOpenBookmarks = useCallback(() => {
     setSidebarTab("bookmarks");
@@ -419,12 +486,17 @@ function App() {
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
           isTajweedEnabled={isTajweedEnabled}
+          isTafsirOpen={isTafsirOpen}
           isTasmeeDisabled={activeMushafId !== "hafs"}
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
           onToggleTajweed={handleToggleTajweed}
-          onOpenResources={() => setIsResourcesOpen(true)}
+          onToggleTafsir={handleToggleTafsir}
+          onOpenResources={() => {
+            setResourcesInitialTab("mushaf");
+            setIsResourcesOpen(true);
+          }}
           onOpenUpdater={() => setIsUpdaterOpen(true)}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
@@ -436,6 +508,7 @@ function App() {
           <FloatingSidebar
             open={isSidebarOpen}
             activeTab={sidebarTab}
+            readingMode={mode}
             currentPage={currentPage}
             bookmarks={bookmarks}
             isLoadingBookmarks={isLoadingBookmarks}
@@ -446,6 +519,15 @@ function App() {
             onCreateBookmark={createBookmark}
             onUpdateBookmark={updateBookmark}
             onDeleteBookmark={deleteBookmark}
+          />
+
+          <TafsirDialog
+            open={isTafsirOpen}
+            targetAyahs={tafsirTargetAyahs}
+            refreshToken={tafsirRefreshToken}
+            onOpenChange={setIsTafsirOpen}
+            onSelectAyahs={setTafsirTargetAyahs}
+            onJumpToAyah={handleJumpToAyah}
           />
 
           {!isHydrated ? (
@@ -482,6 +564,7 @@ function App() {
               onAssignSingleBookmark={handleAssignSingleBookmark}
               onToggleMultiBookmark={handleToggleMultiBookmark}
               onOpenBookmarksSidebar={handleOpenBookmarks}
+              onOpenTafsir={handleOpenTafsirForAyahs}
             />
           ) : (
             <MushafSinglePageView
@@ -509,6 +592,7 @@ function App() {
               onAssignSingleBookmark={handleAssignSingleBookmark}
               onToggleMultiBookmark={handleToggleMultiBookmark}
               onOpenBookmarksSidebar={handleOpenBookmarks}
+              onOpenTafsir={handleOpenTafsirForAyahs}
             />
           )}
 
@@ -617,6 +701,8 @@ function App() {
 
         <ResourcesDialog
           open={isResourcesOpen}
+          initialTab={resourcesInitialTab}
+          onTafsirChanged={() => setTafsirRefreshToken((t) => t + 1)}
           activeMushafId={activeMushafId}
           tasmeeModelStatus={tasmee.modelStatus}
           tasmeeDownloadProgress={tasmee.downloadProgress}
