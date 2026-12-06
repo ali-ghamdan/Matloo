@@ -8,10 +8,15 @@ import {
   toggleMultiBookmark as toggleMultiBookmarkIpc,
   updateBookmark as updateBookmarkIpc,
   type AyahBookmarkTarget,
+  type BookmarkItem,
   type BookmarkWithItems,
   type CreateBookmarkInput,
   type UpdateBookmarkInput,
 } from "@/lib/ipc";
+import { mapHafsAyahToRiwayah, mapRiwayahAyahToHafs } from "@/lib/qiraat-map";
+import { findAyahPageInActiveMushaf } from "@/lib/quran-engine";
+
+const CANONICAL_BOOKMARK_SCOPE = "hafs";
 
 export interface UseBookmarksResult {
   bookmarks: BookmarkWithItems[];
@@ -29,9 +34,15 @@ export interface UseBookmarksResult {
 }
 
 export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
-  const [bookmarks, setBookmarks] = useState<BookmarkWithItems[]>([]);
+  const [rawBookmarks, setRawBookmarks] = useState<BookmarkWithItems[]>([]);
+  const [projectedBookmarks, setProjectedBookmarks] = useState<
+    BookmarkWithItems[]
+  >([]);
   const [isLoading, setIsLoading] = useState<boolean>(() => isTauri());
   const [error, setError] = useState<string | null>(null);
+
+  const bookmarks =
+    resourceId === CANONICAL_BOOKMARK_SCOPE ? rawBookmarks : projectedBookmarks;
 
   const refreshBookmarks = useCallback(async () => {
     if (!isTauri()) {
@@ -40,15 +51,15 @@ export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
     }
 
     try {
-      const list = await listBookmarksIpc(resourceId);
-      setBookmarks(list);
+      const list = await listBookmarksIpc(CANONICAL_BOOKMARK_SCOPE);
+      setRawBookmarks(list);
       setError(null);
     } catch {
       setError("تعذّر تحميل الفواصل المحفوظة.");
     } finally {
       setIsLoading(false);
     }
-  }, [resourceId]);
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) {
@@ -56,10 +67,10 @@ export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
     }
 
     let cancelled = false;
-    listBookmarksIpc(resourceId)
+    listBookmarksIpc(CANONICAL_BOOKMARK_SCOPE)
       .then((list) => {
         if (!cancelled) {
-          setBookmarks(list);
+          setRawBookmarks(list);
           setError(null);
           setIsLoading(false);
         }
@@ -74,22 +85,65 @@ export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
     return () => {
       cancelled = true;
     };
-  }, [resourceId]);
+  }, []);
+
+  useEffect(() => {
+    if (resourceId === CANONICAL_BOOKMARK_SCOPE) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      const projected = await Promise.all(
+        rawBookmarks.map(async (bookmark) => {
+          const items: BookmarkItem[] = (
+            await Promise.all(
+              bookmark.items.map(async (item) => {
+                const { targetAyahs } = mapHafsAyahToRiwayah(
+                  resourceId,
+                  item.surah,
+                  item.ayah,
+                );
+                return Promise.all(
+                  targetAyahs.map(async (targetAyah) => {
+                    const page = await findAyahPageInActiveMushaf(
+                      item.surah,
+                      targetAyah,
+                      item.page,
+                    );
+                    return { ...item, ayah: targetAyah, page };
+                  }),
+                );
+              }),
+            )
+          ).flat();
+          return { ...bookmark, items };
+        }),
+      );
+      if (!cancelled) {
+        setProjectedBookmarks(projected);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [rawBookmarks, resourceId]);
 
   const createBookmark = useCallback(
     async (input: CreateBookmarkInput): Promise<BookmarkWithItems> => {
-      const created = await createBookmarkIpc(input, resourceId);
-      setBookmarks((prev) => [created, ...prev]);
+      const created = await createBookmarkIpc(input, CANONICAL_BOOKMARK_SCOPE);
+      setRawBookmarks((prev) => [created, ...prev]);
       setError(null);
       return created;
     },
-    [resourceId],
+    [],
   );
 
   const updateBookmark = useCallback(
     async (input: UpdateBookmarkInput): Promise<BookmarkWithItems> => {
       const updated = await updateBookmarkIpc(input);
-      setBookmarks((prev) =>
+      setRawBookmarks((prev) =>
         prev.map((bookmark) => (bookmark.id === updated.id ? updated : bookmark)),
       );
       setError(null);
@@ -100,7 +154,7 @@ export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
 
   const deleteBookmark = useCallback(async (id: number): Promise<void> => {
     await deleteBookmarkIpc(id);
-    setBookmarks((prev) => prev.filter((bookmark) => bookmark.id !== id));
+    setRawBookmarks((prev) => prev.filter((bookmark) => bookmark.id !== id));
     setError(null);
   }, []);
 
@@ -109,9 +163,12 @@ export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
       if (!isTauri()) {
         return;
       }
-      await assignSingleBookmarkIpc(target);
-      const list = await listBookmarksIpc(resourceId);
-      setBookmarks(list);
+      const hafsAyah =
+        mapRiwayahAyahToHafs(resourceId, target.surah, target.ayah)[0] ??
+        target.ayah;
+      await assignSingleBookmarkIpc({ ...target, ayah: hafsAyah });
+      const list = await listBookmarksIpc(CANONICAL_BOOKMARK_SCOPE);
+      setRawBookmarks(list);
       setError(null);
     },
     [resourceId],
@@ -126,19 +183,39 @@ export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
         return;
       }
 
-      const bookmark = bookmarks.find(
+      const seenHafsKeys = new Set<string>();
+      const canonicalAyahs = ayahs
+        .map((ayah) => ({
+          surah: ayah.surah,
+          ayah:
+            mapRiwayahAyahToHafs(resourceId, ayah.surah, ayah.ayah)[0] ??
+            ayah.ayah,
+          page: ayah.page,
+        }))
+        .filter((ayah) => {
+          const key = `${ayah.surah}:${ayah.ayah}`;
+          if (seenHafsKeys.has(key)) {
+            return false;
+          }
+          seenHafsKeys.add(key);
+          return true;
+        });
+
+      const bookmark = rawBookmarks.find(
         (entry) => entry.id === bookmarkId && entry.type === "multi",
       );
       const existingKeys = new Set(
         (bookmark?.items ?? []).map((item) => `${item.surah}:${item.ayah}`),
       );
-      const allPresent = ayahs.every((ayah) =>
+      const allPresent = canonicalAyahs.every((ayah) =>
         existingKeys.has(`${ayah.surah}:${ayah.ayah}`),
       );
 
       const targetsToToggle = allPresent
-        ? ayahs
-        : ayahs.filter((ayah) => !existingKeys.has(`${ayah.surah}:${ayah.ayah}`));
+        ? canonicalAyahs
+        : canonicalAyahs.filter(
+            (ayah) => !existingKeys.has(`${ayah.surah}:${ayah.ayah}`),
+          );
 
       for (const ayah of targetsToToggle) {
         await toggleMultiBookmarkIpc({
@@ -149,11 +226,11 @@ export function useBookmarks(resourceId = "hafs"): UseBookmarksResult {
         });
       }
 
-      const list = await listBookmarksIpc(resourceId);
-      setBookmarks(list);
+      const list = await listBookmarksIpc(CANONICAL_BOOKMARK_SCOPE);
+      setRawBookmarks(list);
       setError(null);
     },
-    [bookmarks, resourceId],
+    [rawBookmarks, resourceId],
   );
 
   return {

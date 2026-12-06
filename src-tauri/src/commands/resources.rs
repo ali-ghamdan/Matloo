@@ -4,6 +4,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use reqwest::header::RANGE;
 use reqwest::StatusCode;
@@ -835,7 +836,7 @@ pub fn read_resource_page(
     mushaf_id: String,
     page: u16,
     app: AppHandle,
-) -> Result<tauri::ipc::Response, AppError> {
+) -> Result<String, AppError> {
     if !(MIN_PAGE..=MAX_PAGE).contains(&page) {
         return Err(AppError::Validation(format!(
             "page must be between {MIN_PAGE} and {MAX_PAGE}, got {page}"
@@ -850,7 +851,7 @@ pub fn read_resource_page(
         )));
     }
     let bytes = fs::read(&file_path)?;
-    Ok(tauri::ipc::Response::new(bytes))
+    Ok(STANDARD.encode(&bytes))
 }
 
 #[cfg(test)]

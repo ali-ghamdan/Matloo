@@ -12,6 +12,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { RUBU_LIST, type RubuMeta } from "@/data/hizb-metadata";
 import { normalizeArabicFilter, SURAH_BY_NUMBER } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { mapHafsAyahToRiwayah } from "@/lib/qiraat-map";
+import {
+  findAyahPageInActiveMushaf,
+  getEngineActiveMushaf,
+} from "@/lib/quran-engine";
 
 export interface AyahTeleportTarget {
   surah: number;
@@ -79,6 +84,7 @@ const INDEXED_RUBUS = RUBU_LIST.map((rubu) => {
 
 export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
   const trimmedQuery = query.trim();
+  const activeMushafId = getEngineActiveMushaf();
 
   const filteredItems = useMemo(() => {
     if (!trimmedQuery) {
@@ -128,17 +134,38 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
           </span>
         </div>
 
-        {filteredItems.map((item) => (
+        {filteredItems.map((item) => {
+          const mappedAyah =
+            activeMushafId === "hafs"
+              ? item.ayah
+              : (mapHafsAyahToRiwayah(activeMushafId, item.surah, item.ayah)
+                  .targetAyahs[0] ?? item.ayah);
+
+          return (
           <button
             key={item.number}
             type="button"
-            onClick={() =>
-              onJumpToAyah({
-                surah: item.surah,
-                ayah: item.ayah,
-                page: item.startPage,
-              })
-            }
+            onClick={() => {
+              if (activeMushafId === "hafs") {
+                onJumpToAyah({
+                  surah: item.surah,
+                  ayah: item.ayah,
+                  page: item.startPage,
+                });
+                return;
+              }
+              void findAyahPageInActiveMushaf(
+                item.surah,
+                mappedAyah,
+                item.startPage,
+              ).then((resolvedPage) => {
+                onJumpToAyah({
+                  surah: item.surah,
+                  ayah: mappedAyah,
+                  page: resolvedPage,
+                });
+              });
+            }}
             className="flex w-full cursor-pointer flex-col gap-1.5 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
           >
             <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] tabular-nums">
@@ -153,20 +180,21 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
                 </span>
               </div>
               <span className="shrink-0 text-muted-foreground tabular-nums">
-                {item.surahName} ({toArabicNumbers(item.ayah)}) · ص{" "}
+                {item.surahName} ({toArabicNumbers(mappedAyah)}) · ص{" "}
                 {toArabicNumbers(item.startPage)}
               </span>
             </div>
 
             <QvpSearchVerseCanvas
               surah={item.surah}
-              ayah={item.ayah}
+              ayah={mappedAyah}
               page={item.startPage}
               fallbackText={`${item.snippet}...`}
               maxRows={1}
             />
           </button>
-        ))}
+          );
+        })}
       </div>
     </ScrollArea>
   );

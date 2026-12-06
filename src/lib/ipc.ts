@@ -573,11 +573,16 @@ export async function readResourcePage(
   mushafId: string,
   page: number,
 ): Promise<Uint8Array> {
-  const buffer = await invoke<ArrayBuffer>("read_resource_page", {
+  const encoded = await invoke<string>("read_resource_page", {
     mushafId,
     page,
   });
-  return new Uint8Array(buffer);
+  const bin = atob(encoded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
 }
 
 export interface InstalledTafsirDto {

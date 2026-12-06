@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -13,6 +13,7 @@ import {
   PauseIcon,
   PlayIcon,
   RefreshCwIcon,
+  SearchIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -31,8 +32,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { normalizeArabicFilter } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { ModelStatus } from "@/hooks/useTasmeeSession";
 import {
@@ -53,7 +56,7 @@ import type {
 
 const DEFAULT_MANIFEST_URL =
   (import.meta.env.VITE_RESOURCES_MANIFEST_URL as string | undefined) ||
-  "https://raw.githubusercontent.com/ali-ghamdan/matloo-resources/main/resources/manifest.json";
+  "https://huggingface.co/datasets/ali-ghamdan/matloo-resources/resolve/main/resources/manifest.json";
 
 export interface ResourcesDialogProps {
   open: boolean;
@@ -122,6 +125,7 @@ export function ResourcesDialog({
   onTafsirChanged,
 }: ResourcesDialogProps) {
   const [activeTab, setActiveTab] = useState<ResourceTab>(initialTab);
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [resources, setResources] = useState<ResourceStatusDto[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -131,11 +135,45 @@ export function ResourcesDialog({
   >({});
   const [pausedKeys, setPausedKeys] = useState<Record<string, boolean>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
+  const hasLoadedRemoteRef = useRef(false);
+  const isOfflineRef = useRef(false);
+  const onCheckTasmeeModelRef = useRef(onCheckTasmeeModel);
+  const tasmeeModelStatusRef = useRef(tasmeeModelStatus);
+
+  useEffect(() => {
+    onCheckTasmeeModelRef.current = onCheckTasmeeModel;
+    tasmeeModelStatusRef.current = tasmeeModelStatus;
+  }, [onCheckTasmeeModel, tasmeeModelStatus]);
+
+  const loadLocalCatalog = useCallback(async () => {
+    if (!isTauri()) {
+      setResources([]);
+      setIsOffline(false);
+      isOfflineRef.current = false;
+      setErrorMessage("إدارة الموارد تتطلب تشغيل التطبيق عبر سطح المكتب.");
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const local = await inspectLocalResources();
+      setResources(local);
+    } catch {
+      setResources([]);
+      setErrorMessage("تعذّر فحص الموارد المحلية.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   const loadCatalog = useCallback(async () => {
     if (!isTauri()) {
       setResources([]);
       setIsOffline(false);
+      isOfflineRef.current = false;
       setErrorMessage("إدارة الموارد تتطلب تشغيل التطبيق عبر سطح المكتب.");
       return;
     }
@@ -147,8 +185,11 @@ export function ResourcesDialog({
       const remote = await fetchResourcesManifest(DEFAULT_MANIFEST_URL);
       setResources(remote);
       setIsOffline(false);
+      isOfflineRef.current = false;
+      hasLoadedRemoteRef.current = true;
     } catch {
       setIsOffline(true);
+      isOfflineRef.current = true;
       try {
         const local = await inspectLocalResources();
         setResources(local);
@@ -161,25 +202,30 @@ export function ResourcesDialog({
     }
   }, []);
 
-  useEffect(() => {
-    if (!open) {
+  const refreshCatalogAfterMutation = useCallback(async () => {
+    if (hasLoadedRemoteRef.current && !isOfflineRef.current) {
+      await loadCatalog();
       return;
     }
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (cancelled) {
-        return;
-      }
-      setActiveTab(initialTab);
-      void loadCatalog();
-      if (tasmeeModelStatus === "idle") {
-        onCheckTasmeeModel();
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [initialTab, loadCatalog, onCheckTasmeeModel, open, tasmeeModelStatus]);
+    await loadLocalCatalog();
+  }, [loadCatalog, loadLocalCatalog]);
+
+  useEffect(() => {
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) {
+      return;
+    }
+    wasOpenRef.current = true;
+    setActiveTab(initialTab);
+    setSearchQuery("");
+    void loadLocalCatalog();
+    if (tasmeeModelStatusRef.current === "idle") {
+      onCheckTasmeeModelRef.current();
+    }
+  }, [initialTab, loadLocalCatalog, open]);
 
   useEffect(() => {
     if (!open || !isTauri()) {
@@ -212,8 +258,28 @@ export function ResourcesDialog({
     const mushaf: ResourceStatusDto[] = [];
     const tafsir: ResourceStatusDto[] = [];
     const recitations: ResourceStatusDto[] = [];
+    const rawQuery = searchQuery.trim();
+    const normalizedQuery = normalizeArabicFilter(rawQuery);
+    const lowerQuery = rawQuery.toLowerCase();
+
+    const matchesQuery = (item: ResourceStatusDto): boolean => {
+      if (!rawQuery) {
+        return true;
+      }
+      const normalizedName = normalizeArabicFilter(item.nameAr);
+      const normalizedDesc = normalizeArabicFilter(item.descriptionAr);
+      return (
+        (normalizedQuery.length > 0 &&
+          (normalizedName.includes(normalizedQuery) ||
+            normalizedDesc.includes(normalizedQuery))) ||
+        item.id.toLowerCase().includes(lowerQuery)
+      );
+    };
 
     for (const item of resources) {
+      if (!matchesQuery(item)) {
+        continue;
+      }
       if (item.type === "mushaf") {
         mushaf.push(item);
       } else if (item.type === "tafsir") {
@@ -224,7 +290,7 @@ export function ResourcesDialog({
     }
 
     return { mushaf, tafsir, recitations };
-  }, [resources]);
+  }, [resources, searchQuery]);
 
   const handleDownload = useCallback(
     async (dto: ResourceStatusDto) => {
@@ -254,7 +320,7 @@ export function ResourcesDialog({
         if (!message.toLowerCase().includes("cancelled")) {
           setErrorMessage("تعذّر إكمال التنزيل. يمكنك استئنافه لاحقاً.");
         }
-        await loadCatalog();
+        await refreshCatalogAfterMutation();
       } finally {
         setActiveDownloads((prev) => {
           const next = { ...prev };
@@ -263,7 +329,7 @@ export function ResourcesDialog({
         });
       }
     },
-    [loadCatalog, onTafsirChanged],
+    [onTafsirChanged, refreshCatalogAfterMutation],
   );
 
   const handlePause = useCallback(async (dto: ResourceStatusDto) => {
@@ -287,12 +353,12 @@ export function ResourcesDialog({
           delete next[key];
           return next;
         });
-        await loadCatalog();
+        await refreshCatalogAfterMutation();
       } finally {
         setBusyKey(null);
       }
     },
-    [loadCatalog],
+    [refreshCatalogAfterMutation],
   );
 
   const handleDelete = useCallback(
@@ -307,12 +373,12 @@ export function ResourcesDialog({
         if (dto.type === "tafsir") {
           onTafsirChanged?.();
         }
-        await loadCatalog();
+        await refreshCatalogAfterMutation();
       } finally {
         setBusyKey(null);
       }
     },
-    [activeMushafId, loadCatalog, onActivateMushaf, onTafsirChanged],
+    [activeMushafId, onActivateMushaf, onTafsirChanged, refreshCatalogAfterMutation],
   );
 
   const renderResourceList = (
@@ -322,7 +388,7 @@ export function ResourcesDialog({
   ) => {
     if (isLoading && items.length === 0) {
       return (
-        <div className="flex h-[260px] items-center justify-center gap-2 text-[0.8125rem] text-muted-foreground">
+        <div className="flex flex-1 items-center justify-center gap-2 text-[0.8125rem] text-muted-foreground">
           <Loader2Icon className="size-4 animate-spin" />
           <span>جارٍ فحص الموارد...</span>
         </div>
@@ -330,8 +396,33 @@ export function ResourcesDialog({
     }
 
     if (items.length === 0) {
+      if (searchQuery.trim().length > 0) {
+        return (
+          <div className="flex flex-1 items-center justify-center p-4">
+            <Empty className="border-0 p-4">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <SearchIcon />
+                </EmptyMedia>
+                <EmptyTitle>لا توجد نتائج مطابقة</EmptyTitle>
+                <EmptyDescription>
+                  لم يتم العثور على موارد تطابق «{searchQuery.trim()}».
+                </EmptyDescription>
+              </EmptyHeader>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSearchQuery("")}
+              >
+                مسح البحث
+              </Button>
+            </Empty>
+          </div>
+        );
+      }
       return (
-        <div className="flex h-[260px] items-center justify-center p-4">
+        <div className="flex flex-1 items-center justify-center p-4">
           <Empty className="border-0 p-4">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -346,7 +437,7 @@ export function ResourcesDialog({
     }
 
     return (
-      <ScrollArea className="h-[320px]">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-2.5 pe-2">
           {items.map((item) => {
             const key = resourceKey(item.type, item.id);
@@ -557,8 +648,11 @@ export function ResourcesDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[580px]">
-        <DialogHeader>
+      <DialogContent
+        dir="rtl"
+        className="flex h-[85vh] max-h-[85vh] flex-col gap-3 overflow-hidden text-start sm:max-w-[1080px]"
+      >
+        <DialogHeader className="shrink-0">
           <div className="flex items-center justify-between gap-2 pe-6">
             <DialogTitle>إدارة الموارد</DialogTitle>
             <Button
@@ -612,11 +706,12 @@ export function ResourcesDialog({
               value === "recitations"
             ) {
               setActiveTab(value);
+              setSearchQuery("");
             }
           }}
-          className="flex flex-col gap-3"
+          className="flex min-h-0 flex-1 flex-col gap-3"
         >
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full shrink-0 grid-cols-4">
             <TabsTrigger value="mushaf" className="gap-1.5">
               <BookOpenIcon className="size-3.5" />
               المصاحف
@@ -635,7 +730,36 @@ export function ResourcesDialog({
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="mushaf" className="mt-0">
+          {activeTab !== "tasmee" && (
+            <div className="relative">
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث في هذا القسم..."
+                aria-label="ابحث في موارد هذا القسم"
+                className="h-8 ps-8 pe-8 text-sm"
+              />
+              {searchQuery && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="مسح البحث"
+                  className="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <XIcon className="size-3.5" />
+                </Button>
+              )}
+            </div>
+          )}
+
+          <TabsContent value="mushaf" className="mt-0 flex min-h-0 flex-1 flex-col">
             {renderResourceList(
               byCategory.mushaf,
               "لا توجد روايات إضافية متاحة حالياً",
@@ -643,7 +767,7 @@ export function ResourcesDialog({
             )}
           </TabsContent>
 
-          <TabsContent value="tasmee" className="mt-0">
+          <TabsContent value="tasmee" className="mt-0 flex min-h-0 flex-1 flex-col">
             <div className="flex flex-col gap-3 rounded-lg border border-border bg-card/70 p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex flex-col gap-1">
@@ -711,7 +835,7 @@ export function ResourcesDialog({
             </div>
           </TabsContent>
 
-          <TabsContent value="tafsir" className="mt-0">
+          <TabsContent value="tafsir" className="mt-0 flex min-h-0 flex-1 flex-col">
             {renderResourceList(
               byCategory.tafsir,
               "لا توجد كتب تفسير متاحة حالياً",
@@ -719,7 +843,7 @@ export function ResourcesDialog({
             )}
           </TabsContent>
 
-          <TabsContent value="recitations" className="mt-0">
+          <TabsContent value="recitations" className="mt-0 flex min-h-0 flex-1 flex-col">
             {renderResourceList(
               byCategory.recitations,
               "لا توجد تلاوات متاحة حالياً",

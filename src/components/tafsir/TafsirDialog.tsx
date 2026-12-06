@@ -39,6 +39,11 @@ import {
   type InstalledTafsirDto,
 } from "@/lib/ipc";
 import { getAdjacentAyah, getAyahTexts } from "@/lib/quran-search";
+import {
+  getRiwayahSurahAyahCount,
+  mapRiwayahAyahToHafs,
+} from "@/lib/qiraat-map";
+import { findAyahPageInActiveMushaf } from "@/lib/quran-engine";
 import { parseTafsirHtml } from "@/lib/tafsir-format";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +55,7 @@ export interface TafsirAyahTarget {
 
 export interface TafsirDialogProps {
   open: boolean;
+  activeMushafId: string;
   targetAyahs: readonly TafsirAyahTarget[];
   refreshToken: number;
   onOpenChange: (open: boolean) => void;
@@ -65,6 +71,7 @@ interface TafsirEntrySection {
 
 export function TafsirDialog({
   open,
+  activeMushafId,
   targetAyahs,
   refreshToken,
   onOpenChange,
@@ -83,7 +90,7 @@ export function TafsirDialog({
   } | null>(null);
   const [tafsirState, setTafsirState] = useState<{
     key: string;
-    items: AyahTafsirDto[];
+    items: Array<{ target: TafsirAyahTarget; dto: AyahTafsirDto }>;
     error: string | null;
   } | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
@@ -102,7 +109,7 @@ export function TafsirDialog({
   );
   const tafsirRequestKey =
     activeTafsirId && ayahsSignature
-      ? `${activeTafsirId}|${ayahsSignature}`
+      ? `${activeMushafId}|${activeTafsirId}|${ayahsSignature}`
       : null;
 
   const ayahTextMap = useMemo(
@@ -181,16 +188,27 @@ export function TafsirDialog({
       return;
     }
     let cancelled = false;
+    const mappedTargets = targetAyahs.map(({ surah, ayah }) => ({
+      originalKey: `${surah}:${ayah}`,
+      surah,
+      hafsAyah: mapRiwayahAyahToHafs(activeMushafId, surah, ayah)[0] ?? ayah,
+    }));
     getAyahTexts(
-      targetAyahs.map(({ surah, ayah }) => ({ surah, ayah })),
+      mappedTargets.map(({ surah, hafsAyah }) => ({ surah, ayah: hafsAyah })),
     )
       .then((results) => {
         if (cancelled) {
           return;
         }
+        const byHafsKey = new Map(
+          results.map((item) => [`${item.surah}:${item.ayah}`, item.textDisplay]),
+        );
         const nextMap: Record<string, string> = {};
-        for (const item of results) {
-          nextMap[`${item.surah}:${item.ayah}`] = item.textDisplay;
+        for (const target of mappedTargets) {
+          const text = byHafsKey.get(`${target.surah}:${target.hafsAyah}`);
+          if (text) {
+            nextMap[target.originalKey] = text;
+          }
         }
         setAyahTextsState({ key: ayahsSignature, map: nextMap });
       })
@@ -202,7 +220,7 @@ export function TafsirDialog({
     return () => {
       cancelled = true;
     };
-  }, [ayahsSignature, open, targetAyahs]);
+  }, [activeMushafId, ayahsSignature, open, targetAyahs]);
 
   useEffect(() => {
     if (
@@ -221,10 +239,16 @@ export function TafsirDialog({
         if (!cancelled) {
           setLoadingKey(tafsirRequestKey);
         }
-        return Promise.all(
-          targetAyahs.map((target) =>
-            getAyahTafsir(activeTafsirId, target.surah, target.ayah),
+        const queries = targetAyahs.flatMap((target) =>
+          mapRiwayahAyahToHafs(activeMushafId, target.surah, target.ayah).map(
+            (hafsAyah) => ({ target, hafsAyah }),
           ),
+        );
+        return Promise.all(
+          queries.map(async ({ target, hafsAyah }) => ({
+            target,
+            dto: await getAyahTafsir(activeTafsirId, target.surah, hafsAyah),
+          })),
         );
       })
       .then((dtos) => {
@@ -253,7 +277,7 @@ export function TafsirDialog({
     return () => {
       cancelled = true;
     };
-  }, [activeTafsirId, open, tafsirRequestKey, targetAyahs]);
+  }, [activeMushafId, activeTafsirId, open, tafsirRequestKey, targetAyahs]);
 
   const handleBookChange = useCallback(async (nextId: string) => {
     setActiveTafsirId(nextId);
@@ -271,18 +295,20 @@ export function TafsirDialog({
     const sections: TafsirEntrySection[] = [];
     const seenKeys = new Map<string, TafsirEntrySection>();
 
-    targetAyahs.forEach((target, idx) => {
-      const dto = tafsirItems[idx];
-      if (!dto) {
-        return;
-      }
+    for (const { target, dto } of tafsirItems) {
       const dedupeKey = dto.found
         ? `${dto.surah}:${dto.ayahStart ?? dto.requestedAyah}`
         : `missing:${target.surah}:${target.ayah}`;
 
       const existing = seenKeys.get(dedupeKey);
       if (existing) {
-        existing.coveredAyahs.push(target);
+        if (
+          !existing.coveredAyahs.some(
+            (a) => a.surah === target.surah && a.ayah === target.ayah,
+          )
+        ) {
+          existing.coveredAyahs.push(target);
+        }
       } else {
         const created: TafsirEntrySection = {
           key: dedupeKey,
@@ -292,10 +318,10 @@ export function TafsirDialog({
         seenKeys.set(dedupeKey, created);
         sections.push(created);
       }
-    });
+    }
 
     return sections;
-  }, [tafsirItems, targetAyahs]);
+  }, [tafsirItems]);
 
   const activeSectionKey = useMemo(() => {
     if (groupedSections.length === 0) {
@@ -382,6 +408,47 @@ export function TafsirDialog({
   const handleStepVerse = useCallback(
     async (direction: "prev" | "next") => {
       if (singleTarget) {
+        if (activeMushafId !== "hafs") {
+          const { surah, ayah } = singleTarget;
+          const surahAyahCount =
+            getRiwayahSurahAyahCount(activeMushafId, surah) ??
+            SURAHS[surah - 1]?.ayahCount ??
+            0;
+          let nextSurah = surah;
+          let nextAyah: number;
+          if (direction === "next") {
+            if (ayah < surahAyahCount) {
+              nextAyah = ayah + 1;
+            } else if (surah < 114) {
+              nextSurah = surah + 1;
+              nextAyah = 1;
+            } else {
+              return;
+            }
+          } else {
+            if (ayah > 1) {
+              nextAyah = ayah - 1;
+            } else if (surah > 1) {
+              nextSurah = surah - 1;
+              nextAyah =
+                getRiwayahSurahAyahCount(activeMushafId, nextSurah) ??
+                SURAHS[nextSurah - 1]?.ayahCount ??
+                1;
+            } else {
+              return;
+            }
+          }
+          const nextPage = await findAyahPageInActiveMushaf(
+            nextSurah,
+            nextAyah,
+            singleTarget.page,
+          );
+          const nextTarget = { surah: nextSurah, ayah: nextAyah, page: nextPage };
+          onSelectAyahs([nextTarget]);
+          onJumpToAyah(nextTarget);
+          return;
+        }
+
         const adjacent = await getAdjacentAyah(
           singleTarget.surah,
           singleTarget.ayah,
@@ -412,6 +479,7 @@ export function TafsirDialog({
       }
     },
     [
+      activeMushafId,
       activeSectionKey,
       groupedSections,
       onJumpToAyah,
@@ -849,9 +917,13 @@ export function TafsirDialog({
                         })}
 
                         {tafsirItems[0] &&
-                          (tafsirItems[0].author || tafsirItems[0].edition) && (
+                          (tafsirItems[0].dto.author ||
+                            tafsirItems[0].dto.edition) && (
                             <p className="px-1 text-[0.8125rem] text-muted-foreground">
-                              {[tafsirItems[0].author, tafsirItems[0].edition]
+                              {[
+                                tafsirItems[0].dto.author,
+                                tafsirItems[0].dto.edition,
+                              ]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </p>

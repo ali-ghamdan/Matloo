@@ -9,6 +9,8 @@ import {
 } from "@quran.ws/engine";
 import { getHighlightRanges } from "quran-search-engine";
 import {
+  findAyahPageInActiveMushaf,
+  getEngineActiveMushaf,
   getQuranEngine,
   MUSHAF_INK_HEX,
   MUSHAF_MAX_PAGE,
@@ -92,6 +94,7 @@ export function QvpSearchVerseCanvas({
     () => (matchedWordIndices ? matchedWordIndices.join(",") : ""),
     [matchedWordIndices],
   );
+  const activeMushafId = getEngineActiveMushaf();
 
   useEffect(() => {
     const el = containerRef.current;
@@ -154,9 +157,16 @@ export function QvpSearchVerseCanvas({
     (async () => {
       try {
         const engine = await getQuranEngine();
+        const targetPage =
+          activeMushafId === "hafs"
+            ? page
+            : await findAyahPageInActiveMushaf(surah, ayah, page);
+        if (cancelled) {
+          return;
+        }
         const firstPage = await loadIsolatedQvpPage(
           engine,
-          page,
+          targetPage,
           MUSHAF_INK_HEX,
           true,
           false,
@@ -166,15 +176,15 @@ export function QvpSearchVerseCanvas({
           return;
         }
 
-        const pageMap = new Map<number, QvpPage>([[page, firstPage]]);
+        const pageMap = new Map<number, QvpPage>([[targetPage, firstPage]]);
 
         if (
           !firstPage.ayahWordCount(surah, ayah).isComplete &&
-          page < MUSHAF_MAX_PAGE
+          targetPage < MUSHAF_MAX_PAGE
         ) {
           const nextPage = await loadIsolatedQvpPage(
             engine,
-            page + 1,
+            targetPage + 1,
             MUSHAF_INK_HEX,
             true,
             false,
@@ -183,7 +193,7 @@ export function QvpSearchVerseCanvas({
           if (cancelled) {
             return;
           }
-          pageMap.set(page + 1, nextPage);
+          pageMap.set(targetPage + 1, nextPage);
         }
 
         const matchedSet = new Set<number>(
@@ -331,7 +341,7 @@ export function QvpSearchVerseCanvas({
       cancelled = true;
       releaseResources();
     };
-  }, [ayah, containerWidth, isVisible, matchedWordKey, maxRows, page, surah]);
+  }, [activeMushafId, ayah, containerWidth, isVisible, matchedWordKey, maxRows, page, surah]);
 
   return (
     <div

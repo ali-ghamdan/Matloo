@@ -11,6 +11,15 @@ import {
 } from "@/data/quran-metadata";
 import { getSpreadPages, type ReadingMode } from "@/hooks/useReadingMode";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import {
+  getRiwayahSurahAyahCount,
+  mapHafsAyahToRiwayah,
+} from "@/lib/qiraat-map";
+import {
+  findAyahPageInActiveMushaf,
+  getEngineActiveMushaf,
+  getSurahsOnActiveMushafPage,
+} from "@/lib/quran-engine";
 import { getSurahsOnPage } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
@@ -62,8 +71,9 @@ export function SidebarIndexTab({
   onJumpToAyah,
 }: SidebarIndexTabProps) {
   const [filterQuery, setFilterQuery] = useState("");
+  const activeMushafId = getEngineActiveMushaf();
   const [pageSurahsMap, setPageSurahsMap] = useState<
-    Record<number, number[]>
+    Record<string, number[]>
   >({});
   const surahButtonRefs = useRef(new Map());
   const wasOpenRef = useRef(false);
@@ -85,11 +95,16 @@ export function SidebarIndexTab({
 
     let cancelled = false;
     for (const page of pagesToResolve) {
-      void getSurahsOnPage(page)
+      const mapKey = `${activeMushafId}:${page}`;
+      const surahsPromise =
+        activeMushafId === "hafs"
+          ? getSurahsOnPage(page)
+          : getSurahsOnActiveMushafPage(page);
+      void surahsPromise
         .then((surahs) => {
           if (!cancelled && surahs.length > 0) {
             setPageSurahsMap((prev) =>
-              prev[page] ? prev : { ...prev, [page]: surahs },
+              prev[mapKey] ? prev : { ...prev, [mapKey]: surahs },
             );
           }
         })
@@ -101,14 +116,14 @@ export function SidebarIndexTab({
     return () => {
       cancelled = true;
     };
-  }, [spreadPages.leftPage, spreadPages.rightPage]);
+  }, [activeMushafId, spreadPages.leftPage, spreadPages.rightPage]);
 
   const rightPageSurahSet = useMemo(() => {
     const list =
-      pageSurahsMap[spreadPages.rightPage] ??
+      pageSurahsMap[`${activeMushafId}:${spreadPages.rightPage}`] ??
       getSurahsOnPageFallback(spreadPages.rightPage);
     return new Set(list);
-  }, [pageSurahsMap, spreadPages.rightPage]);
+  }, [activeMushafId, pageSurahsMap, spreadPages.rightPage]);
 
   const leftPageSurahSet = useMemo(() => {
     if (
@@ -118,10 +133,10 @@ export function SidebarIndexTab({
       return new Set<number>();
     }
     const list =
-      pageSurahsMap[spreadPages.leftPage] ??
+      pageSurahsMap[`${activeMushafId}:${spreadPages.leftPage}`] ??
       getSurahsOnPageFallback(spreadPages.leftPage);
     return new Set(list);
-  }, [pageSurahsMap, spreadPages.leftPage, spreadPages.rightPage]);
+  }, [activeMushafId, pageSurahsMap, spreadPages.leftPage, spreadPages.rightPage]);
 
   const primaryFocusSurahNumber = useMemo(() => {
     const rightFirst = Array.from(rightPageSurahSet)[0];
@@ -227,6 +242,9 @@ export function SidebarIndexTab({
                   const onRight = rightPageSurahSet.has(surah.number);
                   const onLeft = leftPageSurahSet.has(surah.number);
                   const isHighlighted = onRight || onLeft;
+                  const riwayahAyahCount =
+                    getRiwayahSurahAyahCount(activeMushafId, surah.number) ??
+                    surah.ayahCount;
 
                   return (
                     <button
@@ -239,13 +257,27 @@ export function SidebarIndexTab({
                         }
                       }}
                       type="button"
-                      onClick={() =>
-                        onJumpToAyah({
-                          surah: surah.number,
-                          ayah: 1,
-                          page: surah.startPage,
-                        })
-                      }
+                      onClick={() => {
+                        if (activeMushafId === "hafs") {
+                          onJumpToAyah({
+                            surah: surah.number,
+                            ayah: 1,
+                            page: surah.startPage,
+                          });
+                          return;
+                        }
+                        void findAyahPageInActiveMushaf(
+                          surah.number,
+                          1,
+                          surah.startPage,
+                        ).then((resolvedPage) => {
+                          onJumpToAyah({
+                            surah: surah.number,
+                            ayah: 1,
+                            page: resolvedPage,
+                          });
+                        });
+                      }}
                       className={cn(
                         "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start transition-colors duration-150 motion-reduce:transition-none",
                         "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
@@ -285,7 +317,7 @@ export function SidebarIndexTab({
                           </div>
                           <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
                             {surah.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
-                            {toArabicNumbers(surah.ayahCount)} آية
+                            {toArabicNumbers(riwayahAyahCount)} آية
                           </span>
                         </div>
                       </div>
@@ -318,13 +350,35 @@ export function SidebarIndexTab({
                   <button
                     key={juz.number}
                     type="button"
-                    onClick={() =>
-                      onJumpToAyah({
-                        surah: startHizb?.surah ?? 1,
-                        ayah: startHizb?.ayah ?? 1,
-                        page: juz.startPage,
-                      })
-                    }
+                    onClick={() => {
+                      const targetSurah = startHizb?.surah ?? 1;
+                      const targetAyah = startHizb?.ayah ?? 1;
+                      if (activeMushafId === "hafs") {
+                        onJumpToAyah({
+                          surah: targetSurah,
+                          ayah: targetAyah,
+                          page: juz.startPage,
+                        });
+                        return;
+                      }
+                      const mappedAyah =
+                        mapHafsAyahToRiwayah(
+                          activeMushafId,
+                          targetSurah,
+                          targetAyah,
+                        ).targetAyahs[0] ?? targetAyah;
+                      void findAyahPageInActiveMushaf(
+                        targetSurah,
+                        mappedAyah,
+                        juz.startPage,
+                      ).then((resolvedPage) => {
+                        onJumpToAyah({
+                          surah: targetSurah,
+                          ayah: mappedAyah,
+                          page: resolvedPage,
+                        });
+                      });
+                    }}
                     className={cn(
                       "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start transition-colors duration-150 motion-reduce:transition-none",
                       "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",

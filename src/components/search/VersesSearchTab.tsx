@@ -12,6 +12,14 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { SURAH_BY_NUMBER } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
+  getRiwayahSurahAyahCount,
+  mapHafsAyahToRiwayah,
+} from "@/lib/qiraat-map";
+import {
+  findAyahPageInActiveMushaf,
+  getEngineActiveMushaf,
+} from "@/lib/quran-engine";
+import {
   searchQuranCombined,
   type ChapterSearchResult,
   type VerseSearchResult,
@@ -39,6 +47,7 @@ export function VersesSearchTab({
   onSelectVerse,
 }: VersesSearchTabProps) {
   const trimmedQuery = query.trim();
+  const activeMushafId = getEngineActiveMushaf();
   const [snapshot, setSnapshot] = useState<SearchSnapshot>({
     query: "",
     chapters: [],
@@ -160,11 +169,31 @@ export function VersesSearchTab({
               </span>
             </div>
 
-            {snapshot.chapters.map((chapter) => (
+            {snapshot.chapters.map((chapter) => {
+              const riwayahAyahCount =
+                getRiwayahSurahAyahCount(activeMushafId, chapter.surah) ??
+                chapter.ayahCount;
+              return (
               <button
                 key={`surah:${chapter.surah}`}
                 type="button"
-                onClick={() => onSelectChapter(chapter)}
+                onClick={() => {
+                  if (activeMushafId === "hafs") {
+                    onSelectChapter(chapter);
+                    return;
+                  }
+                  void findAyahPageInActiveMushaf(
+                    chapter.surah,
+                    1,
+                    chapter.startPage,
+                  ).then((resolvedPage) => {
+                    onSelectChapter({
+                      ...chapter,
+                      ayahCount: riwayahAyahCount,
+                      startPage: resolvedPage,
+                    });
+                  });
+                }}
                 className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-border/70 bg-card/60 px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
               >
                 <div className="flex items-center gap-2.5">
@@ -181,7 +210,7 @@ export function VersesSearchTab({
                     </span>
                     <span className="text-[0.8125rem] leading-[1.45] text-muted-foreground">
                       {chapter.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
-                      {toArabicNumbers(chapter.ayahCount)} آية
+                      {toArabicNumbers(riwayahAyahCount)} آية
                     </span>
                   </div>
                 </div>
@@ -189,7 +218,8 @@ export function VersesSearchTab({
                   ص {toArabicNumbers(chapter.startPage)}
                 </span>
               </button>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -211,23 +241,47 @@ export function VersesSearchTab({
               const surahName = surah
                 ? surah.nameAr
                 : `سورة ${toArabicNumbers(result.surah)}`;
+              const mappedAyah =
+                activeMushafId === "hafs"
+                  ? result.ayah
+                  : (mapHafsAyahToRiwayah(
+                      activeMushafId,
+                      result.surah,
+                      result.ayah,
+                    ).targetAyahs[0] ?? result.ayah);
 
               return (
                 <button
                   key={`${result.surah}:${result.ayah}`}
                   type="button"
-                  onClick={() => onSelectVerse(result)}
+                  onClick={() => {
+                    if (activeMushafId === "hafs") {
+                      onSelectVerse(result);
+                      return;
+                    }
+                    void findAyahPageInActiveMushaf(
+                      result.surah,
+                      mappedAyah,
+                      result.page,
+                    ).then((resolvedPage) => {
+                      onSelectVerse({
+                        ...result,
+                        ayah: mappedAyah,
+                        page: resolvedPage,
+                      });
+                    });
+                  }}
                   className="flex w-full cursor-pointer flex-col gap-1.5 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-start transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                 >
                   <div className="flex items-center justify-between gap-2 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
                     <span className="font-medium text-primary">
-                      {surahName} · آية {toArabicNumbers(result.ayah)}
+                      {surahName} · آية {toArabicNumbers(mappedAyah)}
                     </span>
                     <span>ص {toArabicNumbers(result.page)}</span>
                   </div>
                   <QvpSearchVerseCanvas
                     surah={result.surah}
-                    ayah={result.ayah}
+                    ayah={mappedAyah}
                     page={result.page}
                     fallbackText={result.textDisplay}
                     matchedWordIndices={result.matchedWordIndices}

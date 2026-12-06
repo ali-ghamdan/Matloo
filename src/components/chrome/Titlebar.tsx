@@ -45,6 +45,7 @@ export interface TitlebarProps {
   isBookmarksActive: boolean;
   isTasmeeActive?: boolean;
   isTajweedEnabled?: boolean;
+  isTajweedDisabled?: boolean;
   isTasmeeDisabled?: boolean;
   activeMushafId: string;
   installedMushafs: readonly InstalledMushafOption[];
@@ -67,6 +68,7 @@ export function Titlebar({
   isBookmarksActive,
   isTasmeeActive = false,
   isTajweedEnabled = false,
+  isTajweedDisabled = false,
   isTasmeeDisabled = false,
   activeMushafId,
   installedMushafs,
@@ -84,6 +86,9 @@ export function Titlebar({
   onJumpToAyah,
 }: TitlebarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
+  const activeMushafLabel =
+    installedMushafs.find((mushaf) => mushaf.id === activeMushafId)?.nameAr ??
+    "حفص عن عاصم";
 
   useEffect(() => {
     if (!isTauri()) {
@@ -281,7 +286,9 @@ export function Titlebar({
             aria-label="اختيار الرواية"
             className="h-7 max-w-[190px] border-border/70 bg-background/50 text-xs text-foreground"
           >
-            <SelectValue placeholder="حفص عن عاصم" />
+            <SelectValue placeholder="حفص عن عاصم">
+              {activeMushafLabel}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent dir="rtl" align="start">
             <SelectGroup>
@@ -329,11 +336,13 @@ export function Titlebar({
                 variant="ghost"
                 size="sm"
                 onClick={onToggleTajweed}
+                disabled={isTajweedDisabled}
                 aria-label="تلوين التجويد"
-                aria-pressed={isTajweedEnabled}
+                aria-pressed={isTajweedEnabled && !isTajweedDisabled}
                 className={cn(
                   "h-7 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground",
                   isTajweedEnabled &&
+                    !isTajweedDisabled &&
                     "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary",
                 )}
               />
@@ -341,7 +350,11 @@ export function Titlebar({
           >
             تجويد
           </TooltipTrigger>
-          <TooltipContent side="bottom">إظهار أو إخفاء ألوان التجويد</TooltipContent>
+          <TooltipContent side="bottom">
+            {isTajweedDisabled
+              ? "تلوين التجويد متاح لمصحف حفص فقط حالياً"
+              : "إظهار أو إخفاء ألوان التجويد"}
+          </TooltipContent>
         </Tooltip>
 
 

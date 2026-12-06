@@ -6,6 +6,7 @@ import {
   type QvpPassageLayout,
 } from "@quran.ws/engine";
 import {
+  getEngineActiveMushaf,
   getQuranEngine,
   MUSHAF_INK_HEX,
   MUSHAF_MAX_PAGE,
@@ -37,7 +38,8 @@ export function QvpTafsirVerseCanvas({
     height: number;
   } | null>(null);
 
-  const verseKey = `${surah}:${ayah}:${page}`;
+  const activeMushafId = getEngineActiveMushaf();
+  const verseKey = `${activeMushafId}:${surah}:${ayah}:${page}`;
   const loadFailed = failedKey === verseKey;
   const renderedWidth =
     renderedSize?.key === verseKey ? renderedSize.width : null;
@@ -182,7 +184,7 @@ export function QvpTafsirVerseCanvas({
       cancelled = true;
       releaseResources();
     };
-  }, [ayah, page, surah, verseKey]);
+  }, [activeMushafId, ayah, page, surah, verseKey]);
 
   return (
     <div className="shrink-0" dir="rtl">

@@ -128,6 +128,11 @@ export async function acquireMushafPage(pageNumber: number): Promise<QvpPage> {
         bytes = new Uint8Array(await response.arrayBuffer());
       } else {
         bytes = await readResourcePage(targetMushafId, safePage);
+        if (bytes.byteLength === 0) {
+          throw new Error(
+            `Empty QVP payload for mushaf '${targetMushafId}' page ${safePage}`,
+          );
+        }
       }
 
       const page = engine.loadPage(bytes);
@@ -170,6 +175,66 @@ export function releaseMushafPage(pageNumber: number): void {
   entry.refCount = Math.max(0, entry.refCount - 1);
   entry.lastUsed = ++usageCounter;
   evictUnusedPages();
+}
+
+export async function findAyahPageInActiveMushaf(
+  surah: number,
+  ayah: number,
+  hintPage: number,
+): Promise<number> {
+  const safeHint = clampMushafPage(hintPage);
+  if (activeMushafId === "hafs") {
+    return safeHint;
+  }
+
+  const candidates = Array.from(
+    new Set(
+      [safeHint, safeHint - 1, safeHint + 1, safeHint - 2, safeHint + 2].map(
+        clampMushafPage,
+      ),
+    ),
+  );
+
+  for (const candidatePage of candidates) {
+    let page: QvpPage | null = null;
+    try {
+      page = await acquireMushafPage(candidatePage);
+      if (page.ayahs.some((frag) => frag.surah === surah && frag.ayah === ayah)) {
+        return candidatePage;
+      }
+    } catch {
+      // Ignore missing/unreadable candidate pages and continue checking neighbors.
+    } finally {
+      if (page) {
+        releaseMushafPage(candidatePage);
+      }
+    }
+  }
+
+  return safeHint;
+}
+
+export async function getSurahsOnActiveMushafPage(
+  pageNumber: number,
+): Promise<number[]> {
+  const safePage = clampMushafPage(pageNumber);
+  let page: QvpPage | null = null;
+  try {
+    page = await acquireMushafPage(safePage);
+    const seen = new Set<number>();
+    const out: number[] = [];
+    for (const frag of page.ayahs) {
+      if (!seen.has(frag.surah)) {
+        seen.add(frag.surah);
+        out.push(frag.surah);
+      }
+    }
+    return out;
+  } finally {
+    if (page) {
+      releaseMushafPage(safePage);
+    }
+  }
 }
 
 export function disposeQuranEngine(): void {

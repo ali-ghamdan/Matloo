@@ -43,6 +43,7 @@ import { cn } from "@/lib/utils";
 
 export interface CopyAsImageDialogProps {
   ayahs: readonly SelectedAyah[] | null;
+  activeMushafId: string;
   mushafDisabledTajweedFamilies: ReadonlySet<string>;
   onClose: () => void;
 }
@@ -117,10 +118,12 @@ async function resolveEditableRangeAyahs(
 
 export function CopyAsImageDialog({
   ayahs,
+  activeMushafId,
   mushafDisabledTajweedFamilies,
   onClose,
 }: CopyAsImageDialogProps) {
   const open = ayahs !== null && ayahs.length > 0;
+  const isTajweedSupported = activeMushafId === "hafs";
   const [options, setOptions] = useState<QuranImageExportOptions>(
     DEFAULT_QURAN_IMAGE_OPTIONS,
   );
@@ -225,8 +228,8 @@ export function CopyAsImageDialog({
       options.tajweedCustomRules.length === 0
         ? Array.from(mushafDisabledTajweedFamilies).sort().join(",")
         : "";
-    return `${rangeSig}|${JSON.stringify(options)}|${mushafSig}`;
-  }, [open, ayahs, isCustomRange, activeRange, sourceKey, options, mushafDisabledTajweedFamilies]);
+    return `${activeMushafId}|${rangeSig}|${JSON.stringify(options)}|${mushafSig}`;
+  }, [activeMushafId, open, ayahs, isCustomRange, activeRange, sourceKey, options, mushafDisabledTajweedFamilies]);
 
   useEffect(() => {
     if (!open || !ayahs || !activeRenderKey) {
@@ -248,7 +251,7 @@ export function CopyAsImageDialog({
           resolvedAyahsRef.current = targetAyahs;
           return renderAyahRangeToCanvas(
             targetAyahs,
-            options,
+            isTajweedSupported ? options : { ...options, tajweedColors: false },
             mushafDisabledTajweedFamilies,
           );
         })
@@ -285,6 +288,7 @@ export function CopyAsImageDialog({
     options,
     mushafDisabledTajweedFamilies,
     activeRenderKey,
+    isTajweedSupported,
   ]);
 
   const isRendering =
@@ -636,11 +640,19 @@ export function CopyAsImageDialog({
               </label>
 
 
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5">
+              <label
+                className={cn(
+                  "flex items-center justify-between rounded-md border border-border bg-secondary/20 px-2.5 py-1.5",
+                  isTajweedSupported
+                    ? "cursor-pointer"
+                    : "cursor-not-allowed opacity-60",
+                )}
+              >
                 <span>تلوين التجويد</span>
                 <input
                   type="checkbox"
-                  checked={options.tajweedColors}
+                  checked={isTajweedSupported && options.tajweedColors}
+                  disabled={!isTajweedSupported}
                   onChange={(e) =>
                     updateOptions((prev) => ({
                       ...prev,
@@ -650,8 +662,13 @@ export function CopyAsImageDialog({
                   className="size-4 accent-primary"
                 />
               </label>
+              {!isTajweedSupported && (
+                <p className="text-[0.75rem] text-muted-foreground">
+                  تلوين التجويد متاح لمصحف حفص فقط حالياً.
+                </p>
+              )}
 
-              {options.tajweedColors && (
+              {isTajweedSupported && options.tajweedColors && (
                 <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <Label className="text-[0.75rem]">أحكام التجويد</Label>

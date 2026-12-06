@@ -10,10 +10,11 @@ import {
 import { SURAHS } from "@/data/quran-metadata";
 import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
-import { saveImageWithDialog } from "@/lib/ipc";
+import { readResourcePage, saveImageWithDialog } from "@/lib/ipc";
 import {
   clampMushafPage,
   formatPageFileName,
+  getEngineActiveMushaf,
   getQuranEngine,
   MUSHAF_MAX_PAGE,
 } from "@/lib/quran-engine";
@@ -224,13 +225,19 @@ export async function loadIsolatedQvpPage(
   tajweedColors: boolean,
 ): Promise<QvpPage> {
   const safePage = clampMushafPage(pageNumber);
-  const response = await fetch(`/mushaf/${formatPageFileName(safePage)}`);
-  if (!response.ok) {
-    throw new Error(
-      `Failed to load local Mushaf page ${safePage} (${response.status})`,
-    );
+  const activeMushafId = getEngineActiveMushaf();
+  let bytes: Uint8Array;
+  if (activeMushafId === "hafs") {
+    const response = await fetch(`/mushaf/${formatPageFileName(safePage)}`);
+    if (!response.ok) {
+      throw new Error(
+        `Failed to load local Mushaf page ${safePage} (${response.status})`,
+      );
+    }
+    bytes = new Uint8Array(await response.arrayBuffer());
+  } else {
+    bytes = await readResourcePage(activeMushafId, safePage);
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
   const page = engine.loadPage(bytes);
   page.setDefaultColor(inkColor);
   page.theme({
@@ -241,7 +248,7 @@ export async function loadIsolatedQvpPage(
   });
   page.buildPaths();
 
-  if (tajweedColors) {
+  if (tajweedColors && activeMushafId === "hafs") {
     await applyTajweedToPage(page, safePage, dark);
   }
 
@@ -708,6 +715,7 @@ export async function renderAyahRangeToCanvas(
     if (existing) {
       return existing;
     }
+    const canApplyTajweed = getEngineActiveMushaf() === "hafs";
     const loaded = await loadIsolatedQvpPage(
       engine,
       safe,
@@ -715,7 +723,7 @@ export async function renderAyahRangeToCanvas(
       dark,
       false,
     );
-    if (forSelectedContent && options.tajweedColors) {
+    if (forSelectedContent && options.tajweedColors && canApplyTajweed) {
       const selectedWordsOnPage = new Set<number>();
       for (const w of loaded.words) {
         if (selectedAyahKeySet.has(`${w.surah}:${w.ayah}`)) {

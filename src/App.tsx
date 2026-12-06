@@ -393,8 +393,11 @@ function App() {
   }, []);
 
   const handleToggleTajweed = useCallback(() => {
+    if (activeMushafId !== "hafs") {
+      return;
+    }
     setIsTajweedEnabled((prev) => !prev);
-  }, []);
+  }, [activeMushafId]);
 
   const handleToggleTajweedFamily = useCallback((familyId: string) => {
     setDisabledTajweedFamilies((prev) => {
@@ -487,6 +490,9 @@ function App() {
     [toggleMultiBookmarkForAyahs],
   );
 
+  const isHafsActive = activeMushafId === "hafs";
+  const effectiveTajweedEnabled = isHafsActive && isTajweedEnabled;
+
   return (
     <TooltipProvider delay={300}>
       <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
@@ -494,8 +500,9 @@ function App() {
           isSidebarOpen={isSidebarOpen}
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
-          isTajweedEnabled={isTajweedEnabled}
-          isTasmeeDisabled={activeMushafId !== "hafs"}
+          isTajweedEnabled={effectiveTajweedEnabled}
+          isTajweedDisabled={!isHafsActive}
+          isTasmeeDisabled={!isHafsActive}
           activeMushafId={activeMushafId}
           installedMushafs={installedMushafs}
           hasAvailableUpdate={Boolean(updater.availableUpdate)}
@@ -568,6 +575,7 @@ function App() {
 
           <TafsirDialog
             open={isTafsirOpen}
+            activeMushafId={activeMushafId}
             targetAyahs={tafsirTargetAyahs}
             refreshToken={tafsirRefreshToken}
             onOpenChange={setIsTafsirOpen}
@@ -591,7 +599,7 @@ function App() {
               pageHeight={spreadPageHeight}
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
-              isTajweedEnabled={isTajweedEnabled}
+              isTajweedEnabled={effectiveTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               tasmeeOverlay={tasmee.canvasOverlay}
@@ -618,7 +626,7 @@ function App() {
               jumpToken={jumpToken}
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
-              isTajweedEnabled={isTajweedEnabled}
+              isTajweedEnabled={effectiveTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               tasmeeOverlay={tasmee.canvasOverlay}
@@ -740,6 +748,7 @@ function App() {
 
         <CopyAsImageDialog
           ayahs={imageExportAyahs}
+          activeMushafId={activeMushafId}
           mushafDisabledTajweedFamilies={disabledTajweedFamilies}
           onClose={() => setImageExportAyahs(null)}
         />

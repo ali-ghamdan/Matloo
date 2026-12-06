@@ -82,7 +82,7 @@ interface TajweedHoverTooltipState {
 
 type RenderStatus =
   | { kind: "ready"; page: number }
-  | { kind: "error"; page: number };
+  | { kind: "error"; page: number; message?: string };
 
 const PAGE_PAD_TOP = 12;
 const PAGE_PAD_BOTTOM = 12;
@@ -247,10 +247,20 @@ export function MushafPageCanvas({
         pageRef.current = page;
         setStatus({ kind: "ready", page: safePage });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        console.error(
+          `[MushafPageCanvas] Failed loading page ${safePage}:`,
+          error,
+        );
         if (!cancelled) {
           pageRef.current = null;
-          setStatus({ kind: "error", page: safePage });
+          const message =
+            error instanceof Error
+              ? error.message
+              : typeof error === "string"
+                ? error
+                : undefined;
+          setStatus({ kind: "error", page: safePage, message });
         }
       });
 
@@ -1050,10 +1060,18 @@ export function MushafPageCanvas({
 
       {hasError && (
         <div
-          className="absolute inset-0 flex items-center justify-center bg-mushaf-page p-4 text-center text-[0.8125rem] leading-[1.45] text-destructive"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-mushaf-page p-4 text-center text-[0.8125rem] leading-[1.45] text-destructive"
           role="alert"
         >
-          تعذّر تحميل الصفحة رقم {safePage}
+          <span>تعذّر تحميل الصفحة رقم {safePage}</span>
+          {status?.kind === "error" && status.message && (
+            <span
+              dir="ltr"
+              className="max-w-full break-words text-xs text-muted-foreground"
+            >
+              {status.message}
+            </span>
+          )}
         </div>
       )}
     </div>
