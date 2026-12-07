@@ -13,6 +13,7 @@ import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { readResourcePage, saveImageWithDialog } from "@/lib/ipc";
 import {
   clampMushafPage,
+  findAyahPageInActiveMushaf,
   formatPageFileName,
   getEngineActiveMushaf,
   getQuranEngine,
@@ -562,6 +563,26 @@ function buildPageVectorSlice(
     }
   }
 
+  for (const deco of page.decorations) {
+    if (
+      (deco.decoration === 3 || deco.decoration === 4) &&
+      deco.surah === surah &&
+      deco.ayah >= from &&
+      deco.ayah <= to &&
+      !seenDecorations.has(deco.index)
+    ) {
+      seenDecorations.add(deco.index);
+      expandBox(deco.x0, deco.y0, deco.x1, deco.y1);
+      const end = deco.firstPath + deco.nPaths;
+      for (let p = deco.firstPath; p < end; p += 1) {
+        selectedDecoPathSet.add(p);
+        if (!page.hasLetters()) {
+          pathIndices.push(p);
+        }
+      }
+    }
+  }
+
   if (page.hasLetters()) {
     page.layout({
       viewportW: page.width,
@@ -746,8 +767,20 @@ export async function renderAyahRangeToCanvas(
     const prepared: PreparedSegment[] = [];
 
     for (const spec of segments) {
-      const minPage = spec.pageNumbers[0];
-      let maxPage = spec.pageNumbers[spec.pageNumbers.length - 1];
+      const isNonHafs = getEngineActiveMushaf() !== "hafs";
+      const minPage = isNonHafs
+        ? await findAyahPageInActiveMushaf(spec.surah, spec.from, spec.pageNumbers[0])
+        : spec.pageNumbers[0];
+      let maxPage = isNonHafs
+        ? await findAyahPageInActiveMushaf(
+            spec.surah,
+            spec.to,
+            spec.pageNumbers[spec.pageNumbers.length - 1],
+          )
+        : spec.pageNumbers[spec.pageNumbers.length - 1];
+      if (maxPage < minPage) {
+        maxPage = minPage;
+      }
       const segPageNumbers: number[] = [];
       for (let p = minPage; p <= maxPage; p += 1) {
         segPageNumbers.push(p);
@@ -856,15 +889,30 @@ export async function renderAyahRangeToCanvas(
       if (options.showHeader) {
         const surahMeta = SURAHS[spec.surah - 1];
         if (surahMeta) {
-          headerPage = await getOrLoadPage(surahMeta.startPage, false);
-          const hdrLayout = headerPage.layout({
-            viewportW: headerPage.width,
-            viewportH: headerPage.height,
-            surahFrames: false,
-          });
-          headerInfo =
-            headerPage.surahHeaders().find((h) => h.surah === spec.surah) ?? null;
-          headerOmitted = hdrLayout.omitted;
+          const activeStartPage =
+            getEngineActiveMushaf() === "hafs"
+              ? surahMeta.startPage
+              : await findAyahPageInActiveMushaf(spec.surah, 1, surahMeta.startPage);
+          const candidatePages =
+            activeStartPage > 1
+              ? [activeStartPage, activeStartPage - 1]
+              : [activeStartPage];
+          for (const candidate of candidatePages) {
+            const p = await getOrLoadPage(candidate, false);
+            const hdrLayout = p.layout({
+              viewportW: p.width,
+              viewportH: p.height,
+              surahFrames: false,
+            });
+            const found =
+              p.surahHeaders().find((h) => h.surah === spec.surah) ?? null;
+            if (found) {
+              headerPage = p;
+              headerInfo = found;
+              headerOmitted = hdrLayout.omitted;
+              break;
+            }
+          }
           if (headerInfo) {
             const titleW = Math.max(1, headerInfo.titleX1 - headerInfo.titleX0);
             const titleH = Math.max(1, headerInfo.titleY1 - headerInfo.titleY0);
