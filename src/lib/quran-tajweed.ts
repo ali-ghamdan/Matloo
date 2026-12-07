@@ -1,5 +1,8 @@
 import { LAYER, Sel, type QvpPage } from "@quran.ws/engine";
 import { clampMushafPage } from "@/lib/quran-engine";
+import { computeTajweedWordStarts } from "@/lib/quran-tajweed-offsets";
+
+export { computeTajweedWordStarts };
 
 interface TajweedAnnotationsFile {
   readonly ruleIds: readonly string[];
@@ -310,6 +313,13 @@ export async function applyTajweedToPage(
     fam: number;
   }
 
+  const rubuAyahSet = new Set<string>();
+  for (const frag of page.ayahs) {
+    if (frag.rubuAlHizb > 0 && frag.ayah > 1) {
+      rubuAyahSet.add(`${frag.surah}:${frag.ayah}`);
+    }
+  }
+
   let marks: MarkSpan[] = [];
   for (const [key, ws] of ayahs.entries()) {
     const [surah, ayah] = key.split(":").map(Number);
@@ -318,12 +328,12 @@ export async function applyTajweedToPage(
       continue;
     }
 
-    let offset = 0;
-    const starts = ws.map((w) => {
-      const from = offset;
-      offset += [...w.qpc].length + 1;
-      return from;
-    });
+    const starts = computeTajweedWordStarts(
+      surah,
+      ayah,
+      ws,
+      rubuAyahSet.has(key),
+    );
 
     for (const span of ayahSpans) {
       const start = span[0];
