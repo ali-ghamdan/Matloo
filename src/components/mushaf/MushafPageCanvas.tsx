@@ -28,6 +28,7 @@ import {
   hasQiraatAnnotations,
 } from "@/lib/qiraat-tajweed";
 import {
+  applyQiraatTajweedToPage,
   applyTajweedToPage,
   findTajweedFamilyAtLetter,
   type AppliedTajweedSpan,
@@ -232,6 +233,7 @@ export function MushafPageCanvas({
   const lastReportedTasmeeWordRef = useRef<string | null>(null);
   const tajweedHandlesRef = useRef<number[]>([]);
   const tajweedSpansRef = useRef<Map<number, AppliedTajweedSpan[]>>(new Map());
+  const qiraatInlineAppliedRef = useRef<boolean>(false);
   const hoverTimerRef = useRef<number | null>(null);
   const hoverTargetKeyRef = useRef<string | null>(null);
   const [status, setStatus] = useState<RenderStatus | null>(null);
@@ -336,8 +338,9 @@ export function MushafPageCanvas({
 
     clearHandles();
     tajweedSpansRef.current = new Map();
+    qiraatInlineAppliedRef.current = false;
 
-    if (!isTajweedEnabled || activeMushafId !== "hafs") {
+    if (!isTajweedEnabled) {
       const rafId = window.requestAnimationFrame(() => {
         if (!cancelled) {
           setTajweedRevision((rev) => rev + 1);
@@ -349,9 +352,30 @@ export function MushafPageCanvas({
       };
     }
 
-    applyTajweedToPage(page, safePage, true, {
-      disabledFamilies: disabledTajweedFamilies,
-    })
+    const applyPromise =
+      activeMushafId === "hafs"
+        ? applyTajweedToPage(page, safePage, true, {
+            disabledFamilies: disabledTajweedFamilies,
+          })
+        : getQiraatRiwayahForMushaf(activeMushafId) !== null
+          ? applyQiraatTajweedToPage(page, safePage, activeMushafId, true, {
+              disabledFamilies: disabledTajweedFamilies,
+            })
+          : null;
+
+    if (!applyPromise) {
+      const rafId = window.requestAnimationFrame(() => {
+        if (!cancelled) {
+          setTajweedRevision((rev) => rev + 1);
+        }
+      });
+      return () => {
+        cancelled = true;
+        window.cancelAnimationFrame(rafId);
+      };
+    }
+
+    applyPromise
       .then((res) => {
         if (cancelled || pageRef.current !== page) {
           for (const h of res.handles) {
@@ -365,6 +389,8 @@ export function MushafPageCanvas({
         }
         tajweedHandlesRef.current = res.handles;
         tajweedSpansRef.current = res.spansByWord;
+        qiraatInlineAppliedRef.current =
+          activeMushafId !== "hafs" && res.applied;
         setTajweedRevision((rev) => rev + 1);
       })
       .catch(() => {
@@ -446,7 +472,11 @@ export function MushafPageCanvas({
 
     // Layer 1: Non-Hafs Qiraat annotations (ayah-level band + medallion ring).
     const qiraatAyahKeys = new Set<string>();
-    if (isTajweedEnabled && activeMushafId !== "hafs") {
+    if (
+      isTajweedEnabled &&
+      activeMushafId !== "hafs" &&
+      !qiraatInlineAppliedRef.current
+    ) {
       for (const frag of page.ayahs) {
         const key = `${frag.surah}:${frag.ayah}`;
         if (!qiraatAyahKeys.has(key) && hasQiraatAnnotations(activeMushafId, frag.surah, frag.ayah)) {
@@ -955,6 +985,7 @@ export function MushafPageCanvas({
               tajweedSpansRef.current,
               letterHit.word,
               letterHit.at,
+              activeMushafId,
             )
           : null;
 
@@ -980,7 +1011,7 @@ export function MushafPageCanvas({
         setTajweedTooltip({ family, x: vx, y: vy });
       }, 500);
     },
-    [isTajweedEnabled, clearTajweedHover],
+    [isTajweedEnabled, activeMushafId, clearTajweedHover],
   );
 
   const handleCanvasClick = useCallback(
@@ -1108,12 +1139,12 @@ export function MushafPageCanvas({
       )}
 
       {isTajweedEnabled &&
-        activeMushafId === "hafs" &&
         onToggleTajweedFamily &&
         disabledTajweedFamilies &&
         (safePage === 1 || safePage === 2) && (
           <TajweedPageLegend
             pageNumber={safePage}
+            activeMushafId={activeMushafId}
             disabledFamilies={disabledTajweedFamilies}
             onToggleFamily={onToggleTajweedFamily}
           />

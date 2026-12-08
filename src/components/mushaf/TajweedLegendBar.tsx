@@ -1,17 +1,24 @@
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { getQiraatLegend } from "@/lib/qiraat-tajweed";
 import { TAJWEED_FAMILIES } from "@/lib/quran-tajweed";
 import { cn } from "@/lib/utils";
 
 export interface TajweedPageLegendProps {
   pageNumber: number;
+  activeMushafId?: string;
   disabledFamilies: ReadonlySet<string>;
   onToggleFamily: (familyId: string) => void;
 }
 
-const HALF_INDEX = Math.ceil(TAJWEED_FAMILIES.length / 2);
+interface LegendBarEntry {
+  readonly id: string;
+  readonly labelAr: string;
+  readonly darkColor: string;
+}
 
 export function TajweedPageLegend({
   pageNumber,
+  activeMushafId = "hafs",
   disabledFamilies,
   onToggleFamily,
 }: TajweedPageLegendProps) {
@@ -19,10 +26,24 @@ export function TajweedPageLegend({
     return null;
   }
 
+  const allEntries: readonly LegendBarEntry[] =
+    activeMushafId === "hafs"
+      ? TAJWEED_FAMILIES
+      : getQiraatLegend(activeMushafId).map((item) => ({
+          id: item.rule,
+          labelAr: item.arabic,
+          darkColor: item.darkColor,
+        }));
+
+  if (allEntries.length === 0) {
+    return null;
+  }
+
+  const halfIndex = Math.ceil(allEntries.length / 2);
   const families =
     pageNumber === 1
-      ? TAJWEED_FAMILIES.slice(0, HALF_INDEX)
-      : TAJWEED_FAMILIES.slice(HALF_INDEX);
+      ? allEntries.slice(0, halfIndex)
+      : allEntries.slice(halfIndex);
 
   return (
     <div

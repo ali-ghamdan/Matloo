@@ -22,6 +22,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SURAHS } from "@/data/quran-metadata";
 import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
 import { getAyahRange } from "@/lib/quran-search";
 import {
   buildImageFilename,
@@ -123,7 +124,9 @@ export function CopyAsImageDialog({
   onClose,
 }: CopyAsImageDialogProps) {
   const open = ayahs !== null && ayahs.length > 0;
-  const isTajweedSupported = activeMushafId === "hafs";
+  const isTajweedSupported =
+    activeMushafId === "hafs" ||
+    getQiraatRiwayahForMushaf(activeMushafId) !== null;
   const [options, setOptions] = useState<QuranImageExportOptions>(
     DEFAULT_QURAN_IMAGE_OPTIONS,
   );

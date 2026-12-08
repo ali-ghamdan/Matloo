@@ -1,6 +1,12 @@
 import { LAYER, Sel, type QvpPage } from "@quran.ws/engine";
 import { clampMushafPage } from "@/lib/quran-engine";
 import {
+  getQiraatLegend,
+  getQiraatRiwayahForMushaf,
+  getQiraatWordRules,
+  mapBaseLetterRangeToCodePoints,
+} from "@/lib/qiraat-tajweed";
+import {
   readResourcePageLetters,
   readResourcePageWords,
 } from "@/lib/ipc";
@@ -252,6 +258,7 @@ export function findTajweedFamilyAtLetter(
   spansByWord: ReadonlyMap<number, readonly AppliedTajweedSpan[]>,
   wordIndex: number,
   charOffset: number,
+  mushafId = "hafs",
 ): TajweedFamilyDef | null {
   const spans = spansByWord.get(wordIndex);
   if (!spans || spans.length === 0) {
@@ -260,7 +267,27 @@ export function findTajweedFamilyAtLetter(
   for (let i = spans.length - 1; i >= 0; i -= 1) {
     const span = spans[i];
     if (charOffset >= span.from && charOffset <= span.to) {
-      return TAJWEED_FAMILY_BY_ID.get(span.familyId) ?? null;
+      const family = TAJWEED_FAMILY_BY_ID.get(span.familyId);
+      if (family) {
+        return family;
+      }
+      if (mushafId !== "hafs") {
+        const item = getQiraatLegend(mushafId).find(
+          (entry) => entry.rule === span.familyId,
+        );
+        if (item) {
+          return {
+            id: item.rule,
+            labelAr: item.arabic,
+            descriptionAr: item.short,
+            lightColor: item.lightColor,
+            darkColor: item.darkColor,
+            prefixes: [],
+            verbosityTier: 2,
+          };
+        }
+      }
+      return null;
     }
   }
   return null;
@@ -484,6 +511,110 @@ export async function applyTajweedToPage(
   const usedFamilyIds = TAJWEED_FAMILIES.filter((f) =>
     usedFamilySet.has(f.id),
   ).map((f) => f.id);
+
+  return { applied: true, handles, usedFamilyIds, spansByWord };
+}
+
+export async function applyQiraatTajweedToPage(
+  page: QvpPage,
+  pageNumber: number,
+  mushafId: string,
+  isDarkBackground: boolean,
+  options?: ApplyTajweedOptions,
+): Promise<ApplyTajweedResult> {
+  if (!getQiraatRiwayahForMushaf(mushafId)) {
+    return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
+  }
+
+  if (!(await ensurePageLettersAttached(page, pageNumber, mushafId))) {
+    return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
+  }
+
+  const legend = getQiraatLegend(mushafId);
+  const legendByRule = new Map(legend.map((item) => [item.rule, item]));
+  const disabledFamilies = options?.disabledFamilies;
+  const selectedWordIndices = options?.selectedWordIndices;
+
+  const ayahs = new Map<
+    string,
+    Array<{ index: number; surah: number; ayah: number; qpc: string }>
+  >();
+
+  for (const w of page.words) {
+    const qpc = page.wordForm(w.index, "qpc");
+    if (!qpc || isArabicNumberOnly(qpc)) {
+      continue;
+    }
+    const key = `${w.surah}:${w.ayah}`;
+    let list = ayahs.get(key);
+    if (!list) {
+      list = [];
+      ayahs.set(key, list);
+    }
+    list.push({ index: w.index, surah: w.surah, ayah: w.ayah, qpc });
+  }
+
+  const handles: number[] = [];
+  const usedRuleSet = new Set<string>();
+  const spansByWord = new Map<number, AppliedTajweedSpan[]>();
+
+  for (const [key, ws] of ayahs.entries()) {
+    const [surah, ayah] = key.split(":").map(Number);
+    if (!page.ayahWordCount(surah, ayah).isComplete) {
+      continue;
+    }
+    const wordRules = getQiraatWordRules(mushafId, surah, ayah);
+    if (wordRules.length === 0) {
+      continue;
+    }
+
+    for (const ruleItem of wordRules) {
+      if (disabledFamilies?.has(ruleItem.rule)) continue;
+      const targetWord = ws[ruleItem.word - 1];
+      if (!targetWord) continue;
+
+      const range = mapBaseLetterRangeToCodePoints(
+        targetWord.qpc,
+        ruleItem.firstLetter,
+        ruleItem.lastLetter,
+      );
+      if (!range) continue;
+
+      const legendEntry = legendByRule.get(ruleItem.rule);
+      const color = isDarkBackground
+        ? (legendEntry?.darkColor ?? "#38BDF8")
+        : (legendEntry?.lightColor ?? "#0284C7");
+
+      const handle = page.style(
+        Sel.wordChars(targetWord.index, range.from, range.to),
+        color,
+        { ms: 0, layer: LAYER.THEME },
+      );
+      handles.push(handle);
+
+      if (handle >= 0) {
+        let list = spansByWord.get(targetWord.index);
+        if (!list) {
+          list = [];
+          spansByWord.set(targetWord.index, list);
+        }
+        list.push({
+          wordIndex: targetWord.index,
+          from: range.from,
+          to: range.to,
+          familyId: ruleItem.rule,
+        });
+      }
+
+      if (!selectedWordIndices || selectedWordIndices.has(targetWord.index)) {
+        usedRuleSet.add(ruleItem.rule);
+      }
+    }
+  }
+
+  const usedFamilyIds = legend
+    .filter((item) => usedRuleSet.has(item.rule))
+    .map((item) => item.rule);
 
   return { applied: true, handles, usedFamilyIds, spansByWord };
 }

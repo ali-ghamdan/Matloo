@@ -11,6 +11,7 @@ import { SURAHS } from "@/data/quran-metadata";
 import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { readResourcePage, saveImageWithDialog } from "@/lib/ipc";
+import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
 import {
   clampMushafPage,
   findAyahPageInActiveMushaf,
@@ -20,6 +21,7 @@ import {
   MUSHAF_MAX_PAGE,
 } from "@/lib/quran-engine";
 import {
+  applyQiraatTajweedToPage,
   applyTajweedToPage,
   resolveExportDisabledTajweedFamilies,
   TAJWEED_FAMILIES,
@@ -249,8 +251,12 @@ export async function loadIsolatedQvpPage(
   });
   page.buildPaths();
 
-  if (tajweedColors && activeMushafId === "hafs") {
-    await applyTajweedToPage(page, safePage, dark);
+  if (tajweedColors) {
+    if (activeMushafId === "hafs") {
+      await applyTajweedToPage(page, safePage, dark);
+    } else if (getQiraatRiwayahForMushaf(activeMushafId) !== null) {
+      await applyQiraatTajweedToPage(page, safePage, activeMushafId, dark);
+    }
   }
 
   return page;
@@ -736,7 +742,10 @@ export async function renderAyahRangeToCanvas(
     if (existing) {
       return existing;
     }
-    const canApplyTajweed = getEngineActiveMushaf() === "hafs";
+    const activeMushaf = getEngineActiveMushaf();
+    const canApplyTajweed =
+      activeMushaf === "hafs" ||
+      getQiraatRiwayahForMushaf(activeMushaf) !== null;
     const loaded = await loadIsolatedQvpPage(
       engine,
       safe,
@@ -751,10 +760,16 @@ export async function renderAyahRangeToCanvas(
           selectedWordsOnPage.add(w.index);
         }
       }
-      const res = await applyTajweedToPage(loaded, safe, dark, {
-        disabledFamilies: effectiveDisabledFamilies,
-        selectedWordIndices: selectedWordsOnPage,
-      });
+      const res =
+        activeMushaf === "hafs"
+          ? await applyTajweedToPage(loaded, safe, dark, {
+              disabledFamilies: effectiveDisabledFamilies,
+              selectedWordIndices: selectedWordsOnPage,
+            })
+          : await applyQiraatTajweedToPage(loaded, safe, activeMushaf, dark, {
+              disabledFamilies: effectiveDisabledFamilies,
+              selectedWordIndices: selectedWordsOnPage,
+            });
       for (const id of res.usedFamilyIds) {
         allUsedFamilySet.add(id);
       }
