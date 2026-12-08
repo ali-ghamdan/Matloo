@@ -24,6 +24,10 @@ import {
   releaseMushafPage,
 } from "@/lib/quran-engine";
 import {
+  getQiraatRiwayahForMushaf,
+  hasQiraatAnnotations,
+} from "@/lib/qiraat-tajweed";
+import {
   applyTajweedToPage,
   findTajweedFamilyAtLetter,
   type AppliedTajweedSpan,
@@ -51,6 +55,7 @@ export interface MushafPageCanvasProps {
     top: number;
     bottom: number;
   }) => void;
+  activeMushafId?: string;
   isTajweedEnabled?: boolean;
   disabledTajweedFamilies?: ReadonlySet<string>;
   onToggleTajweedFamily?: (familyId: string) => void;
@@ -72,6 +77,7 @@ export interface MushafPageCanvasProps {
   ) => void;
   onOpenBookmarksSidebar: () => void;
   onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
+  onOpenQiraatInspector?: (ayahs: readonly SelectedAyah[]) => void;
   className?: string;
 }
 
@@ -93,6 +99,8 @@ const SHINE_PEAK_ALPHA = 0.42;
 const SHINE_DURATION_MS = 1800;
 const SHINE_REDUCED_DURATION_MS = 1200;
 const SELECTION_HIGHLIGHT_BAND = "#3D997840";
+const QIRAAT_KHILAF_BAND = "#38BDF824";
+const QIRAAT_KHILAF_RING = "#38BDF8";
 const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
@@ -134,6 +142,7 @@ function drawAyahMarkHighlights(
   bookmarkColorsByAyah: ReadonlyMap<string, string>,
   selectedAyahKeySet: ReadonlySet<string>,
   shineOverlay?: { ayahKey: string; color: string } | null,
+  qiraatAyahKeySet?: ReadonlySet<string>,
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -167,6 +176,16 @@ function drawAyahMarkHighlights(
     if (bookmarkColor) {
       drawPill(mark.cx, mark.cy, mark.r, withHexAlpha(bookmarkColor, "2B"));
     }
+    if (qiraatAyahKeySet?.has(key)) {
+      const vx = (view.offsetX + view.scale * mark.cx) * dpr;
+      const vy = (view.offsetY + view.scale * mark.cy) * dpr;
+      const vr = Math.max(4, (view.scale * mark.r + 2.5) * dpr);
+      ctx.strokeStyle = QIRAAT_KHILAF_RING;
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.arc(vx, vy, vr, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -181,6 +200,7 @@ export function MushafPageCanvas({
   onHighlightComplete,
   onFocusTargetRect,
   onActiveTasmeeWordRect,
+  activeMushafId = "hafs",
   isTajweedEnabled = false,
   disabledTajweedFamilies,
   onToggleTajweedFamily,
@@ -199,6 +219,7 @@ export function MushafPageCanvas({
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
   onOpenTafsir,
+  onOpenQiraatInspector,
   className,
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
@@ -316,7 +337,7 @@ export function MushafPageCanvas({
     clearHandles();
     tajweedSpansRef.current = new Map();
 
-    if (!isTajweedEnabled) {
+    if (!isTajweedEnabled || activeMushafId !== "hafs") {
       const rafId = window.requestAnimationFrame(() => {
         if (!cancelled) {
           setTajweedRevision((rev) => rev + 1);
@@ -364,7 +385,7 @@ export function MushafPageCanvas({
         tajweedSpansRef.current = new Map();
       }
     };
-  }, [status, safePage, isTajweedEnabled, disabledTajweedFamilies]);
+  }, [status, safePage, activeMushafId, isTajweedEnabled, disabledTajweedFamilies]);
 
   // Synchronously redraw whenever layout dimensions or highlight layers change.
   useEffect(() => {
@@ -421,6 +442,22 @@ export function MushafPageCanvas({
         band: withHexAlpha(bookmarkHighlight.color, "2B"),
         layer: 0,
       });
+    }
+
+    // Layer 1: Non-Hafs Qiraat annotations (ayah-level band + medallion ring).
+    const qiraatAyahKeys = new Set<string>();
+    if (isTajweedEnabled && activeMushafId !== "hafs") {
+      for (const frag of page.ayahs) {
+        const key = `${frag.surah}:${frag.ayah}`;
+        if (!qiraatAyahKeys.has(key) && hasQiraatAnnotations(activeMushafId, frag.surah, frag.ayah)) {
+          qiraatAyahKeys.add(key);
+          page.highlight(key, {
+            mode: "band",
+            band: QIRAAT_KHILAF_BAND,
+            layer: 1,
+          });
+        }
+      }
     }
 
     // Layer 2: Active selection highlight for ayahs on this page.
@@ -563,6 +600,8 @@ export function MushafPageCanvas({
       dpr,
       bookmarkColorsByAyah,
       selectedAyahKeySet,
+      null,
+      qiraatAyahKeys.size > 0 ? qiraatAyahKeys : undefined,
     );
 
     if (
@@ -589,6 +628,8 @@ export function MushafPageCanvas({
     safePage,
     width,
     height,
+    activeMushafId,
+    isTajweedEnabled,
     tasmeeOverlay,
     pageBookmarkHighlights,
     selectedAyahs,
@@ -1027,6 +1068,8 @@ export function MushafPageCanvas({
         onToggleMultiBookmark={onToggleMultiBookmark}
         onOpenBookmarksSidebar={onOpenBookmarksSidebar}
         onOpenTafsir={onOpenTafsir}
+        showQiraatInspector={getQiraatRiwayahForMushaf(activeMushafId) !== null}
+        onOpenQiraatInspector={onOpenQiraatInspector}
       >
         <canvas
           ref={canvasRef}
@@ -1060,6 +1103,7 @@ export function MushafPageCanvas({
       )}
 
       {isTajweedEnabled &&
+        activeMushafId === "hafs" &&
         onToggleTajweedFamily &&
         disabledTajweedFamilies &&
         (safePage === 1 || safePage === 2) && (

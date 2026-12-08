@@ -11,6 +11,10 @@ import {
   type HighlightedAyahTarget,
 } from "@/components/mushaf/MushafSinglePageView";
 import { MushafSpreadView } from "@/components/mushaf/MushafSpreadView";
+import {
+  QiraatInspectorDialog,
+  type QiraatInspectorAyahTarget,
+} from "@/components/mushaf/QiraatInspectorDialog";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import {
   FloatingSidebar,
@@ -57,6 +61,7 @@ import {
   releaseMushafPage,
   setEngineActiveMushaf,
 } from "@/lib/quran-engine";
+import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
 
 const SAVE_DEBOUNCE_MS = 200;
 
@@ -122,6 +127,8 @@ function App() {
   const [isTafsirOpen, setIsTafsirOpen] = useState<boolean>(false);
   const [tafsirTargetAyahs, setTafsirTargetAyahs] = useState<TafsirAyahTarget[]>([]);
   const [tafsirRefreshToken, setTafsirRefreshToken] = useState<number>(0);
+  const [isQiraatInspectorOpen, setIsQiraatInspectorOpen] = useState<boolean>(false);
+  const [qiraatInspectorTargetAyahs, setQiraatInspectorTargetAyahs] = useState<QiraatInspectorAyahTarget[]>([]);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("index");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [highlightedAyah, setHighlightedAyah] =
@@ -388,13 +395,26 @@ function App() {
     setIsTafsirOpen(true);
   }, []);
 
+  const handleOpenQiraatInspectorForAyahs = useCallback((ayahs: readonly SelectedAyah[]) => {
+    if (ayahs.length === 0) {
+      return;
+    }
+    const ordered = [...ayahs].sort(compareAyahs).map((a) => ({
+      surah: a.surah,
+      ayah: a.ayah,
+      page: a.page,
+    }));
+    setQiraatInspectorTargetAyahs(ordered);
+    setIsQiraatInspectorOpen(true);
+  }, []);
+
   const handleOpenBookmarks = useCallback(() => {
     setSidebarTab("bookmarks");
     setIsSidebarOpen(true);
   }, []);
 
   const handleToggleTajweed = useCallback(() => {
-    if (activeMushafId !== "hafs") {
+    if (activeMushafId !== "hafs" && getQiraatRiwayahForMushaf(activeMushafId) === null) {
       return;
     }
     setIsTajweedEnabled((prev) => !prev);
@@ -493,7 +513,9 @@ function App() {
   );
 
   const isHafsActive = activeMushafId === "hafs";
-  const effectiveTajweedEnabled = isHafsActive && isTajweedEnabled;
+  const isQiraatTajweedSupported = getQiraatRiwayahForMushaf(activeMushafId) !== null;
+  const isTajweedSupported = isHafsActive || isQiraatTajweedSupported;
+  const effectiveTajweedEnabled = isTajweedSupported && isTajweedEnabled;
 
   return (
     <TooltipProvider delay={300}>
@@ -503,7 +525,7 @@ function App() {
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
           isTajweedEnabled={effectiveTajweedEnabled}
-          isTajweedDisabled={!isHafsActive}
+          isTajweedDisabled={!isTajweedSupported}
           isTasmeeDisabled={!isHafsActive}
           activeMushafId={activeMushafId}
           installedMushafs={installedMushafs}
@@ -585,6 +607,17 @@ function App() {
             onJumpToAyah={handleJumpToAyah}
           />
 
+          <QiraatInspectorDialog
+            open={isQiraatInspectorOpen}
+            activeMushafId={activeMushafId}
+            mushafNameAr={
+              installedMushafs.find((m) => m.id === activeMushafId)?.nameAr ??
+              activeMushafId
+            }
+            targetAyahs={qiraatInspectorTargetAyahs}
+            onOpenChange={setIsQiraatInspectorOpen}
+          />
+
           {!isHydrated ? (
             <div
               className="flex h-full items-center justify-center text-[0.8125rem] leading-[1.45] text-muted-foreground"
@@ -620,6 +653,8 @@ function App() {
               onToggleMultiBookmark={handleToggleMultiBookmark}
               onOpenBookmarksSidebar={handleOpenBookmarks}
               onOpenTafsir={handleOpenTafsirForAyahs}
+              activeMushafId={activeMushafId}
+              onOpenQiraatInspector={handleOpenQiraatInspectorForAyahs}
             />
           ) : (
             <MushafSinglePageView
@@ -648,6 +683,8 @@ function App() {
               onToggleMultiBookmark={handleToggleMultiBookmark}
               onOpenBookmarksSidebar={handleOpenBookmarks}
               onOpenTafsir={handleOpenTafsirForAyahs}
+              activeMushafId={activeMushafId}
+              onOpenQiraatInspector={handleOpenQiraatInspectorForAyahs}
             />
           )}
 

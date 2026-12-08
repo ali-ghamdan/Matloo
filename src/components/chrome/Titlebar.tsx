@@ -353,7 +353,9 @@ export function Titlebar({
           <TooltipContent side="bottom">
             {isTajweedDisabled
               ? "تلوين التجويد متاح لمصحف حفص فقط حالياً"
-              : "إظهار أو إخفاء ألوان التجويد"}
+              : activeMushafId === "hafs"
+                ? "إظهار أو إخفاء ألوان التجويد"
+                : "إظهار أو إخفاء مواضع الخلاف والأحكام"}
           </TooltipContent>
         </Tooltip>
 

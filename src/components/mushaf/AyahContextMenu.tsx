@@ -5,6 +5,7 @@ import {
   CheckIcon,
   CopyIcon,
   ImageIcon,
+  InfoIcon,
   LayersIcon,
   PlusIcon,
 } from "lucide-react";
@@ -43,6 +44,8 @@ export interface AyahContextMenuProps {
   ) => void;
   onOpenBookmarksSidebar: () => void;
   onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
+  showQiraatInspector?: boolean;
+  onOpenQiraatInspector?: (ayahs: readonly SelectedAyah[]) => void;
 }
 
 export function AyahContextMenu({
@@ -58,6 +61,8 @@ export function AyahContextMenu({
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
   onOpenTafsir,
+  showQiraatInspector = false,
+  onOpenQiraatInspector,
 }: AyahContextMenuProps) {
   const [open, setOpen] = useState(false);
   const allowOpenRef = useRef(false);
@@ -162,6 +167,19 @@ export function AyahContextMenu({
             <BookOpenTextIcon aria-hidden="true" />
             <span>{tafsirLabel}</span>
           </ContextMenuItem>
+          {showQiraatInspector && onOpenQiraatInspector && (
+            <ContextMenuItem
+              disabled={selectedAyahs.length === 0}
+              onClick={() => {
+                if (selectedAyahs.length > 0) {
+                  onOpenQiraatInspector(selectedAyahs);
+                }
+              }}
+            >
+              <InfoIcon aria-hidden="true" />
+              <span>أحكام الرواية والخلاف...</span>
+            </ContextMenuItem>
+          )}
         </ContextMenuGroup>
 
         <ContextMenuSeparator />

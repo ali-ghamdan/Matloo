@@ -31,6 +31,7 @@ export interface HighlightedAyahTarget {
 export interface MushafSinglePageViewProps {
   currentPage: number;
   jumpToken: number;
+  activeMushafId?: string;
   highlightedAyah?: HighlightedAyahTarget | null;
   onHighlightComplete?: (token: number) => void;
   isTajweedEnabled: boolean;
@@ -56,6 +57,7 @@ export interface MushafSinglePageViewProps {
   ) => void;
   onOpenBookmarksSidebar: () => void;
   onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
+  onOpenQiraatInspector?: (ayahs: readonly SelectedAyah[]) => void;
 }
 
 const MEDALLION_BLOCK_HEIGHT = 48; // mt-3 (12px) + h-9 (36px)
@@ -74,6 +76,7 @@ function scrollTopForPage(page: number): number {
 export function MushafSinglePageView({
   currentPage,
   jumpToken,
+  activeMushafId,
   highlightedAyah = null,
   onHighlightComplete,
   isTajweedEnabled,
@@ -96,6 +99,7 @@ export function MushafSinglePageView({
   onToggleMultiBookmark,
   onOpenBookmarksSidebar,
   onOpenTafsir,
+  onOpenQiraatInspector,
 }: MushafSinglePageViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pageElementsRef = useRef<Map<number, HTMLElement>>(new Map());
@@ -366,6 +370,8 @@ export function MushafSinglePageView({
               onToggleMultiBookmark={onToggleMultiBookmark}
               onOpenBookmarksSidebar={onOpenBookmarksSidebar}
               onOpenTafsir={onOpenTafsir}
+              activeMushafId={activeMushafId}
+              onOpenQiraatInspector={onOpenQiraatInspector}
             />
             <QuranicPageNumber pageNumber={page} onPageJump={onPageJump} />
           </section>
