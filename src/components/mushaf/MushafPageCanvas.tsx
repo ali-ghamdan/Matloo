@@ -16,6 +16,7 @@ import {
   type SelectedAyah,
 } from "@/hooks/useAyahSelection";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import {
   acquireMushafPage,
@@ -24,8 +25,10 @@ import {
   releaseMushafPage,
 } from "@/lib/quran-engine";
 import {
+  getQiraatLegend,
   getQiraatRiwayahForMushaf,
-  hasQiraatAnnotations,
+  getQiraatWordRules,
+  hasQiraatWordRules,
 } from "@/lib/qiraat-tajweed";
 import {
   applyQiraatTajweedToPage,
@@ -100,7 +103,6 @@ const SHINE_PEAK_ALPHA = 0.42;
 const SHINE_DURATION_MS = 1800;
 const SHINE_REDUCED_DURATION_MS = 1200;
 const SELECTION_HIGHLIGHT_BAND = "#3D997840";
-const QIRAAT_KHILAF_BAND = "#38BDF824";
 const QIRAAT_KHILAF_RING = "#38BDF8";
 const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
@@ -234,6 +236,7 @@ export function MushafPageCanvas({
   const tajweedHandlesRef = useRef<number[]>([]);
   const tajweedSpansRef = useRef<Map<number, AppliedTajweedSpan[]>>(new Map());
   const qiraatInlineAppliedRef = useRef<boolean>(false);
+  const qiraatWordTooltipsRef = useRef<Map<number, TajweedFamilyDef>>(new Map());
   const hoverTimerRef = useRef<number | null>(null);
   const hoverTargetKeyRef = useRef<string | null>(null);
   const [status, setStatus] = useState<RenderStatus | null>(null);
@@ -470,22 +473,72 @@ export function MushafPageCanvas({
       });
     }
 
-    // Layer 1: Non-Hafs Qiraat annotations (ayah-level band + medallion ring).
+    // Layer 1: Non-Hafs Qiraat annotations (word-level bands + medallion ring).
     const qiraatAyahKeys = new Set<string>();
+    qiraatWordTooltipsRef.current = new Map();
+    const isWordSegmented = page.ayahs.some((frag) => frag.nWords > 1);
     if (
       isTajweedEnabled &&
       activeMushafId !== "hafs" &&
-      !qiraatInlineAppliedRef.current
+      getQiraatRiwayahForMushaf(activeMushafId) !== null
     ) {
+      const legendByRule = new Map(
+        getQiraatLegend(activeMushafId).map((item) => [item.rule, item]),
+      );
+      const seenAyahKeys = new Set<string>();
       for (const frag of page.ayahs) {
         const key = `${frag.surah}:${frag.ayah}`;
-        if (!qiraatAyahKeys.has(key) && hasQiraatAnnotations(activeMushafId, frag.surah, frag.ayah)) {
+        if (seenAyahKeys.has(key)) {
+          continue;
+        }
+        seenAyahKeys.add(key);
+        if (!hasQiraatWordRules(activeMushafId, frag.surah, frag.ayah)) {
+          continue;
+        }
+        if (!qiraatInlineAppliedRef.current && !isWordSegmented) {
           qiraatAyahKeys.add(key);
-          page.highlight(key, {
-            mode: "band",
-            band: QIRAAT_KHILAF_BAND,
-            layer: 1,
-          });
+        }
+        if (!qiraatInlineAppliedRef.current && isWordSegmented) {
+          for (const ruleItem of getQiraatWordRules(
+            activeMushafId,
+            frag.surah,
+            frag.ayah,
+          )) {
+            if (disabledTajweedFamilies?.has(ruleItem.rule)) {
+              continue;
+            }
+            const wordIdx = page.findWord(
+              frag.surah,
+              frag.ayah,
+              ruleItem.word,
+            );
+            if (wordIdx < 0) {
+              continue;
+            }
+            const leg = legendByRule.get(ruleItem.rule);
+            page.highlight([wordIdx], {
+              mode: "band",
+              band: withHexAlpha(leg?.darkColor ?? "#38BDF8", "3D"),
+              layer: 1,
+            });
+            if (!qiraatWordTooltipsRef.current.has(wordIdx)) {
+              const spanLabel =
+                ruleItem.firstLetter === -1 || ruleItem.lastLetter === -1
+                  ? "الكلمة كاملة"
+                  : ruleItem.firstLetter === ruleItem.lastLetter
+                    ? `الحرف ${toArabicNumbers(ruleItem.firstLetter)}`
+                    : `الأحرف ${toArabicNumbers(ruleItem.firstLetter)}–${toArabicNumbers(ruleItem.lastLetter)}`;
+              qiraatWordTooltipsRef.current.set(wordIdx, {
+                id: ruleItem.rule,
+                labelAr: leg?.arabic ?? ruleItem.rule,
+                descriptionAr: `${spanLabel} · ${leg?.short ?? ""}`.trim(),
+                lightColor: leg?.lightColor ?? "#0284C7",
+                darkColor: leg?.darkColor ?? "#38BDF8",
+                prefixes: [],
+                verbosityTier: 1,
+              });
+            }
+          }
         }
       }
     }
@@ -631,7 +684,9 @@ export function MushafPageCanvas({
       bookmarkColorsByAyah,
       selectedAyahKeySet,
       null,
-      qiraatAyahKeys.size > 0 ? qiraatAyahKeys : undefined,
+      !qiraatInlineAppliedRef.current && !isWordSegmented && qiraatAyahKeys.size > 0
+        ? qiraatAyahKeys
+        : undefined,
     );
 
     if (
@@ -660,6 +715,7 @@ export function MushafPageCanvas({
     height,
     activeMushafId,
     isTajweedEnabled,
+    disabledTajweedFamilies,
     tasmeeOverlay,
     pageBookmarkHighlights,
     selectedAyahs,
@@ -962,13 +1018,7 @@ export function MushafPageCanvas({
       const page = pageRef.current;
       const canvas = canvasRef.current;
       const view = viewRef.current;
-      if (
-        !page ||
-        !canvas ||
-        !view ||
-        !page.hasLetters() ||
-        tajweedSpansRef.current.size === 0
-      ) {
+      if (!page || !canvas || !view) {
         clearTajweedHover();
         return;
       }
@@ -978,23 +1028,38 @@ export function MushafPageCanvas({
       const vy = event.clientY - rect.top;
       const { x, y } = page.viewToLayout(view, vx, vy);
 
-      const letterHit = page.hitTestLetterView(x, y, { maxDistance: 6 });
-      const family =
-        letterHit && letterHit.word >= 0 && letterHit.at >= 0
-          ? findTajweedFamilyAtLetter(
-              tajweedSpansRef.current,
-              letterHit.word,
-              letterHit.at,
-              activeMushafId,
-            )
-          : null;
+      let targetWord = -1;
+      let family: TajweedFamilyDef | null = null;
 
-      if (!family || !letterHit) {
+      if (page.hasLetters() && tajweedSpansRef.current.size > 0) {
+        const letterHit = page.hitTestLetterView(x, y, { maxDistance: 6 });
+        if (letterHit && letterHit.word >= 0 && letterHit.at >= 0) {
+          family = findTajweedFamilyAtLetter(
+            tajweedSpansRef.current,
+            letterHit.word,
+            letterHit.at,
+            activeMushafId,
+          );
+          targetWord = letterHit.word;
+        }
+      } else if (
+        activeMushafId !== "hafs" &&
+        qiraatWordTooltipsRef.current.size > 0
+      ) {
+        const wordHit = page.hitTestView(x, y, { maxDistance: 6 });
+        if (wordHit && wordHit.word >= 0) {
+          family = qiraatWordTooltipsRef.current.get(wordHit.word) ?? null;
+          targetWord = wordHit.word;
+        }
+      }
+
+      if (!family || targetWord < 0) {
         clearTajweedHover();
         return;
       }
 
-      const targetKey = `${letterHit.word}:${family.id}`;
+      const tooltipFamily = family;
+      const targetKey = `${targetWord}:${tooltipFamily.id}`;
       if (hoverTargetKeyRef.current === targetKey) {
         return;
       }
@@ -1008,8 +1073,8 @@ export function MushafPageCanvas({
 
       hoverTimerRef.current = window.setTimeout(() => {
         hoverTimerRef.current = null;
-        setTajweedTooltip({ family, x: vx, y: vy });
-      }, 500);
+        setTajweedTooltip({ family: tooltipFamily, x: vx, y: vy });
+      }, 250);
     },
     [isTajweedEnabled, activeMushafId, clearTajweedHover],
   );

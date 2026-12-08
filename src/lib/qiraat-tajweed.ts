@@ -13,6 +13,7 @@ import {
   getWordRulesFromPack,
   hasAnyQiraatDataInAyah,
   hasKhilafInPack,
+  hasWordRulesInAyahFromPack,
   mapBaseLetterRangeToCodePoints,
   type CodePointRange,
   type QiraatLegendItem,
@@ -124,6 +125,18 @@ export function getQiraatSurahAnnotationCount(
   surah: number,
 ): number {
   return getQiraatAnnotatedAyahsInSurah(mushafId, surah).length;
+}
+
+export function hasQiraatWordRules(
+  mushafId: string,
+  surah: number,
+  ayah: number,
+): boolean {
+  const pack = getQiraatPackForMushaf(mushafId);
+  if (!pack) {
+    return false;
+  }
+  return hasWordRulesInAyahFromPack(pack, surah, ayah);
 }
 
 export function getQiraatWordRules(

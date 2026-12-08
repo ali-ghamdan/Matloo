@@ -220,6 +220,15 @@ export function hasAnyQiraatDataInAyah(
   return Boolean(ayahBlock && Object.keys(ayahBlock).length > 0);
 }
 
+export function hasWordRulesInAyahFromPack(
+  pack: RawQiraatTajweedPack,
+  surah: number,
+  ayah: number,
+): boolean {
+  const ayahBlock = pack.rules[String(surah)]?.[String(ayah)];
+  return Boolean(ayahBlock && Object.keys(ayahBlock).length > 0);
+}
+
 export function getAnnotatedAyahsInSurahFromPack(
   pack: RawQiraatTajweedPack,
   surah: number,

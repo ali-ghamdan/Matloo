@@ -119,7 +119,9 @@ export function QiraatInspectorDialog({
 
                 {entry.rules.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    لا توجد أحكام خلاف مسجلة في هذه الآية.
+                    {entry.isKhilafMarked
+                      ? "موضع اختلاف في عدّ الآيات عن حفص، ولا توجد أحكام تجويدية خاصة مسجلة في هذه الآية."
+                      : "لا توجد أحكام خلاف مسجلة في هذه الآية."}
                   </p>
                 ) : (
                   <ul className="space-y-2">
