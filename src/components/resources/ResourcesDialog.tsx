@@ -486,6 +486,13 @@ export function ResourcesDialog({
                       {item.bytesOnDisk > 0 &&
                         ` · على القرص: ${formatBytesAr(item.bytesOnDisk)}`}
                     </p>
+                    {item.type === "mushaf" &&
+                      item.status === "update_available" &&
+                      !item.hasTajweedSidecars && (
+                        <p className="text-xs text-amber-400/90 mt-1">
+                          يتوفر تحديث يتضمن بيانات التجويد الملوّن
+                        </p>
+                      )}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">

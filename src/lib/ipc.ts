@@ -503,6 +503,7 @@ export interface ResourceStatusDto {
   totalSize: number;
   bytesOnDisk: number;
   status: ResourceInstallStatus;
+  hasTajweedSidecars: boolean;
   files: ManifestFile[];
   archiveUrl: string | null;
   archiveSha256: string | null;

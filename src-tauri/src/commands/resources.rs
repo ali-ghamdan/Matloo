@@ -134,6 +134,7 @@ pub struct ResourceStatusDto {
     pub total_size: u64,
     pub bytes_on_disk: u64,
     pub status: ResourceInstallStatus,
+    pub has_tajweed_sidecars: bool,
     pub files: Vec<ManifestFile>,
     pub archive_url: Option<String>,
     pub archive_sha256: Option<String>,
@@ -316,6 +317,7 @@ pub fn evaluate_resource_status(
         total_size,
         bytes_on_disk,
         status,
+        has_tajweed_sidecars: resource.resource_type == "mushaf" && has_mushaf_tajweed_sidecars(&dir),
         files: resource.files.clone(),
         archive_url: resource.archive_url.clone(),
         archive_sha256: resource.archive_sha256.clone(),
@@ -343,6 +345,8 @@ pub fn scan_local_resources_offline(resources_root: &Path) -> Result<Vec<Resourc
                 let valid = verify_file_list(&id_path, &receipt.files).unwrap_or(false);
                 let total_size = receipt.files.iter().map(|f| f.size).sum();
                 let bytes_on_disk = dir_size_bytes(&id_path);
+                let has_tajweed_sidecars =
+                    receipt.resource_type == "mushaf" && has_mushaf_tajweed_sidecars(&id_path);
                 results.push(ResourceStatusDto {
                     id: receipt.id,
                     resource_type: receipt.resource_type,
@@ -358,6 +362,7 @@ pub fn scan_local_resources_offline(resources_root: &Path) -> Result<Vec<Resourc
                     } else {
                         ResourceInstallStatus::Incomplete
                     },
+                    has_tajweed_sidecars,
                     files: receipt.files,
                     archive_url: None,
                     archive_sha256: None,
@@ -854,6 +859,10 @@ pub fn read_resource_page(
     Ok(STANDARD.encode(&bytes))
 }
 
+fn has_mushaf_tajweed_sidecars(dir: &Path) -> bool {
+    dir.join("words").join("001.words.json").is_file() && dir.join("letters").join("001.qvl").is_file()
+}
+
 fn read_resource_sidecar_bytes(
     root: &Path,
     mushaf_id: &str,
@@ -985,6 +994,7 @@ mod tests {
         let s2 = evaluate_resource_status(&root, &resource_v1).expect("eval verified");
         assert_eq!(s2.status, ResourceInstallStatus::Verified);
         assert_eq!(s2.installed_version.as_deref(), Some("1.0.0"));
+        assert!(!s2.has_tajweed_sidecars);
 
         // 4. Newer manifest version -> UpdateAvailable
         let mut resource_v2 = resource_v1.clone();
@@ -998,6 +1008,86 @@ mod tests {
         assert_eq!(offline.len(), 1);
         assert_eq!(offline[0].id, "warsh_madani");
         assert_eq!(offline[0].status, ResourceInstallStatus::Verified);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn evaluate_status_detects_tajweed_sidecars_and_v120_upgrade() {
+        let root = temp_test_dir("sidecars-v120");
+        let qvp = b"qvp-page-001-bytes";
+        let words: &[u8] = r#"{"1:1:1":{"qpc":"بِسْمِ"}}"#.as_bytes();
+        let qvl = b"QVL1";
+        let file = |name: &str, data: &[u8]| ManifestFile {
+            name: name.to_string(),
+            download_url: format!("https://example.com/{name}"),
+            sha256: sha256_bytes(data),
+            size: data.len() as u64,
+        };
+
+        let dir = resource_dir(&root, "mushaf", "warsh_madani").expect("dir");
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("001.qvp"), qvp).expect("write qvp");
+
+        let resource_v114 = ManifestResource {
+            id: "warsh_madani".to_string(),
+            resource_type: "mushaf".to_string(),
+            name_ar: "مصحف ورش".to_string(),
+            description_ar: String::new(),
+            version: "1.1.4".to_string(),
+            archive: false,
+            archive_url: None,
+            archive_sha256: None,
+            archive_size: None,
+            files: vec![file("001.qvp", qvp)],
+        };
+        let receipt_v114 = LocalResourceReceipt {
+            id: resource_v114.id.clone(),
+            resource_type: resource_v114.resource_type.clone(),
+            name_ar: resource_v114.name_ar.clone(),
+            description_ar: String::new(),
+            version: "1.1.4".to_string(),
+            files: resource_v114.files.clone(),
+        };
+        fs::write(
+            dir.join(RECEIPT_FILENAME),
+            serde_json::to_string(&receipt_v114).expect("serialize receipt"),
+        )
+        .expect("write receipt");
+
+        let s_old = evaluate_resource_status(&root, &resource_v114).expect("eval v1.1.4");
+        assert_eq!(s_old.status, ResourceInstallStatus::Verified);
+        assert!(!s_old.has_tajweed_sidecars);
+
+        let mut resource_v120 = resource_v114.clone();
+        resource_v120.version = "1.2.0".to_string();
+        resource_v120.files = vec![
+            file("001.qvp", qvp),
+            file("words/001.words.json", words),
+            file("letters/001.qvl", qvl),
+        ];
+        let s_update = evaluate_resource_status(&root, &resource_v120).expect("eval v1.2.0 update");
+        assert_eq!(s_update.status, ResourceInstallStatus::UpdateAvailable);
+        assert!(!s_update.has_tajweed_sidecars);
+
+        fs::create_dir_all(dir.join("words")).expect("mkdir words");
+        fs::create_dir_all(dir.join("letters")).expect("mkdir letters");
+        fs::write(dir.join("words/001.words.json"), words).expect("write words");
+        fs::write(dir.join("letters/001.qvl"), qvl).expect("write qvl");
+        let receipt_v120 = LocalResourceReceipt {
+            version: "1.2.0".to_string(),
+            files: resource_v120.files.clone(),
+            ..receipt_v114
+        };
+        fs::write(
+            dir.join(RECEIPT_FILENAME),
+            serde_json::to_string(&receipt_v120).expect("serialize receipt"),
+        )
+        .expect("write receipt v1.2.0");
+
+        let s_new = evaluate_resource_status(&root, &resource_v120).expect("eval v1.2.0 installed");
+        assert_eq!(s_new.status, ResourceInstallStatus::Verified);
+        assert!(s_new.has_tajweed_sidecars);
 
         let _ = fs::remove_dir_all(&root);
     }
