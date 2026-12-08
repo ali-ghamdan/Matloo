@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SearchIcon } from "lucide-react";
+import { SearchIcon, PlayIcon } from "lucide-react";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { HIZB_LIST } from "@/data/hizb-metadata";
@@ -33,6 +34,7 @@ export interface SidebarIndexTabProps {
   readingMode: ReadingMode;
   currentPage: number;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
+  onPlaySurah?: (surah: number, ayahCount: number) => void;
 }
 
 const JUZ_START_HIZB_BY_JUZ = new Map(
@@ -74,6 +76,7 @@ export function SidebarIndexTab({
   readingMode,
   currentPage,
   onJumpToAyah,
+  onPlaySurah,
 }: SidebarIndexTabProps) {
   const [filterQuery, setFilterQuery] = useState("");
   const [onlyKhilaf, setOnlyKhilaf] = useState(false);
@@ -296,92 +299,109 @@ export function SidebarIndexTab({
                       : 1;
 
                   return (
-                    <button
+                    <div
                       key={surah.number}
-                      ref={(node) => {
-                        if (node) {
-                          surahButtonRefs.current.set(surah.number, node);
-                        } else {
-                          surahButtonRefs.current.delete(surah.number);
-                        }
-                      }}
-                      type="button"
-                      onClick={() => {
-                        if (activeMushafId === "hafs") {
-                          onJumpToAyah({
-                            surah: surah.number,
-                            ayah: 1,
-                            page: surah.startPage,
-                          });
-                          return;
-                        }
-                        void findAyahPageInActiveMushaf(
-                          surah.number,
-                          targetAyah,
-                          surah.startPage,
-                        ).then((resolvedPage) => {
-                          onJumpToAyah({
-                            surah: surah.number,
-                            ayah: targetAyah,
-                            page: resolvedPage,
-                          });
-                        });
-                      }}
                       className={cn(
-                        "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start transition-colors duration-150 motion-reduce:transition-none",
+                        "flex items-center gap-1 rounded-md transition-colors duration-150 motion-reduce:transition-none",
                         "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                         isHighlighted &&
                           "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/35",
                       )}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span
-                          className={cn(
-                            "flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-[0.8125rem] leading-[1.45] font-medium tabular-nums text-muted-foreground",
-                            isHighlighted && "bg-primary/20 text-primary",
-                          )}
-                        >
-                          {toArabicNumbers(surah.number)}
-                        </span>
-                        <div className="flex min-w-0 flex-col">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-[0.9375rem] leading-[1.6] font-medium text-sidebar-foreground">
-                              {surah.nameAr}
-                            </span>
-                            {readingMode === "spread" && isHighlighted && (
-                              <span className="flex shrink-0 items-center gap-1">
-                                {onRight && (
-                                  <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-primary">
-                                    اليمنى
-                                  </span>
-                                )}
-                                {onLeft && (
-                                  <span className="rounded bg-bookmark-multi/20 px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-bookmark-multi">
-                                    اليسرى
-                                  </span>
-                                )}
-                              </span>
+                      <button
+                        ref={(node) => {
+                          if (node) {
+                            surahButtonRefs.current.set(surah.number, node);
+                          } else {
+                            surahButtonRefs.current.delete(surah.number);
+                          }
+                        }}
+                        type="button"
+                        onClick={() => {
+                          if (activeMushafId === "hafs") {
+                            onJumpToAyah({
+                              surah: surah.number,
+                              ayah: 1,
+                              page: surah.startPage,
+                            });
+                            return;
+                          }
+                          void findAyahPageInActiveMushaf(
+                            surah.number,
+                            targetAyah,
+                            surah.startPage,
+                          ).then((resolvedPage) => {
+                            onJumpToAyah({
+                              surah: surah.number,
+                              ayah: targetAyah,
+                              page: resolvedPage,
+                            });
+                          });
+                        }}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={cn(
+                              "flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-[0.8125rem] leading-[1.45] font-medium tabular-nums text-muted-foreground",
+                              isHighlighted && "bg-primary/20 text-primary",
                             )}
-                          </div>
-                          <span className="flex items-center gap-1.5 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                            <span>
-                              {surah.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
-                              {toArabicNumbers(riwayahAyahCount)} آية
-                            </span>
-                            {isQiraatSupported && khilafCount > 0 && (
-                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-sky-400">
-                                {toArabicNumbers(khilafCount)} خلاف
-                              </span>
-                            )}
+                          >
+                            {toArabicNumbers(surah.number)}
                           </span>
+                          <div className="flex min-w-0 flex-col">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[0.9375rem] leading-[1.6] font-medium text-sidebar-foreground">
+                                {surah.nameAr}
+                              </span>
+                              {readingMode === "spread" && isHighlighted && (
+                                <span className="flex shrink-0 items-center gap-1">
+                                  {onRight && (
+                                    <span className="rounded bg-primary/20 px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-primary">
+                                      اليمنى
+                                    </span>
+                                  )}
+                                  {onLeft && (
+                                    <span className="rounded bg-bookmark-multi/20 px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium text-bookmark-multi">
+                                      اليسرى
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                            <span className="flex items-center gap-1.5 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
+                              <span>
+                                {surah.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
+                                {toArabicNumbers(riwayahAyahCount)} آية
+                              </span>
+                              {isQiraatSupported && khilafCount > 0 && (
+                                <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-sky-400">
+                                  {toArabicNumbers(khilafCount)} خلاف
+                                </span>
+                              )}
+                            </span>
+                          </div>
                         </div>
-                      </div>
 
-                      <span className="shrink-0 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                        ص {toArabicNumbers(surah.startPage)}
-                      </span>
-                    </button>
+                        <span className="shrink-0 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
+                          ص {toArabicNumbers(surah.startPage)}
+                        </span>
+                      </button>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`تشغيل سورة ${surah.nameAr}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onPlaySurah?.(surah.number, riwayahAyahCount);
+                        }}
+                        className="me-1.5 shrink-0 text-muted-foreground hover:text-foreground"
+                      >
+                        <PlayIcon />
+                      </Button>
+                    </div>
                   );
                 })}
               </div>

@@ -5,6 +5,8 @@ import {
   Titlebar,
   type InstalledMushafOption,
 } from "@/components/chrome/Titlebar";
+import { AudioPlayerHud } from "@/components/audio/AudioPlayerHud";
+import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import {
   MushafSinglePageView,
@@ -28,7 +30,18 @@ import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
 import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
 import { TasmeeSummaryDialog } from "@/components/tasmee/TasmeeSummaryDialog";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SURAHS } from "@/data/quran-metadata";
 import {
   compareAyahs,
   useAyahSelection,
@@ -36,6 +49,7 @@ import {
 } from "@/hooks/useAyahSelection";
 import { useAppUpdater } from "@/hooks/useAppUpdater";
 import { useBookmarks } from "@/hooks/useBookmarks";
+import { useAudioPlayer, type AudioPlaybackRange } from "@/hooks/useAudioPlayer";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { useTasmeeSession } from "@/hooks/useTasmeeSession";
 import {
@@ -48,14 +62,17 @@ import {
   inspectLocalResources,
   setActiveMushaf,
   setLastPage,
+  audioToggleFavoriteRecitation,
 } from "@/lib/ipc";
 import {
+  getAyahPage,
   getAyahTexts,
   type VerseSearchResult,
 } from "@/lib/quran-search";
 import {
   acquireMushafPage,
   clampMushafPage,
+  findAyahPageInActiveMushaf,
   getEngineActiveMushaf,
   MUSHAF_MIN_PAGE,
   releaseMushafPage,
@@ -135,6 +152,13 @@ function App() {
     useState<HighlightedAyahTarget | null>(null);
   const [isTasmeeSetupOpen, setIsTasmeeSetupOpen] = useState<boolean>(false);
   const [isTasmeeModelOpen, setIsTasmeeModelOpen] = useState<boolean>(false);
+  const [isReciterPickerOpen, setIsReciterPickerOpen] =
+    useState<boolean>(false);
+  const [mutualExclusionPrompt, setMutualExclusionPrompt] = useState<{
+    kind: "stop_audio_for_tasmee" | "stop_tasmee_for_audio";
+    pendingRange?: AudioPlaybackRange;
+    openConfiguratorOnly?: boolean;
+  } | null>(null);
   const [imageExportAyahs, setImageExportAyahs] = useState<
     SelectedAyah[] | null
   >(null);
@@ -297,8 +321,35 @@ function App() {
 
   const tasmee = useTasmeeSession(handleJumpToAyah);
 
+  const audioPlayer = useAudioPlayer({
+    activeMushafId,
+    onJumpToAyah: (target) => {
+      if (activeMushafId === "hafs") {
+        void getAyahPage(target.surah, target.ayah)
+          .then((page) => {
+            if (page !== null) {
+              handleJumpToAyah({ ...target, page });
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+      void findAyahPageInActiveMushaf(
+        target.surah,
+        target.ayah,
+        currentPage,
+      )
+        .then((page) => handleJumpToAyah({ ...target, page }))
+        .catch(() => {});
+    },
+  });
+
   const handleOpenTasmee = useCallback(() => {
     if (activeMushafId !== "hafs") {
+      return;
+    }
+    if (audioPlayer.status !== "closed") {
+      setMutualExclusionPrompt({ kind: "stop_audio_for_tasmee" });
       return;
     }
     setIsTasmeeSetupOpen(true);
@@ -306,7 +357,52 @@ function App() {
     if (tasmee.modelStatus === "idle") {
       void tasmee.checkModelStatus();
     }
-  }, [activeMushafId, tasmee]);
+  }, [activeMushafId, audioPlayer.status, tasmee]);
+
+  const requestAudioAction = useCallback(
+    (options: {
+      range?: AudioPlaybackRange;
+      openConfiguratorOnly?: boolean;
+    }) => {
+      if (tasmee.isActive) {
+        setMutualExclusionPrompt({
+          kind: "stop_tasmee_for_audio",
+          pendingRange: options.range,
+          openConfiguratorOnly: options.openConfiguratorOnly,
+        });
+        return;
+      }
+      if (options.range) {
+        void audioPlayer.startPlayback(options.range);
+      } else {
+        void audioPlayer.openConfigurator();
+      }
+    },
+    [audioPlayer, tasmee.isActive],
+  );
+
+  const handleMutualExclusionConfirm = useCallback(async () => {
+    const prompt = mutualExclusionPrompt;
+    setMutualExclusionPrompt(null);
+    if (!prompt) {
+      return;
+    }
+    if (prompt.kind === "stop_audio_for_tasmee") {
+      audioPlayer.stop();
+      setIsTasmeeSetupOpen(true);
+      void tasmee.refreshHistory();
+      if (tasmee.modelStatus === "idle") {
+        void tasmee.checkModelStatus();
+      }
+      return;
+    }
+    await tasmee.stopSession();
+    if (prompt.pendingRange) {
+      await audioPlayer.startPlayback(prompt.pendingRange);
+    } else {
+      await audioPlayer.openConfigurator();
+    }
+  }, [audioPlayer, mutualExclusionPrompt, tasmee]);
 
   const handleActivateMushaf = useCallback(
     async (nextMushafId: string) => {
@@ -524,6 +620,7 @@ function App() {
           isSidebarOpen={isSidebarOpen}
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
+          isAudioActive={audioPlayer.status !== "closed"}
           isTajweedEnabled={effectiveTajweedEnabled}
           isTajweedDisabled={!isTajweedSupported}
           isTasmeeDisabled={!isHafsActive}
@@ -533,6 +630,7 @@ function App() {
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
+          onOpenAudio={() => requestAudioAction({ openConfiguratorOnly: true })}
           onToggleTajweed={handleToggleTajweed}
           onOpenResources={() => {
             setResourcesInitialTab("mushaf");
@@ -592,6 +690,16 @@ function App() {
             onClose={handleCloseSidebar}
             onTabChange={setSidebarTab}
             onJumpToAyah={handleJumpToAyah}
+            onPlaySurah={(surah, ayahCount) =>
+              requestAudioAction({
+                range: {
+                  startSurah: surah,
+                  startAyah: 1,
+                  endSurah: surah,
+                  endAyah: ayahCount,
+                },
+              })
+            }
             onCreateBookmark={createBookmark}
             onUpdateBookmark={updateBookmark}
             onDeleteBookmark={deleteBookmark}
@@ -639,6 +747,47 @@ function App() {
               onToggleTajweedFamily={handleToggleTajweedFamily}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
+              audioOverlay={audioPlayer.mushafHighlight}
+              onPlaySingleAyah={(ayah) =>
+                requestAudioAction({
+                  range: {
+                    startSurah: ayah.surah,
+                    startAyah: ayah.ayah,
+                    endSurah: ayah.surah,
+                    endAyah: ayah.ayah,
+                  },
+                })
+              }
+              onPlayFromAyah={(ayah) => {
+                const endAyah =
+                  SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                  ayah.ayah;
+                requestAudioAction({
+                  range: {
+                    startSurah: ayah.surah,
+                    startAyah: ayah.ayah,
+                    endSurah: ayah.surah,
+                    endAyah,
+                  },
+                });
+              }}
+              onPlaySelectedRange={(ayahs) => {
+                const sorted = [...ayahs].sort((a, b) =>
+                  a.surah !== b.surah ? a.surah - b.surah : a.ayah - b.ayah,
+                );
+                const first = sorted[0];
+                const last = sorted[sorted.length - 1];
+                if (first && last) {
+                  requestAudioAction({
+                    range: {
+                      startSurah: first.surah,
+                      startAyah: first.ayah,
+                      endSurah: last.surah,
+                      endAyah: last.ayah,
+                    },
+                  });
+                }
+              }}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
@@ -668,6 +817,47 @@ function App() {
               onToggleTajweedFamily={handleToggleTajweedFamily}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
+              audioOverlay={audioPlayer.mushafHighlight}
+              onPlaySingleAyah={(ayah) =>
+                requestAudioAction({
+                  range: {
+                    startSurah: ayah.surah,
+                    startAyah: ayah.ayah,
+                    endSurah: ayah.surah,
+                    endAyah: ayah.ayah,
+                  },
+                })
+              }
+              onPlayFromAyah={(ayah) => {
+                const endAyah =
+                  SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                  ayah.ayah;
+                requestAudioAction({
+                  range: {
+                    startSurah: ayah.surah,
+                    startAyah: ayah.ayah,
+                    endSurah: ayah.surah,
+                    endAyah,
+                  },
+                });
+              }}
+              onPlaySelectedRange={(ayahs) => {
+                const sorted = [...ayahs].sort((a, b) =>
+                  a.surah !== b.surah ? a.surah - b.surah : a.ayah - b.ayah,
+                );
+                const first = sorted[0];
+                const last = sorted[sorted.length - 1];
+                if (first && last) {
+                  requestAudioAction({
+                    range: {
+                      startSurah: first.surah,
+                      startAyah: first.ayah,
+                      endSurah: last.surah,
+                      endAyah: last.ayah,
+                    },
+                  });
+                }
+              }}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
@@ -748,6 +938,35 @@ function App() {
           )}
         </main>
 
+        <AudioPlayerHud
+          status={audioPlayer.status}
+          recitation={audioPlayer.recitation}
+          range={audioPlayer.range}
+          hifzRepeat={audioPlayer.hifzRepeat}
+          autoFollow={audioPlayer.autoFollow}
+          currentSurah={audioPlayer.currentSurah}
+          currentAyah={audioPlayer.currentAyah}
+          currentTimeMs={audioPlayer.currentTimeMs}
+          durationMs={audioPlayer.durationMs}
+          mushafHighlight={audioPlayer.mushafHighlight}
+          errorMessage={audioPlayer.errorMessage}
+          onStartPlayback={(nextRange) =>
+            void audioPlayer.startPlayback(nextRange)
+          }
+          onPause={audioPlayer.pause}
+          onResume={() => void audioPlayer.resume()}
+          onStop={audioPlayer.stop}
+          onNextAyah={() => void audioPlayer.nextAyah()}
+          onPrevAyah={() => void audioPlayer.prevAyah()}
+          onNextSurah={() => void audioPlayer.nextSurah()}
+          onPrevSurah={() => void audioPlayer.prevSurah()}
+          onSetRange={audioPlayer.setRange}
+          onSetHifzRepeat={audioPlayer.setHifzRepeat}
+          onSetAutoFollow={audioPlayer.setAutoFollow}
+          onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
+          onDismissError={audioPlayer.clearError}
+        />
+
         <TasmeeSetupDialog
           open={isTasmeeSetupOpen}
           currentPage={currentPage}
@@ -791,6 +1010,65 @@ function App() {
           mushafDisabledTajweedFamilies={disabledTajweedFamilies}
           onClose={() => setImageExportAyahs(null)}
         />
+
+        <ReciterPickerDialog
+          open={isReciterPickerOpen}
+          recitations={audioPlayer.recitations}
+          selectedCode={audioPlayer.recitation?.code ?? null}
+          activeMushafId={activeMushafId}
+          installedMushafIds={installedMushafs.map((mushaf) => mushaf.id)}
+          availableManifestMushafIds={[
+            "hafs",
+            "warsh_madani",
+            "qalon_madani",
+            "shubah_madani",
+            "douri_madani",
+          ]}
+          onOpenChange={setIsReciterPickerOpen}
+          onSelectRecitation={(item) => void audioPlayer.selectRecitation(item)}
+          onToggleFavorite={(code) => {
+            void audioToggleFavoriteRecitation(code).then(() =>
+              audioPlayer.loadCatalogueAndPrefs(),
+            );
+          }}
+          onSwitchMushaf={handleActivateMushaf}
+          onOpenMushafDownloads={() => {
+            setResourcesInitialTab("mushaf");
+            setIsResourcesOpen(true);
+          }}
+        />
+
+        <AlertDialog
+          open={mutualExclusionPrompt !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              setMutualExclusionPrompt(null);
+            }
+          }}
+        >
+          <AlertDialogContent dir="rtl">
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {mutualExclusionPrompt?.kind === "stop_audio_for_tasmee"
+                  ? "إيقاف مشغل التلاوة لبدء التسميع؟"
+                  : "إيقاف التسميع لبدء التلاوة؟"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {mutualExclusionPrompt?.kind === "stop_audio_for_tasmee"
+                  ? "التسميع والتلاوة لا يعملان معاً. سيتم إيقاف مشغل التلاوة ثم فتح إعداد التسميع."
+                  : "التسميع والتلاوة لا يعملان معاً. سيتم إيقاف جلسة التسميع الحالية ثم تشغيل التلاوة."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>إلغاء</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => void handleMutualExclusionConfirm()}
+              >
+                متابعة
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         <ResourcesDialog
           open={isResourcesOpen}

@@ -21,6 +21,7 @@ export interface FloatingSidebarProps {
   onClose: () => void;
   onTabChange: (tab: SidebarTab) => void;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
+  onPlaySurah?: (surah: number, ayahCount: number) => void;
   onCreateBookmark: (input: {
     name: string;
     bookmarkType: BookmarkType;
@@ -45,6 +46,7 @@ export function FloatingSidebar({
   onClose,
   onTabChange,
   onJumpToAyah,
+  onPlaySurah,
   onCreateBookmark,
   onUpdateBookmark,
   onDeleteBookmark,
@@ -98,6 +100,7 @@ export function FloatingSidebar({
             readingMode={readingMode}
             currentPage={currentPage}
             onJumpToAyah={onJumpToAyah}
+            onPlaySurah={onPlaySurah}
           />
         </TabsContent>
 

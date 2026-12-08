@@ -5,6 +5,7 @@ import {
   BookmarkIcon,
   CopyIcon,
   FolderDownIcon,
+  HeadphonesIcon,
   InfoIcon,
   MicIcon,
   MinusIcon,
@@ -44,6 +45,7 @@ export interface TitlebarProps {
   isSidebarOpen: boolean;
   isBookmarksActive: boolean;
   isTasmeeActive?: boolean;
+  isAudioActive?: boolean;
   isTajweedEnabled?: boolean;
   isTajweedDisabled?: boolean;
   isTasmeeDisabled?: boolean;
@@ -53,6 +55,7 @@ export interface TitlebarProps {
   onToggleSidebar: () => void;
   onOpenBookmarks: () => void;
   onOpenTasmee: () => void;
+  onOpenAudio: () => void;
   onToggleTajweed: () => void;
   onSelectMushaf: (mushafId: string) => void;
   onOpenResources: () => void;
@@ -67,6 +70,7 @@ export function Titlebar({
   isSidebarOpen,
   isBookmarksActive,
   isTasmeeActive = false,
+  isAudioActive = false,
   isTajweedEnabled = false,
   isTajweedDisabled = false,
   isTasmeeDisabled = false,
@@ -76,6 +80,7 @@ export function Titlebar({
   onToggleSidebar,
   onOpenBookmarks,
   onOpenTasmee,
+  onOpenAudio,
   onToggleTajweed,
   onSelectMushaf,
   onOpenResources,
@@ -359,6 +364,28 @@ export function Titlebar({
           </TooltipContent>
         </Tooltip>
 
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onOpenAudio}
+                aria-label="مشغل التلاوة"
+                aria-pressed={isAudioActive}
+                className={cn(
+                  "text-muted-foreground hover:text-foreground",
+                  isAudioActive && "bg-primary/20 text-primary",
+                )}
+              />
+            }
+          >
+            <HeadphonesIcon />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">مشغل التلاوة</TooltipContent>
+        </Tooltip>
 
         <Tooltip>
           <TooltipTrigger

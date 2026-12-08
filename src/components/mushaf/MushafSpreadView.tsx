@@ -5,6 +5,7 @@ import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
 import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import { getSpreadPages } from "@/hooks/useReadingMode";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
+import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import { MUSHAF_MAX_PAGE, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
 
@@ -20,6 +21,10 @@ export interface MushafSpreadViewProps {
   onToggleTajweedFamily: (familyId: string) => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
+  audioOverlay?: AudioMushafHighlight | null;
+  onPlaySingleAyah?: (ayah: SelectedAyah) => void;
+  onPlayFromAyah?: (ayah: SelectedAyah) => void;
+  onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -65,6 +70,10 @@ export function MushafSpreadView({
   onToggleTajweedFamily,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
+  audioOverlay = null,
+  onPlaySingleAyah,
+  onPlayFromAyah,
+  onPlaySelectedRange,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -153,6 +162,10 @@ export function MushafSpreadView({
               onToggleTajweedFamily={onToggleTajweedFamily}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
+              audioOverlay={audioOverlay}
+              onPlaySingleAyah={onPlaySingleAyah}
+              onPlayFromAyah={onPlayFromAyah}
+              onPlaySelectedRange={onPlaySelectedRange}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
@@ -214,6 +227,10 @@ export function MushafSpreadView({
               onToggleTajweedFamily={onToggleTajweedFamily}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
+              audioOverlay={audioOverlay}
+              onPlaySingleAyah={onPlaySingleAyah}
+              onPlayFromAyah={onPlayFromAyah}
+              onPlaySelectedRange={onPlaySelectedRange}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}

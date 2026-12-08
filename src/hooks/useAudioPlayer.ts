@@ -383,6 +383,10 @@ export function useAudioPlayer(options: {
     }
   }, [startPlayback]);
 
+  const clearError = useCallback(() => {
+    setErrorMessage(null);
+  }, []);
+
   const stop = useCallback(() => {
     const audio = audioRef.current;
     if (audio) {
@@ -807,6 +811,7 @@ export function useAudioPlayer(options: {
     activeMatch,
     mushafHighlight,
     errorMessage,
+    clearError,
     openConfigurator,
     startPlayback,
     pause,

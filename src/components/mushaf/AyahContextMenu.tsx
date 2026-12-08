@@ -4,9 +4,11 @@ import {
   BookOpenTextIcon,
   CheckIcon,
   CopyIcon,
+  HeadphonesIcon,
   ImageIcon,
   InfoIcon,
   LayersIcon,
+  PlayIcon,
   PlusIcon,
 } from "lucide-react";
 import {
@@ -46,6 +48,9 @@ export interface AyahContextMenuProps {
   onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
   showQiraatInspector?: boolean;
   onOpenQiraatInspector?: (ayahs: readonly SelectedAyah[]) => void;
+  onPlaySingleAyah?: (ayah: SelectedAyah) => void;
+  onPlayFromAyah?: (ayah: SelectedAyah) => void;
+  onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
 }
 
 export function AyahContextMenu({
@@ -63,6 +68,9 @@ export function AyahContextMenu({
   onOpenTafsir,
   showQiraatInspector = false,
   onOpenQiraatInspector,
+  onPlaySingleAyah,
+  onPlayFromAyah,
+  onPlaySelectedRange,
 }: AyahContextMenuProps) {
   const [open, setOpen] = useState(false);
   const allowOpenRef = useRef(false);
@@ -181,6 +189,43 @@ export function AyahContextMenu({
             </ContextMenuItem>
           )}
         </ContextMenuGroup>
+
+        {(activeSingleAyah || selectedAyahs.length > 1) && (
+          <ContextMenuGroup>
+            {!isMultiSelected && activeSingleAyah && (
+              <>
+                <ContextMenuItem
+                  onClick={() => {
+                    if (activeSingleAyah) {
+                      onPlaySingleAyah?.(activeSingleAyah);
+                    }
+                  }}
+                >
+                  <PlayIcon aria-hidden="true" />
+                  <span>تشغيل هذه الآية</span>
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() => {
+                    if (activeSingleAyah) {
+                      onPlayFromAyah?.(activeSingleAyah);
+                    }
+                  }}
+                >
+                  <HeadphonesIcon aria-hidden="true" />
+                  <span>تشغيل من هذه الآية</span>
+                </ContextMenuItem>
+              </>
+            )}
+            {isMultiSelected && selectedAyahs.length > 1 && (
+              <ContextMenuItem
+                onClick={() => onPlaySelectedRange?.(selectedAyahs)}
+              >
+                <HeadphonesIcon aria-hidden="true" />
+                <span>تشغيل النطاق المحدد</span>
+              </ContextMenuItem>
+            )}
+          </ContextMenuGroup>
+        )}
 
         <ContextMenuSeparator />
 

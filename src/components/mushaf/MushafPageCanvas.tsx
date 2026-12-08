@@ -6,7 +6,7 @@ import {
   useState,
   type MouseEvent,
 } from "react";
-import { CanvasRenderer, type QvpPage, type QvpView } from "@quran.ws/engine";
+import { CanvasRenderer, Sel, type QvpPage, type QvpView } from "@quran.ws/engine";
 import { AyahContextMenu } from "@/components/mushaf/AyahContextMenu";
 import { TajweedPageLegend } from "@/components/mushaf/TajweedLegendBar";
 import {
@@ -16,6 +16,7 @@ import {
   type SelectedAyah,
 } from "@/hooks/useAyahSelection";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
+import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import {
@@ -65,6 +66,10 @@ export interface MushafPageCanvasProps {
   onToggleTajweedFamily?: (familyId: string) => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
+  audioOverlay?: AudioMushafHighlight | null;
+  onPlaySingleAyah?: (ayah: SelectedAyah) => void;
+  onPlayFromAyah?: (ayah: SelectedAyah) => void;
+  onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -108,6 +113,8 @@ const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
 const TASMEE_MASK_BLOCK_COLOR = "#2A2622";
+const AUDIO_AYAH_BAND = "rgba(61, 153, 120, 0.14)";
+const AUDIO_WORD_BAND = "rgba(75, 181, 142, 0.30)";
 
 function toAlphaHex(alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha));
@@ -209,6 +216,10 @@ export function MushafPageCanvas({
   onToggleTajweedFamily,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
+  audioOverlay = null,
+  onPlaySingleAyah,
+  onPlayFromAyah,
+  onPlaySelectedRange,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -233,6 +244,7 @@ export function MushafPageCanvas({
   const shineHandleRef = useRef<number | null>(null);
   const lastReportedFocusTokenRef = useRef<number | null>(null);
   const lastReportedTasmeeWordRef = useRef<string | null>(null);
+  const audioLetterStyleHandleRef = useRef<number | null>(null);
   const tajweedHandlesRef = useRef<number[]>([]);
   const tajweedSpansRef = useRef<Map<number, AppliedTajweedSpan[]>>(new Map());
   const qiraatInlineAppliedRef = useRef<boolean>(false);
@@ -463,6 +475,10 @@ export function MushafPageCanvas({
     page.clearHighlights();
     shineHandleRef.current = null;
     page.unmask();
+    if (audioLetterStyleHandleRef.current !== null) {
+      page.removeStyle(audioLetterStyleHandleRef.current);
+      audioLetterStyleHandleRef.current = null;
+    }
 
     // Layer 0: Subtle translucent tint (16.9% alpha) for bookmarked ayahs.
     for (const bookmarkHighlight of pageBookmarkHighlights) {
@@ -648,6 +664,62 @@ export function MushafPageCanvas({
       }
     }
 
+    // Audio player sync overlay: ayah band, active word band, and letter emphasis.
+    if (audioOverlay?.active) {
+      for (const ayah of audioOverlay.displayAyahs) {
+        page.highlight(`${audioOverlay.surah}:${ayah}`, {
+          mode: "band",
+          band: AUDIO_AYAH_BAND,
+          radius: 4,
+          layer: 2,
+        });
+      }
+
+      if (
+        audioOverlay.exactTextMatch &&
+        audioOverlay.wordPosition !== null &&
+        audioOverlay.displayAyahs.length > 0
+      ) {
+        const wordIdx = page.findWord(
+          audioOverlay.surah,
+          audioOverlay.displayAyahs[0],
+          audioOverlay.wordPosition,
+        );
+        if (wordIdx >= 0) {
+          page.highlight([wordIdx], {
+            mode: "band",
+            band: AUDIO_WORD_BAND,
+            radius: 4,
+            layer: 3,
+          });
+
+          if (
+            (audioOverlay.level === "letter" ||
+              audioOverlay.level === "phoneme") &&
+            audioOverlay.letterIndex !== null &&
+            audioOverlay.letterIndex > 0 &&
+            page.hasLetters()
+          ) {
+            try {
+              const handle = page.style(
+                Sel.wordChars(
+                  wordIdx,
+                  audioOverlay.letterIndex - 1,
+                  audioOverlay.letterIndex,
+                ),
+                "#6EE7B7",
+              );
+              if (handle >= 0) {
+                audioLetterStyleHandleRef.current = handle;
+              }
+            } catch {
+              // Letter emphasis is best-effort; the next render reapplies it.
+            }
+          }
+        }
+      }
+    }
+
     rendererRef.current.draw(page, view, dpr);
 
     if (
@@ -717,6 +789,7 @@ export function MushafPageCanvas({
     isTajweedEnabled,
     disabledTajweedFamilies,
     tasmeeOverlay,
+    audioOverlay,
     pageBookmarkHighlights,
     selectedAyahs,
     selectedAyahKeySet,
@@ -1166,6 +1239,9 @@ export function MushafPageCanvas({
         onOpenTafsir={onOpenTafsir}
         showQiraatInspector={getQiraatRiwayahForMushaf(activeMushafId) !== null}
         onOpenQiraatInspector={onOpenQiraatInspector}
+        onPlaySingleAyah={onPlaySingleAyah}
+        onPlayFromAyah={onPlayFromAyah}
+        onPlaySelectedRange={onPlaySelectedRange}
       >
         <canvas
           ref={canvasRef}

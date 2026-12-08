@@ -13,6 +13,7 @@ import {
   SINGLE_PAGE_WIDTH,
 } from "@/hooks/useReadingMode";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
+import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import {
   clampMushafPage,
@@ -39,6 +40,10 @@ export interface MushafSinglePageViewProps {
   onToggleTajweedFamily: (familyId: string) => void;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
+  audioOverlay?: AudioMushafHighlight | null;
+  onPlaySingleAyah?: (ayah: SelectedAyah) => void;
+  onPlayFromAyah?: (ayah: SelectedAyah) => void;
+  onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -84,6 +89,10 @@ export function MushafSinglePageView({
   onToggleTajweedFamily,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
+  audioOverlay = null,
+  onPlaySingleAyah,
+  onPlayFromAyah,
+  onPlaySelectedRange,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -357,6 +366,10 @@ export function MushafSinglePageView({
               onToggleTajweedFamily={onToggleTajweedFamily}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
+              audioOverlay={audioOverlay}
+              onPlaySingleAyah={onPlaySingleAyah}
+              onPlayFromAyah={onPlayFromAyah}
+              onPlaySelectedRange={onPlaySelectedRange}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
