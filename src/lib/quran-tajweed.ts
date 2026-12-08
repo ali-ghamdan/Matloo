@@ -177,6 +177,38 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
 export const TAJWEED_FAMILY_BY_ID: ReadonlyMap<string, TajweedFamilyDef> =
   new Map(TAJWEED_FAMILIES.map((f) => [f.id, f]));
 
+/** Legend/selector entry shared by Ḥafṣ families and Qiraat legend rules. */
+export interface MushafTajweedFamily {
+  readonly id: string;
+  readonly labelAr: string;
+  readonly descriptionAr: string;
+  readonly lightColor: string;
+  readonly darkColor: string;
+}
+
+export function getTajweedFamiliesForMushaf(
+  mushafId = "hafs",
+): readonly MushafTajweedFamily[] {
+  if (mushafId === "hafs") {
+    return TAJWEED_FAMILIES;
+  }
+  return getQiraatLegend(mushafId).map((item) => ({
+    id: item.rule,
+    labelAr: item.arabic,
+    descriptionAr: item.short,
+    lightColor: item.lightColor,
+    darkColor: item.darkColor,
+  }));
+}
+
+export function getTajweedFamilyMapForMushaf(
+  mushafId = "hafs",
+): ReadonlyMap<string, MushafTajweedFamily> {
+  return new Map(
+    getTajweedFamiliesForMushaf(mushafId).map((fam) => [fam.id, fam]),
+  );
+}
+
 /**
  * Resolves the disabled Tajweed family ID set for image export:
  * - `hideAll`: all families disabled
@@ -189,10 +221,7 @@ export function resolveExportDisabledTajweedFamilies(
   mushafDisabledFamilies?: ReadonlySet<string>,
   mushafId = "hafs",
 ): Set<string> {
-  const allIds =
-    mushafId === "hafs"
-      ? TAJWEED_FAMILIES.map((family) => family.id)
-      : getQiraatLegend(mushafId).map((item) => item.rule);
+  const allIds = getTajweedFamiliesForMushaf(mushafId).map((f) => f.id);
 
   if (hideAll) {
     return new Set(allIds);

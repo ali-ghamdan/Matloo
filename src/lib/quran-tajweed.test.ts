@@ -46,6 +46,8 @@ register(`data:text/javascript,${encodeURIComponent(loaderSource)}`, import.meta
 const {
   applyQiraatTajweedToPage,
   findTajweedFamilyAtLetter,
+  getTajweedFamiliesForMushaf,
+  getTajweedFamilyMapForMushaf,
   resolveExportDisabledTajweedFamilies,
 } = await import("./quran-tajweed.ts");
 
@@ -227,6 +229,27 @@ test("applyQiraatTajweedToPage works for Duri (madani-first) and Shubah (kufi) a
   assert.ok(shubahRes.handles.length > 0);
   assert.ok(shubahRes.usedFamilyIds.includes("khilaf_harf"));
   assert.ok(shubah.styles.length > 0);
+});
+
+test("getTajweedFamiliesForMushaf returns Hafs families or the active riwayah legend", () => {
+  const hafs = getTajweedFamiliesForMushaf("hafs");
+  assert.ok(hafs.some((f) => f.id === "ghn"));
+  assert.ok(hafs.some((f) => f.id === "qlq"));
+
+  const warsh = getTajweedFamiliesForMushaf("warsh_madani");
+  const warshMap = getTajweedFamilyMapForMushaf("warsh_madani");
+  assert.equal(warshMap.size, warsh.length);
+  assert.ok(!warshMap.has("ghn"));
+  for (const id of ["khilaf_harf", "taqlil", "madd_badal", "lam_mughallazah"]) {
+    const fam = warshMap.get(id);
+    assert.ok(fam, `missing warsh family ${id}`);
+    assert.equal(fam.id, warsh.find((f) => f.id === id)?.id);
+    assert.ok(fam.labelAr.length > 0);
+    assert.match(fam.lightColor, /^#/);
+    assert.match(fam.darkColor, /^#/);
+  }
+  assert.equal(warshMap.get("taqlil")?.labelAr, "التقليل");
+  assert.equal(warshMap.get("khilaf_harf")?.labelAr, "الحرف المخالف لحفص");
 });
 
 test("resolveExportDisabledTajweedFamilies covers non-Hafs legend rules", () => {

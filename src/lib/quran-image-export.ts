@@ -23,9 +23,10 @@ import {
 import {
   applyQiraatTajweedToPage,
   applyTajweedToPage,
+  getTajweedFamiliesForMushaf,
+  getTajweedFamilyMapForMushaf,
   resolveExportDisabledTajweedFamilies,
-  TAJWEED_FAMILIES,
-  TAJWEED_FAMILY_BY_ID,
+  type MushafTajweedFamily,
 } from "@/lib/quran-tajweed";
 
 export { toArabicNumbers };
@@ -398,6 +399,7 @@ interface MeasuredLegendRow {
 function layoutTajweedLegendRows(
   ctx: CanvasRenderingContext2D,
   familyIds: readonly string[],
+  familyMap: ReadonlyMap<string, MushafTajweedFamily>,
   maxWidth: number,
   fontSize: number,
   dark: boolean,
@@ -414,7 +416,7 @@ function layoutTajweedLegendRows(
   let currentW = 0;
 
   for (const id of familyIds) {
-    const fam = TAJWEED_FAMILY_BY_ID.get(id);
+    const fam = familyMap.get(id);
     if (!fam) continue;
     const textW = ctx.measureText(fam.labelAr).width;
     const chipW = textW + dotSize + dotGap + chipPadX * 2;
@@ -957,9 +959,10 @@ export async function renderAyahRangeToCanvas(
     }
 
     // Measure optional used-rules Tajweed legend below the verses
-    const usedFamilyIds = TAJWEED_FAMILIES.filter((f) =>
-      allUsedFamilySet.has(f.id),
-    ).map((f) => f.id);
+    const activeMushafId = getEngineActiveMushaf();
+    const usedFamilyIds = getTajweedFamiliesForMushaf(activeMushafId)
+      .filter((f) => allUsedFamilySet.has(f.id))
+      .map((f) => f.id);
     const legendFontSize = Math.round(width * 0.017);
     const legendRowHeight = Math.round(legendFontSize * 1.9);
     const legendRowGap = Math.round(legendFontSize * 0.55);
@@ -974,6 +977,7 @@ export async function renderAyahRangeToCanvas(
         legendRows = layoutTajweedLegendRows(
           measureCtx,
           usedFamilyIds,
+          getTajweedFamilyMapForMushaf(activeMushafId),
           contentWidth,
           legendFontSize,
           dark,

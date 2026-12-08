@@ -37,8 +37,8 @@ import {
   type QuranImageFormat,
 } from "@/lib/quran-image-export";
 import {
-  TAJWEED_FAMILIES,
-  TAJWEED_FAMILY_BY_ID,
+  getTajweedFamiliesForMushaf,
+  getTajweedFamilyMapForMushaf,
 } from "@/lib/quran-tajweed";
 import { cn } from "@/lib/utils";
 
@@ -143,6 +143,7 @@ export function CopyAsImageDialog({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [isBusyAction, setIsBusyAction] = useState(false);
+  const prevActiveMushafIdRef = useRef(activeMushafId);
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
   const [ruleDropdownOpen, setRuleDropdownOpen] = useState(false);
   const rulePickerRef = useRef<HTMLDivElement | null>(null);
@@ -165,6 +166,28 @@ export function CopyAsImageDialog({
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [ruleDropdownOpen]);
 
+  // Rule IDs are per riwayah: drop a stale Ḥafṣ selection when the Mushaf changes.
+  useEffect(() => {
+    if (prevActiveMushafIdRef.current === activeMushafId) {
+      return;
+    }
+    prevActiveMushafIdRef.current = activeMushafId;
+    setOptions((prev) =>
+      prev.tajweedCustomRules.length > 0
+        ? { ...prev, tajweedCustomRules: [] }
+        : prev,
+    );
+  }, [activeMushafId]);
+
+  const availableTajweedFamilies = useMemo(
+    () => getTajweedFamiliesForMushaf(activeMushafId),
+    [activeMushafId],
+  );
+  const tajweedFamilyById = useMemo(
+    () => getTajweedFamilyMapForMushaf(activeMushafId),
+    [activeMushafId],
+  );
+
   const selectedRuleSet = useMemo(
     () => new Set(options.tajweedCustomRules),
     [options.tajweedCustomRules],
@@ -173,10 +196,10 @@ export function CopyAsImageDialog({
     !options.tajweedHideAll && options.tajweedCustomRules.length === 0;
   const isAllMode =
     !options.tajweedHideAll &&
-    options.tajweedCustomRules.length === TAJWEED_FAMILIES.length;
+    options.tajweedCustomRules.length === availableTajweedFamilies.length;
   const filteredSuggestions = useMemo(() => {
     const q = ruleSearchQuery.trim();
-    return TAJWEED_FAMILIES.filter((family) => {
+    return availableTajweedFamilies.filter((family) => {
       if (selectedRuleSet.has(family.id)) {
         return false;
       }
@@ -185,7 +208,7 @@ export function CopyAsImageDialog({
       }
       return family.labelAr.includes(q);
     });
-  }, [ruleSearchQuery, selectedRuleSet]);
+  }, [availableTajweedFamilies, ruleSearchQuery, selectedRuleSet]);
 
   const sourceKey = useMemo(() => {
     if (!open || !ayahs) {
@@ -699,7 +722,7 @@ export function CopyAsImageDialog({
                         onClick={() =>
                           updateOptions((prev) => ({
                             ...prev,
-                            tajweedCustomRules: TAJWEED_FAMILIES.map(
+                            tajweedCustomRules: availableTajweedFamilies.map(
                               (f) => f.id,
                             ),
                             tajweedHideAll: false,
@@ -738,7 +761,7 @@ export function CopyAsImageDialog({
                   <div ref={rulePickerRef} className="relative">
                     <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1.5 text-xs focus-within:ring-1 focus-within:ring-ring">
                       {options.tajweedCustomRules.map((familyId) => {
-                        const fam = TAJWEED_FAMILY_BY_ID.get(familyId);
+                        const fam = tajweedFamilyById.get(familyId);
                         if (!fam) return null;
                         return (
                           <span
