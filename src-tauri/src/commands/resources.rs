@@ -854,6 +854,61 @@ pub fn read_resource_page(
     Ok(STANDARD.encode(&bytes))
 }
 
+fn read_resource_sidecar_bytes(
+    root: &Path,
+    mushaf_id: &str,
+    subdir: &str,
+    file_name: &str,
+) -> Result<Vec<u8>, AppError> {
+    let dir = resource_dir(root, "mushaf", mushaf_id)?;
+    let file_path = dir.join(subdir).join(file_name);
+    if !file_path.is_file() {
+        return Err(AppError::NotFound(format!(
+            "mushaf sidecar {subdir}/{file_name} not found for '{mushaf_id}'"
+        )));
+    }
+    Ok(fs::read(&file_path)?)
+}
+
+#[tauri::command]
+pub fn read_resource_page_words(
+    mushaf_id: String,
+    page: u16,
+    app: AppHandle,
+) -> Result<String, AppError> {
+    if !(MIN_PAGE..=MAX_PAGE).contains(&page) {
+        return Err(AppError::Validation(format!(
+            "page must be between {MIN_PAGE} and {MAX_PAGE}, got {page}"
+        )));
+    }
+    let root = resources_root_dir(&app)?;
+    let file_name = format!("{page:03}.words.json");
+    let bytes = read_resource_sidecar_bytes(&root, &mushaf_id, "words", &file_name)?;
+    String::from_utf8(bytes).map_err(|err| {
+        AppError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("invalid UTF-8 in {file_name}: {err}"),
+        ))
+    })
+}
+
+#[tauri::command]
+pub fn read_resource_page_letters(
+    mushaf_id: String,
+    page: u16,
+    app: AppHandle,
+) -> Result<String, AppError> {
+    if !(MIN_PAGE..=MAX_PAGE).contains(&page) {
+        return Err(AppError::Validation(format!(
+            "page must be between {MIN_PAGE} and {MAX_PAGE}, got {page}"
+        )));
+    }
+    let root = resources_root_dir(&app)?;
+    let file_name = format!("{page:03}.qvl");
+    let bytes = read_resource_sidecar_bytes(&root, &mushaf_id, "letters", &file_name)?;
+    Ok(STANDARD.encode(&bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -976,6 +1031,25 @@ mod tests {
             fs::read(out_dir.join("001.qvp")).expect("read extracted"),
             b"hello-qvp"
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_resource_sidecar_bytes_reads_existing_and_errors_on_missing() {
+        let root = temp_test_dir("sidecar");
+        let words_dir = root.join("mushaf").join("warsh_madani").join("words");
+        fs::create_dir_all(&words_dir).expect("create words dir");
+        fs::write(words_dir.join("001.words.json"), r#"{"1:1:1":{"qpc":"بِسْمِ"}}"#.as_bytes())
+            .expect("write words json");
+
+        let ok = read_resource_sidecar_bytes(&root, "warsh_madani", "words", "001.words.json")
+            .expect("should read words json");
+        assert!(ok.starts_with(b"{"));
+
+        let err = read_resource_sidecar_bytes(&root, "warsh_madani", "letters", "001.qvl")
+            .expect_err("missing qvl should return NotFound");
+        assert!(matches!(err, AppError::NotFound(_)));
 
         let _ = fs::remove_dir_all(&root);
     }

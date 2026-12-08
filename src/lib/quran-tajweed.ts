@@ -1,5 +1,9 @@
 import { LAYER, Sel, type QvpPage } from "@quran.ws/engine";
 import { clampMushafPage } from "@/lib/quran-engine";
+import {
+  readResourcePageLetters,
+  readResourcePageWords,
+} from "@/lib/ipc";
 import { computeTajweedWordStarts, detectSilentJoiningSpans } from "@/lib/quran-tajweed-offsets";
 
 export { computeTajweedWordStarts };
@@ -272,6 +276,7 @@ export function findTajweedFamilyAtLetter(
 export async function ensurePageLettersAttached(
   page: QvpPage,
   pageNumber: number,
+  mushafId = "hafs",
 ): Promise<boolean> {
   if (page.hasLetters()) {
     return true;
@@ -279,19 +284,35 @@ export async function ensurePageLettersAttached(
   const safe = clampMushafPage(pageNumber);
   const padded = String(safe).padStart(3, "0");
   try {
-    const [wordsRes, lettersRes] = await Promise.all([
-      fetch(`/mushaf/words/${padded}.words.json`),
-      fetch(`/mushaf/letters/${padded}.qvl`),
-    ]);
-    if (!wordsRes.ok || !lettersRes.ok) {
-      return false;
+    let wordsJson: Record<string, unknown> | null = null;
+    let lettersBytes: Uint8Array | null = null;
+
+    if (mushafId === "hafs") {
+      const [wordsRes, lettersRes] = await Promise.all([
+        fetch(`/mushaf/words/${padded}.words.json`),
+        fetch(`/mushaf/letters/${padded}.qvl`),
+      ]);
+      if (!wordsRes.ok || !lettersRes.ok) {
+        return false;
+      }
+      const [parsedWords, lettersBuf] = await Promise.all([
+        wordsRes.json() as Promise<Record<string, unknown>>,
+        lettersRes.arrayBuffer(),
+      ]);
+      wordsJson = parsedWords;
+      lettersBytes = new Uint8Array(lettersBuf);
+    } else {
+      [wordsJson, lettersBytes] = await Promise.all([
+        readResourcePageWords(mushafId, safe),
+        readResourcePageLetters(mushafId, safe),
+      ]);
+      if (!wordsJson || !lettersBytes || lettersBytes.byteLength === 0) {
+        return false;
+      }
     }
-    const [wordsJson, lettersBuf] = await Promise.all([
-      wordsRes.json() as Promise<Record<string, unknown>>,
-      lettersRes.arrayBuffer(),
-    ]);
+
     page.attachWords(wordsJson);
-    const attached = page.attachLetters(new Uint8Array(lettersBuf));
+    const attached = page.attachLetters(lettersBytes);
     if (!attached) {
       return false;
     }

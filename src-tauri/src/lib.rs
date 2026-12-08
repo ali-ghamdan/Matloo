@@ -106,6 +106,8 @@ pub fn run() {
             commands::resources::get_active_mushaf,
             commands::resources::set_active_mushaf,
             commands::resources::read_resource_page,
+            commands::resources::read_resource_page_words,
+            commands::resources::read_resource_page_letters,
             commands::tafsir::list_installed_tafsirs,
             commands::tafsir::get_active_tafsir,
             commands::tafsir::set_active_tafsir,

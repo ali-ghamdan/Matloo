@@ -585,6 +585,41 @@ export async function readResourcePage(
   return bytes;
 }
 
+export async function readResourcePageWords(
+  mushafId: string,
+  page: number,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await invoke<string>("read_resource_page_words", {
+      mushafId,
+      page,
+    });
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export async function readResourcePageLetters(
+  mushafId: string,
+  page: number,
+): Promise<Uint8Array | null> {
+  try {
+    const encoded = await invoke<string>("read_resource_page_letters", {
+      mushafId,
+      page,
+    });
+    const bin = atob(encoded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 export interface InstalledTafsirDto {
   id: string;
   nameAr: string;
