@@ -220,6 +220,24 @@ export function hasAnyQiraatDataInAyah(
   return Boolean(ayahBlock && Object.keys(ayahBlock).length > 0);
 }
 
+export function getAnnotatedAyahsInSurahFromPack(
+  pack: RawQiraatTajweedPack,
+  surah: number,
+): number[] {
+  const set = new Set<number>(getKhilafAyahsFromPack(pack, surah));
+  const rulesBlock = pack.rules[String(surah)];
+  if (rulesBlock) {
+    for (const ayahKey of Object.keys(rulesBlock)) {
+      const ayahNum = Number(ayahKey);
+      const wordBlock = rulesBlock[ayahKey];
+      if (Number.isFinite(ayahNum) && wordBlock && Object.keys(wordBlock).length > 0) {
+        set.add(ayahNum);
+      }
+    }
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
 /**
  * Translates 1-based base-letter indices (`firstLetter..lastLetter` from
  * `11-qiraat-tajweed`, excluding combining diacritics `\p{M}`) into inclusive

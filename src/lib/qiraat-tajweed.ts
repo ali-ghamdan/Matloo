@@ -6,6 +6,7 @@ import warshRaw from "@/data/tajweed-qiraat/warsh.json";
 import {
   buildQiraatLegend,
   describeQiraatRuleFromCatalogue,
+  getAnnotatedAyahsInSurahFromPack,
   getKhilafAyahsFromPack,
   getQiraatRiwayahForMushaf,
   getQiraatRuleColors,
@@ -105,6 +106,24 @@ export function hasQiraatAnnotations(
     return false;
   }
   return hasAnyQiraatDataInAyah(pack, surah, ayah);
+}
+
+export function getQiraatAnnotatedAyahsInSurah(
+  mushafId: string,
+  surah: number,
+): number[] {
+  const pack = getQiraatPackForMushaf(mushafId);
+  if (!pack) {
+    return [];
+  }
+  return getAnnotatedAyahsInSurahFromPack(pack, surah);
+}
+
+export function getQiraatSurahAnnotationCount(
+  mushafId: string,
+  surah: number,
+): number {
+  return getQiraatAnnotatedAyahsInSurah(mushafId, surah).length;
 }
 
 export function getQiraatWordRules(

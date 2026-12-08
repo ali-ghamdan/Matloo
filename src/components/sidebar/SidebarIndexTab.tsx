@@ -12,6 +12,11 @@ import {
 import { getSpreadPages, type ReadingMode } from "@/hooks/useReadingMode";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
+  getQiraatAnnotatedAyahsInSurah,
+  getQiraatRiwayahForMushaf,
+  getQiraatSurahAnnotationCount,
+} from "@/lib/qiraat-tajweed";
+import {
   getRiwayahSurahAyahCount,
   mapHafsAyahToRiwayah,
 } from "@/lib/qiraat-map";
@@ -71,7 +76,10 @@ export function SidebarIndexTab({
   onJumpToAyah,
 }: SidebarIndexTabProps) {
   const [filterQuery, setFilterQuery] = useState("");
+  const [onlyKhilaf, setOnlyKhilaf] = useState(false);
   const activeMushafId = getEngineActiveMushaf();
+  const isQiraatSupported =
+    getQiraatRiwayahForMushaf(activeMushafId) !== null;
   const [pageSurahsMap, setPageSurahsMap] = useState<
     Record<string, number[]>
   >({});
@@ -183,14 +191,21 @@ export function SidebarIndexTab({
 
   const filteredSurahs = useMemo(() => {
     const trimmed = filterQuery.trim();
+    const khilafFiltered =
+      isQiraatSupported && onlyKhilaf
+        ? INDEXED_SURAHS.filter(
+            (surah) =>
+              getQiraatSurahAnnotationCount(activeMushafId, surah.number) > 0,
+          )
+        : INDEXED_SURAHS;
     if (!trimmed) {
-      return INDEXED_SURAHS;
+      return khilafFiltered;
     }
 
     const normalizedQuery = normalizeArabicFilter(trimmed);
     const numericQuery = normalizeDigits(trimmed).trim();
 
-    return INDEXED_SURAHS.filter((surah) => {
+    return khilafFiltered.filter((surah) => {
       if (normalizedQuery && surah.normalizedName.includes(normalizedQuery)) {
         return true;
       }
@@ -199,7 +214,7 @@ export function SidebarIndexTab({
       }
       return false;
     });
-  }, [filterQuery]);
+  }, [filterQuery, isQiraatSupported, onlyKhilaf, activeMushafId]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -218,6 +233,27 @@ export function SidebarIndexTab({
           className="h-8 bg-background/60 ps-8 pe-3 text-[0.8125rem] leading-[1.45]"
         />
       </div>
+
+      {isQiraatSupported && (
+        <div className="shrink-0 px-4">
+          <button
+            type="button"
+            onClick={() => setOnlyKhilaf((prev) => !prev)}
+            aria-pressed={onlyKhilaf}
+            className={cn(
+              "flex w-full cursor-pointer items-center justify-between rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+              onlyKhilaf
+                ? "border-sky-500/50 bg-sky-500/15 text-sky-400"
+                : "border-border/60 bg-background/40 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <span>مواضع الخلاف عن حفص فقط</span>
+            <span className="tabular-nums text-[11px]">
+              {onlyKhilaf ? "مفعّل" : "الكل"}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Scrollable Surahs list followed by 30 Juz list */}
       <ScrollArea className="min-h-0 flex-1">
@@ -245,6 +281,19 @@ export function SidebarIndexTab({
                   const riwayahAyahCount =
                     getRiwayahSurahAyahCount(activeMushafId, surah.number) ??
                     surah.ayahCount;
+                  const khilafCount = isQiraatSupported
+                    ? getQiraatSurahAnnotationCount(
+                        activeMushafId,
+                        surah.number,
+                      )
+                    : 0;
+                  const targetAyah =
+                    isQiraatSupported && onlyKhilaf
+                      ? (getQiraatAnnotatedAyahsInSurah(
+                          activeMushafId,
+                          surah.number,
+                        )[0] ?? 1)
+                      : 1;
 
                   return (
                     <button
@@ -268,12 +317,12 @@ export function SidebarIndexTab({
                         }
                         void findAyahPageInActiveMushaf(
                           surah.number,
-                          1,
+                          targetAyah,
                           surah.startPage,
                         ).then((resolvedPage) => {
                           onJumpToAyah({
                             surah: surah.number,
-                            ayah: 1,
+                            ayah: targetAyah,
                             page: resolvedPage,
                           });
                         });
@@ -315,9 +364,16 @@ export function SidebarIndexTab({
                               </span>
                             )}
                           </div>
-                          <span className="text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
-                            {surah.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
-                            {toArabicNumbers(riwayahAyahCount)} آية
+                          <span className="flex items-center gap-1.5 text-[0.8125rem] leading-[1.45] tabular-nums text-muted-foreground">
+                            <span>
+                              {surah.revelation === "makki" ? "مكية" : "مدنية"} ·{" "}
+                              {toArabicNumbers(riwayahAyahCount)} آية
+                            </span>
+                            {isQiraatSupported && khilafCount > 0 && (
+                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-sky-400">
+                                {toArabicNumbers(khilafCount)} خلاف
+                              </span>
+                            )}
                           </span>
                         </div>
                       </div>

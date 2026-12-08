@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   buildQiraatLegend,
+  getAnnotatedAyahsInSurahFromPack,
   getKhilafAyahsFromPack,
   getQiraatRiwayahForMushaf,
   getWordRulesFromPack,
@@ -77,4 +78,16 @@ test("mapBaseLetterRangeToCodePoints skips combining diacritics and handles whol
     to: [...word].length - 1,
   });
   assert.equal(mapBaseLetterRangeToCodePoints("", 1, 1), null);
+});
+
+test("getAnnotatedAyahsInSurahFromPack merges khilafMarkers and rules sorted ascending", () => {
+  const warshSurah2 = getAnnotatedAyahsInSurahFromPack(warshPack, 2);
+  assert.ok(warshSurah2.includes(3));
+  assert.ok(warshSurah2.includes(253));
+  for (let i = 1; i < warshSurah2.length; i += 1) {
+    assert.ok((warshSurah2[i] ?? 0) > (warshSurah2[i - 1] ?? 0));
+  }
+
+  const shubahSurah2 = getAnnotatedAyahsInSurahFromPack(shubahPack, 2);
+  assert.ok(shubahSurah2.length > 0);
 });
