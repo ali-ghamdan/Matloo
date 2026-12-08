@@ -39,6 +39,7 @@ futures-util = "0.3"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-updater = "2"
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "3.0", features = ["v2_30"] }

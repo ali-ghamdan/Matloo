@@ -829,3 +829,29 @@ export function audioResolveLocalSurahUrl(
     surah,
   });
 }
+
+export function audioUpdateMediaMetadata(input: {
+  title: string;
+  artist: string;
+  album: string;
+  coverUrl?: string | null;
+  durationMs?: number | null;
+}): Promise<void> {
+  return invoke<void>("audio_update_media_metadata", {
+    title: input.title,
+    artist: input.artist,
+    album: input.album,
+    coverUrl: input.coverUrl ?? null,
+    durationMs: input.durationMs ?? null,
+  });
+}
+
+export function audioUpdateMediaPlayback(
+  playbackState: "playing" | "paused" | "stopped",
+  positionMs?: number | null,
+): Promise<void> {
+  return invoke<void>("audio_update_media_playback", {
+    playbackState,
+    positionMs: positionMs ?? null,
+  });
+}

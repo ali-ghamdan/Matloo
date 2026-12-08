@@ -2,6 +2,7 @@ mod audio_cache;
 mod commands;
 mod db;
 mod error;
+mod media_controls;
 mod tajweed;
 
 use std::sync::{Arc, Mutex};
@@ -46,6 +47,7 @@ pub fn run() {
             app.manage(Mutex::new(conn));
             app.manage(audio_cache::AudioCacheDb::new(audio_conn));
             app.manage(commands::resources::DownloadRegistry::default());
+            app.manage(media_controls::MediaControlsState::default());
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
             )));
@@ -99,6 +101,14 @@ pub fn run() {
                             }
                         });
                     });
+                }
+
+                if let Some(controls) = media_controls::init_media_controls(app.handle(), &window)
+                {
+                    let media_state = app.state::<media_controls::MediaControlsState>();
+                    if let Ok(mut guard) = media_state.0.lock() {
+                        *guard = Some(controls);
+                    }
                 }
             }
 
@@ -164,6 +174,8 @@ pub fn run() {
             commands::audio::audio_cancel_recitation_download,
             commands::audio::audio_delete_recitation,
             commands::audio::audio_resolve_local_surah_url,
+            commands::audio::audio_update_media_metadata,
+            commands::audio::audio_update_media_playback,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

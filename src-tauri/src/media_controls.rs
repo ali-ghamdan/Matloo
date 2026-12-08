@@ -1,0 +1,127 @@
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use souvlaki::{
+    MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
+};
+use tauri::{AppHandle, Emitter, WebviewWindow};
+
+use crate::error::AppError;
+
+pub const MEDIA_CONTROL_EVENT: &str = "audio-media-control";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaControlActionPayload {
+    pub action: String,
+}
+
+pub struct MediaControlsState(pub Mutex<Option<MediaControls>>);
+
+impl Default for MediaControlsState {
+    fn default() -> Self {
+        Self(Mutex::new(None))
+    }
+}
+
+pub fn init_media_controls(app: &AppHandle, window: &WebviewWindow) -> Option<MediaControls> {
+    #[cfg(target_os = "windows")]
+    let hwnd = window
+        .hwnd()
+        .ok()
+        .map(|h| h.0 as *mut std::ffi::c_void);
+    #[cfg(not(target_os = "windows"))]
+    let hwnd: Option<*mut std::ffi::c_void> = {
+        let _ = window;
+        None
+    };
+
+    let config = PlatformConfig {
+        dbus_name: "com.matloo.app",
+        display_name: "Matloo — متلو",
+        hwnd,
+    };
+
+    let mut controls = match MediaControls::new(config) {
+        Ok(c) => c,
+        Err(err) => {
+            log::warn!("Failed to initialize OS media controls: {err:?}");
+            return None;
+        }
+    };
+
+    let app_handle = app.clone();
+    if let Err(err) = controls.attach(move |event: MediaControlEvent| {
+        let action = match event {
+            MediaControlEvent::Play => Some("play"),
+            MediaControlEvent::Pause => Some("pause"),
+            MediaControlEvent::Toggle => Some("toggle"),
+            MediaControlEvent::Next => Some("next"),
+            MediaControlEvent::Previous => Some("previous"),
+            MediaControlEvent::Stop => Some("stop"),
+            _ => None,
+        };
+        if let Some(action_name) = action {
+            let _ = app_handle.emit(
+                MEDIA_CONTROL_EVENT,
+                MediaControlActionPayload {
+                    action: action_name.to_string(),
+                },
+            );
+        }
+    }) {
+        log::warn!("Failed to attach OS media control handler: {err:?}");
+    }
+
+    Some(controls)
+}
+
+pub fn update_metadata(
+    state: &MediaControlsState,
+    title: &str,
+    artist: &str,
+    album: &str,
+    cover_url: Option<&str>,
+    duration_ms: Option<u64>,
+) -> Result<(), AppError> {
+    let mut guard = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    let Some(controls) = guard.as_mut() else {
+        return Ok(());
+    };
+
+    let metadata = MediaMetadata {
+        title: Some(title),
+        artist: Some(artist),
+        album: Some(album),
+        cover_url,
+        duration: duration_ms.map(Duration::from_millis),
+    };
+    if let Err(err) = controls.set_metadata(metadata) {
+        log::warn!("Failed to update media metadata: {err:?}");
+    }
+    Ok(())
+}
+
+pub fn update_playback(
+    state: &MediaControlsState,
+    playback_state: &str,
+    position_ms: Option<u64>,
+) -> Result<(), AppError> {
+    let mut guard = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    let Some(controls) = guard.as_mut() else {
+        return Ok(());
+    };
+
+    let progress = position_ms.map(|ms| MediaPosition(Duration::from_millis(ms)));
+    let playback = match playback_state {
+        "playing" => MediaPlayback::Playing { progress },
+        "paused" => MediaPlayback::Paused { progress },
+        _ => MediaPlayback::Stopped,
+    };
+
+    if let Err(err) = controls.set_playback(playback) {
+        log::warn!("Failed to update media playback: {err:?}");
+    }
+    Ok(())
+}

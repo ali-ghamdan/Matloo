@@ -21,6 +21,7 @@ use crate::audio_cache::{
 use crate::commands::resources::{DownloadRegistry, compute_file_sha256};
 use crate::db::unix_timestamp_secs;
 use crate::error::AppError;
+use crate::media_controls::{MediaControlsState, update_metadata, update_playback};
 
 const MP3QURAN_BASE_URL: &str = "https://api.mp3quran.net/v4";
 const ALLOWED_TIMING_LEVELS: [&str; 4] = ["phoneme", "letter", "word", "ayah"];
@@ -1333,6 +1334,34 @@ pub fn audio_resolve_local_surah_url(
         }
     }
     Ok(None)
+}
+
+#[tauri::command]
+pub fn audio_update_media_metadata(
+    title: String,
+    artist: String,
+    album: String,
+    cover_url: Option<String>,
+    duration_ms: Option<u64>,
+    state: State<'_, MediaControlsState>,
+) -> Result<(), AppError> {
+    update_metadata(
+        &state,
+        &title,
+        &artist,
+        &album,
+        cover_url.as_deref(),
+        duration_ms,
+    )
+}
+
+#[tauri::command]
+pub fn audio_update_media_playback(
+    playback_state: String,
+    position_ms: Option<u64>,
+    state: State<'_, MediaControlsState>,
+) -> Result<(), AppError> {
+    update_playback(&state, &playback_state, position_ms)
 }
 
 #[cfg(test)]
