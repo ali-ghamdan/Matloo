@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RecitationsResourceTab } from "@/components/audio/RecitationsResourceTab";
 import { normalizeArabicFilter } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { ModelStatus } from "@/hooks/useTasmeeSession";
@@ -851,11 +852,11 @@ export function ResourcesDialog({
           </TabsContent>
 
           <TabsContent value="recitations" className="mt-0 flex min-h-0 flex-1 flex-col">
-            {renderResourceList(
-              byCategory.recitations,
-              "لا توجد تلاوات متاحة حالياً",
-              "سيتم إضافة حزم التلاوات الصوتية للتحميل المحلي في التحديثات القادمة.",
-            )}
+            <RecitationsResourceTab
+              active={open && activeTab === "recitations"}
+              searchQuery={searchQuery}
+              isOffline={isOffline}
+            />
           </TabsContent>
         </Tabs>
       </DialogContent>

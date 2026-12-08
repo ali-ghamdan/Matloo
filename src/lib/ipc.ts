@@ -756,3 +756,76 @@ export function audioGetPrefs(): Promise<AudioPrefsDto> {
 export function audioSetPref(key: string, value: string): Promise<void> {
   return invoke<void>("audio_set_pref", { key, value });
 }
+
+export interface OfflineRecitationDto {
+  recitationCode: string;
+  tier: string;
+  surahCount: number;
+  totalBytes: number;
+  status: string;
+}
+
+export interface AudioDownloadProgress {
+  recitationCode: string;
+  tier: string;
+  completedSurahs: number;
+  totalSurahs: number;
+  bytesDownloaded: number;
+  totalBytes: number;
+  percent: number;
+  state: "downloading" | "paused" | "completed" | "cancelled";
+}
+
+export function audioListOfflineRecitations(): Promise<OfflineRecitationDto[]> {
+  return invoke<OfflineRecitationDto[]>("audio_list_offline_recitations");
+}
+
+export function audioDownloadRecitation(
+  recitationCode: string,
+  tier: "original" | "mp3_64" | "opus_48",
+): Promise<OfflineRecitationDto> {
+  return invoke<OfflineRecitationDto>("audio_download_recitation", {
+    recitationCode,
+    tier,
+  });
+}
+
+export function audioPauseRecitationDownload(
+  recitationCode: string,
+  tier: string,
+): Promise<boolean> {
+  return invoke<boolean>("audio_pause_recitation_download", {
+    recitationCode,
+    tier,
+  });
+}
+
+export function audioCancelRecitationDownload(
+  recitationCode: string,
+  tier: string,
+): Promise<void> {
+  return invoke<void>("audio_cancel_recitation_download", {
+    recitationCode,
+    tier,
+  });
+}
+
+export function audioDeleteRecitation(
+  recitationCode: string,
+  tier: string,
+): Promise<void> {
+  return invoke<void>("audio_delete_recitation", {
+    recitationCode,
+    tier,
+  });
+}
+
+export function audioResolveLocalSurahUrl(
+  recitationCode: string,
+  surah: number,
+): Promise<string | null> {
+  return invoke<string | null>("audio_resolve_local_surah_url", {
+    recitationCode,
+    surah,
+  });
+}

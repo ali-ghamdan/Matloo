@@ -67,6 +67,16 @@ pub struct AudioPrefsDto {
     pub auto_follow: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineRecitationDto {
+    pub recitation_code: String,
+    pub tier: String,
+    pub surah_count: u16,
+    pub total_bytes: u64,
+    pub status: String,
+}
+
 pub fn init_audio_cache_db(db_path: &Path) -> Result<Connection, AppError> {
     if let Some(parent) = db_path.parent() {
         fs::create_dir_all(parent)?;
@@ -129,6 +139,15 @@ pub fn init_audio_cache_db(db_path: &Path) -> Result<Connection, AppError> {
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL,
             updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS offline_recitations (
+            recitation_code TEXT NOT NULL,
+            tier TEXT NOT NULL,
+            surah_count INTEGER NOT NULL DEFAULT 0,
+            total_bytes INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (recitation_code, tier)
         );",
     )?;
     Ok(conn)
@@ -325,6 +344,62 @@ pub fn get_audio_prefs(conn: &Connection) -> Result<AudioPrefsDto, AppError> {
         }
     }
     Ok(prefs)
+}
+
+pub fn upsert_offline_recitation(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+    surah_count: u16,
+    total_bytes: u64,
+    status: &str,
+) -> Result<(), AppError> {
+    let now = unix_timestamp_secs();
+    conn.execute(
+        "INSERT INTO offline_recitations (recitation_code, tier, surah_count, total_bytes, status, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(recitation_code, tier) DO UPDATE SET
+             surah_count = excluded.surah_count,
+             total_bytes = excluded.total_bytes,
+             status = excluded.status,
+             updated_at = excluded.updated_at",
+        params![recitation_code, tier, surah_count, total_bytes as i64, status, now],
+    )?;
+    Ok(())
+}
+
+pub fn list_offline_recitations(conn: &Connection) -> Result<Vec<OfflineRecitationDto>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT recitation_code, tier, surah_count, total_bytes, status
+         FROM offline_recitations
+         ORDER BY updated_at DESC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(OfflineRecitationDto {
+            recitation_code: row.get(0)?,
+            tier: row.get(1)?,
+            surah_count: row.get(2)?,
+            total_bytes: row.get::<_, i64>(3)?.max(0) as u64,
+            status: row.get(4)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+pub fn delete_offline_recitation(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<(), AppError> {
+    conn.execute(
+        "DELETE FROM offline_recitations WHERE recitation_code = ?1 AND tier = ?2",
+        params![recitation_code, tier],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

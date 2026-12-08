@@ -11,6 +11,18 @@ use tauri::{Manager, WebviewWindowBuilder};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .register_uri_scheme_protocol("matloo-audio", |ctx, request| {
+            let app_data_dir = ctx
+                .app_handle()
+                .path()
+                .app_data_dir()
+                .unwrap_or_default();
+            let range = request
+                .headers()
+                .get("range")
+                .and_then(|v| v.to_str().ok());
+            commands::audio::serve_local_audio_request(&app_data_dir, request.uri().path(), range)
+        })
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -146,6 +158,12 @@ pub fn run() {
             commands::audio::audio_toggle_favorite_recitation,
             commands::audio::audio_get_prefs,
             commands::audio::audio_set_pref,
+            commands::audio::audio_list_offline_recitations,
+            commands::audio::audio_download_recitation,
+            commands::audio::audio_pause_recitation_download,
+            commands::audio::audio_cancel_recitation_download,
+            commands::audio::audio_delete_recitation,
+            commands::audio::audio_resolve_local_surah_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

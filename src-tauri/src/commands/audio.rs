@@ -1,15 +1,24 @@
+use std::fs;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Component, Path, PathBuf};
+
+use futures_util::StreamExt;
 use reqwest::StatusCode;
-use reqwest::header::{ETAG, IF_NONE_MATCH, USER_AGENT};
-use rusqlite::params;
-use serde::Deserialize;
-use tauri::State;
+use reqwest::header::{ETAG, IF_NONE_MATCH, RANGE, USER_AGENT};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 
 use crate::audio_cache::{
     AudioCacheDb, AudioPrefsDto, CachedRecitationDto, CachedSurahFileDto, CachedTimingsDto,
-    get_audio_prefs, get_cached_timings, get_sync_meta, list_cached_recitations,
-    list_cached_surah_files, set_audio_pref, set_sync_meta, toggle_favorite_recitation,
-    upsert_cached_timings,
+    OfflineRecitationDto, delete_offline_recitation, get_audio_prefs, get_cached_timings,
+    get_sync_meta, list_cached_recitations, list_cached_surah_files, list_offline_recitations,
+    set_audio_pref, set_sync_meta, toggle_favorite_recitation, upsert_cached_timings,
+    upsert_offline_recitation,
 };
+use crate::commands::resources::{DownloadRegistry, compute_file_sha256};
 use crate::db::unix_timestamp_secs;
 use crate::error::AppError;
 
@@ -282,58 +291,9 @@ pub async fn audio_get_recitation_surahs(
     }
 
     let client = build_http_client()?;
-    let url = format!("{MP3QURAN_BASE_URL}/recitations/{recitation_code}/surahs?all=true");
-    let resp = client
-        .get(url)
-        .header(USER_AGENT, user_agent_header())
-        .send()
-        .await
-        .map_err(|e| AppError::Network(e.to_string()))?;
-
-    if resp.status() == StatusCode::NOT_FOUND {
-        return Err(AppError::NotFound(format!(
-            "recitation '{recitation_code}' not found"
-        )));
-    }
-    if !resp.status().is_success() {
-        return Err(AppError::Network(format!(
-            "mp3quran /surahs returned HTTP {}",
-            resp.status()
-        )));
-    }
-
-    let list: Vec<ApiSurahFileItem> = resp
-        .json::<ApiListEnvelope<ApiSurahFileItem>>()
-        .await
-        .map_err(|e| AppError::Network(e.to_string()))?
-        .data;
-
-    let now = unix_timestamp_secs();
-    let mut conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
-    let tx = conn.transaction()?;
-    for item in &list {
-        let timings_json = serde_json::to_string(&item.timings)?;
-        let files_json = serde_json::to_string(&item.files)?;
-        tx.execute(
-            "INSERT INTO surah_files (recitation_code, surah, duration_ms, timings_json, files_json, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(recitation_code, surah) DO UPDATE SET
-                 duration_ms = excluded.duration_ms,
-                 timings_json = excluded.timings_json,
-                 files_json = excluded.files_json,
-                 updated_at = excluded.updated_at",
-            params![
-                recitation_code,
-                item.surah,
-                item.duration_ms,
-                timings_json,
-                files_json,
-                now
-            ],
-        )?;
-    }
-    tx.commit()?;
-
+    let list = fetch_surah_files(&client, &recitation_code).await?;
+    let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    persist_surah_files(&conn, &recitation_code, &list)?;
     list_cached_surah_files(&conn, &recitation_code)
 }
 
@@ -438,4 +398,964 @@ pub fn audio_set_pref(
     }
     let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
     set_audio_pref(&conn, &key, &value)
+}
+
+const AUDIO_PROGRESS_EVENT: &str = "audio-download-progress";
+const ALLOWED_TIERS: [&str; 3] = ["original", "mp3_64", "opus_48"];
+const AUDIO_PART_SUFFIX: &str = ".part";
+
+async fn fetch_surah_files(
+    client: &reqwest::Client,
+    recitation_code: &str,
+) -> Result<Vec<ApiSurahFileItem>, AppError> {
+    let url = format!("{MP3QURAN_BASE_URL}/recitations/{recitation_code}/surahs?all=true");
+    let resp = client
+        .get(url)
+        .header(USER_AGENT, user_agent_header())
+        .send()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?;
+
+    if resp.status() == StatusCode::NOT_FOUND {
+        return Err(AppError::NotFound(format!(
+            "recitation '{recitation_code}' not found"
+        )));
+    }
+    if !resp.status().is_success() {
+        return Err(AppError::Network(format!(
+            "mp3quran /surahs returned HTTP {}",
+            resp.status()
+        )));
+    }
+
+    Ok(resp
+        .json::<ApiListEnvelope<ApiSurahFileItem>>()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?
+        .data)
+}
+
+fn persist_surah_files(
+    conn: &Connection,
+    recitation_code: &str,
+    list: &[ApiSurahFileItem],
+) -> Result<(), AppError> {
+    let now = unix_timestamp_secs();
+    for item in list {
+        let timings_json = serde_json::to_string(&item.timings)?;
+        let files_json = serde_json::to_string(&item.files)?;
+        conn.execute(
+            "INSERT INTO surah_files (recitation_code, surah, duration_ms, timings_json, files_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(recitation_code, surah) DO UPDATE SET
+                 duration_ms = excluded.duration_ms,
+                 timings_json = excluded.timings_json,
+                 files_json = excluded.files_json,
+                 updated_at = excluded.updated_at",
+            params![
+                recitation_code,
+                item.surah,
+                item.duration_ms,
+                timings_json,
+                files_json,
+                now
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDownloadProgress {
+    pub recitation_code: String,
+    pub tier: String,
+    pub completed_surahs: usize,
+    pub total_surahs: usize,
+    pub bytes_downloaded: u64,
+    pub total_bytes: u64,
+    pub percent: f64,
+    pub state: String,
+}
+
+fn validate_tier(tier: &str) -> Result<(), AppError> {
+    if !ALLOWED_TIERS.contains(&tier) {
+        return Err(AppError::Validation(format!(
+            "invalid audio tier '{tier}'"
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn sanitize_recitation_dir(code: &str) -> Result<String, AppError> {
+    let trimmed = code.trim();
+    if trimmed.is_empty() || trimmed.contains("..") || trimmed.contains('\\') {
+        return Err(AppError::Validation(format!(
+            "invalid recitation code '{code}'"
+        )));
+    }
+    for segment in trimmed.split('/') {
+        if segment.is_empty() || segment == "." {
+            return Err(AppError::Validation(format!(
+                "invalid recitation code '{code}'"
+            )));
+        }
+    }
+    Ok(trimmed.replace('/', "__"))
+}
+
+fn recitations_root(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?;
+    Ok(app_data_dir.join("recitations"))
+}
+
+fn recitation_tier_dir(
+    app: &AppHandle,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<PathBuf, AppError> {
+    Ok(recitations_root(app)?
+        .join(sanitize_recitation_dir(recitation_code)?)
+        .join(tier))
+}
+
+fn download_key(recitation_code: &str, tier: &str) -> Result<String, AppError> {
+    Ok(format!(
+        "audio/{}/{tier}",
+        sanitize_recitation_dir(recitation_code)?
+    ))
+}
+
+pub(crate) fn parse_byte_range(header: &str, total_len: u64) -> Option<(u64, u64)> {
+    if total_len == 0 {
+        return None;
+    }
+    let spec = header.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (start_raw, end_raw) = spec.split_once('-')?;
+    let start_raw = start_raw.trim();
+    let end_raw = end_raw.trim();
+
+    if start_raw.is_empty() {
+        let suffix: u64 = end_raw.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        return Some((total_len.saturating_sub(suffix), total_len - 1));
+    }
+
+    let start: u64 = start_raw.parse().ok()?;
+    if start >= total_len {
+        return None;
+    }
+    let end = if end_raw.is_empty() {
+        total_len - 1
+    } else {
+        end_raw.parse::<u64>().ok()?.min(total_len - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+pub fn serve_local_audio_request(
+    app_data_dir: &Path,
+    uri_path: &str,
+    range_header: Option<&str>,
+) -> tauri::http::Response<Vec<u8>> {
+    let not_found = || {
+        tauri::http::Response::builder()
+            .status(404)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(b"Not Found".to_vec())
+            .expect("static 404 response")
+    };
+
+    let relative = uri_path.trim_start_matches('/');
+    if relative.is_empty() {
+        return not_found();
+    }
+
+    let rel_path = Path::new(relative);
+    if rel_path
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return not_found();
+    }
+
+    let file_path = app_data_dir.join("recitations").join(rel_path);
+    let Ok(metadata) = fs::metadata(&file_path) else {
+        return not_found();
+    };
+    if !metadata.is_file() {
+        return not_found();
+    }
+    let Ok(mut file) = fs::File::open(&file_path) else {
+        return not_found();
+    };
+    let total_len = metadata.len();
+    let content_type = match file_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "opus" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        _ => "application/octet-stream",
+    };
+
+    if let Some((start, end)) = range_header.and_then(|header| parse_byte_range(header, total_len)) {
+        let len = end - start + 1;
+        if file.seek(SeekFrom::Start(start)).is_err() {
+            return not_found();
+        }
+        let mut buffer = vec![0u8; len as usize];
+        if file.read_exact(&mut buffer).is_err() {
+            return not_found();
+        }
+        return tauri::http::Response::builder()
+            .status(206)
+            .header("Content-Type", content_type)
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Length", len.to_string())
+            .header("Content-Range", format!("bytes {start}-{end}/{total_len}"))
+            .body(buffer)
+            .expect("valid partial response");
+    }
+
+    let mut buffer = Vec::with_capacity(total_len as usize);
+    if file.read_to_end(&mut buffer).is_err() {
+        return not_found();
+    }
+    tauri::http::Response::builder()
+        .status(200)
+        .header("Content-Type", content_type)
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Length", total_len.to_string())
+        .body(buffer)
+        .expect("valid full response")
+}
+
+struct SurahTierFile {
+    url: String,
+    bytes: Option<u64>,
+    sha256: Option<String>,
+}
+
+fn build_template_url(audio_json: &str, surah: u16, tier: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(audio_json).ok()?;
+    let base = value.get("base")?.as_str()?;
+    let files = value.get("files")?.as_object()?;
+    let pattern = files
+        .get(tier)
+        .or_else(|| files.get("original"))?
+        .as_str()?;
+    let padded = format!("{surah:03}");
+    let file_part = pattern.replace("{surah:03d}", &padded);
+    Some(format!(
+        "{}/{}",
+        base.trim_end_matches('/'),
+        file_part.trim_start_matches('/')
+    ))
+}
+
+fn tier_file_ref(
+    files_json: &str,
+    audio_json: &str,
+    surah: u16,
+    tier: &str,
+) -> Option<SurahTierFile> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(files_json)
+        && let Some(object) = value.as_object()
+        && let Some(entry) = object.get(tier).or_else(|| object.get("original"))
+        && let Some(url) = entry.get("url").and_then(|v| v.as_str())
+    {
+        return Some(SurahTierFile {
+            url: url.to_string(),
+            bytes: entry.get("bytes").and_then(|v| v.as_u64()),
+            sha256: entry
+                .get("sha256")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        });
+    }
+    let url = build_template_url(audio_json, surah, tier)?;
+    Some(SurahTierFile {
+        url,
+        bytes: None,
+        sha256: None,
+    })
+}
+
+fn audio_file_extension(url: &str, tier: &str) -> String {
+    let from_url = url
+        .split(['?', '#'])
+        .next()
+        .and_then(|path| Path::new(path).extension())
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
+    match from_url.as_deref() {
+        Some("mp3") => "mp3".to_string(),
+        Some("opus") | Some("ogg") => "opus".to_string(),
+        _ if tier == "opus_48" => "opus".to_string(),
+        _ => "mp3".to_string(),
+    }
+}
+
+fn available_timing_levels(timings_json: &str) -> Vec<String> {
+    match serde_json::from_str::<serde_json::Value>(timings_json) {
+        Ok(serde_json::Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_audio_progress(
+    app: &AppHandle,
+    recitation_code: &str,
+    tier: &str,
+    completed_surahs: usize,
+    total_surahs: usize,
+    bytes_downloaded: u64,
+    total_bytes: u64,
+    state: &str,
+) {
+    let percent = if total_bytes > 0 {
+        (bytes_downloaded as f64 / total_bytes as f64 * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let _ = app.emit(
+        AUDIO_PROGRESS_EVENT,
+        AudioDownloadProgress {
+            recitation_code: recitation_code.to_string(),
+            tier: tier.to_string(),
+            completed_surahs,
+            total_surahs,
+            bytes_downloaded,
+            total_bytes,
+            percent,
+            state: state.to_string(),
+        },
+    );
+}
+
+fn offline_row_exists(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<bool, AppError> {
+    Ok(list_offline_recitations(conn)?
+        .iter()
+        .any(|row| row.recitation_code == recitation_code && row.tier == tier))
+}
+
+fn save_paused_status(
+    state: &AudioCacheDb,
+    recitation_code: &str,
+    tier: &str,
+    surah_count: u16,
+    total_bytes: u64,
+) -> Result<(), AppError> {
+    let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    if offline_row_exists(&conn, recitation_code, tier)? {
+        upsert_offline_recitation(
+            &conn,
+            recitation_code,
+            tier,
+            surah_count,
+            total_bytes,
+            "paused",
+        )?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pause_download(
+    app: &AppHandle,
+    state: &AudioCacheDb,
+    recitation_code: &str,
+    tier: &str,
+    completed_surahs: usize,
+    total_surahs: usize,
+    bytes_downloaded: u64,
+    total_bytes: u64,
+) -> Result<(), AppError> {
+    save_paused_status(
+        state,
+        recitation_code,
+        tier,
+        completed_surahs as u16,
+        bytes_downloaded,
+    )?;
+    emit_audio_progress(
+        app,
+        recitation_code,
+        tier,
+        completed_surahs,
+        total_surahs,
+        bytes_downloaded,
+        total_bytes,
+        "paused",
+    );
+    Ok(())
+}
+
+async fn download_audio_file_with_resume<F>(
+    client: &reqwest::Client,
+    url: &str,
+    part_path: &Path,
+    expected_sha256: Option<&str>,
+    token: &CancellationToken,
+    mut on_chunk: F,
+) -> Result<(), AppError>
+where
+    F: FnMut(u64),
+{
+    if let Some(parent) = part_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    let existing_len = tokio::fs::metadata(part_path)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(0);
+
+    let mut req = client.get(url).header(USER_AGENT, user_agent_header());
+    if existing_len > 0 {
+        req = req.header(RANGE, format!("bytes={existing_len}-"));
+    }
+
+    let response = req
+        .send()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?;
+
+    let status = response.status();
+    let (mut file, mut downloaded) = if status == StatusCode::PARTIAL_CONTENT && existing_len > 0 {
+        let file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(part_path)
+            .await?;
+        (file, existing_len)
+    } else if status.is_success() {
+        (tokio::fs::File::create(part_path).await?, 0u64)
+    } else if status == StatusCode::RANGE_NOT_SATISFIABLE && existing_len > 0 {
+        if let Some(expected) = expected_sha256 {
+            let actual = compute_file_sha256(part_path)?;
+            if !actual.eq_ignore_ascii_case(expected) {
+                return Err(AppError::Validation(format!(
+                    "SHA-256 mismatch on resumed file: expected {expected}, got {actual}"
+                )));
+            }
+        }
+        on_chunk(existing_len);
+        return Ok(());
+    } else {
+        return Err(AppError::Network(format!(
+            "unexpected HTTP status {status} for {url}"
+        )));
+    };
+
+    on_chunk(downloaded);
+    let mut stream = response.bytes_stream();
+
+    loop {
+        tokio::select! {
+            _ = token.cancelled() => {
+                file.flush().await?;
+                return Err(AppError::Cancelled);
+            }
+            next = stream.next() => {
+                match next {
+                    Some(Ok(chunk)) => {
+                        file.write_all(&chunk).await?;
+                        downloaded = downloaded.saturating_add(chunk.len() as u64);
+                        on_chunk(downloaded);
+                    }
+                    Some(Err(e)) => {
+                        file.flush().await?;
+                        return Err(AppError::Network(e.to_string()));
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+
+    file.flush().await?;
+    drop(file);
+
+    if let Some(expected) = expected_sha256 {
+        let actual = compute_file_sha256(part_path)?;
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(AppError::Validation(format!(
+                "SHA-256 mismatch: expected {expected}, got {actual}"
+            )));
+        }
+    }
+
+    Ok(())
+}
+
+async fn ensure_surah_timings(
+    client: &reqwest::Client,
+    state: &AudioCacheDb,
+    token: &CancellationToken,
+    recitation_code: &str,
+    surah: u16,
+    level: &str,
+) -> Result<(), AppError> {
+    {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        if get_cached_timings(&conn, recitation_code, surah, level)?.is_some() {
+            return Ok(());
+        }
+    }
+
+    let url =
+        format!("{MP3QURAN_BASE_URL}/recitations/{recitation_code}/surahs/{surah}/{level}-timings");
+    let request = client
+        .get(url)
+        .header(USER_AGENT, user_agent_header())
+        .send();
+    let resp = tokio::select! {
+        _ = token.cancelled() => return Err(AppError::Cancelled),
+        response = request => response.map_err(|e| AppError::Network(e.to_string()))?,
+    };
+
+    if resp.status() == StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    if !resp.status().is_success() {
+        return Err(AppError::Network(format!(
+            "mp3quran /{level}-timings returned HTTP {}",
+            resp.status()
+        )));
+    }
+
+    let envelope: ApiSingleEnvelope<ApiTimingsData> = resp
+        .json()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?;
+    let entries = match level {
+        "ayah" => envelope.data.ayahs,
+        "word" => envelope.data.words,
+        "letter" => envelope.data.letters,
+        "phoneme" => envelope.data.phonemes,
+        _ => None,
+    }
+    .unwrap_or(serde_json::Value::Array(Vec::new()));
+    let payload_json = serde_json::to_string(&entries)?;
+
+    let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    upsert_cached_timings(
+        &conn,
+        recitation_code,
+        surah,
+        level,
+        envelope.data.complete,
+        &payload_json,
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn audio_list_offline_recitations(
+    state: State<'_, AudioCacheDb>,
+) -> Result<Vec<OfflineRecitationDto>, AppError> {
+    let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    list_offline_recitations(&conn)
+}
+
+#[tauri::command]
+pub async fn audio_download_recitation(
+    recitation_code: String,
+    tier: String,
+    app: AppHandle,
+    state: State<'_, AudioCacheDb>,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<OfflineRecitationDto, AppError> {
+    validate_tier(&tier)?;
+    let key = download_key(&recitation_code, &tier)?;
+    let token = registry.register(&key)?;
+    let result = run_recitation_download(&app, &state, &token, &recitation_code, &tier).await;
+    registry.clear(&key);
+    result
+}
+
+async fn run_recitation_download(
+    app: &AppHandle,
+    state: &AudioCacheDb,
+    token: &CancellationToken,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<OfflineRecitationDto, AppError> {
+    let client = build_http_client()?;
+    let target_dir = recitation_tier_dir(app, recitation_code, tier)?;
+    tokio::fs::create_dir_all(&target_dir).await?;
+
+    let (audio_json, has_ayah_timings, mut entries) = {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        let recitation: Option<(String, bool)> = conn
+            .query_row(
+                "SELECT audio_json, has_ayah_timings FROM recitations WHERE code = ?1",
+                params![recitation_code],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0)),
+            )
+            .optional()?;
+        let (audio_json, has_ayah_timings) = recitation.ok_or_else(|| {
+            AppError::NotFound(format!("recitation '{recitation_code}' not found"))
+        })?;
+        let entries = list_cached_surah_files(&conn, recitation_code)?;
+        (audio_json, has_ayah_timings, entries)
+    };
+
+    if entries.is_empty() {
+        let fetched = fetch_surah_files(&client, recitation_code).await?;
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        persist_surah_files(&conn, recitation_code, &fetched)?;
+        entries = list_cached_surah_files(&conn, recitation_code)?;
+    }
+    if entries.is_empty() {
+        return Err(AppError::NotFound(format!(
+            "no surah files for '{recitation_code}'"
+        )));
+    }
+
+    let plan: Vec<(u16, SurahTierFile)> = entries
+        .iter()
+        .filter_map(|entry| {
+            tier_file_ref(&entry.files_json, &audio_json, entry.surah, tier)
+                .map(|file| (entry.surah, file))
+        })
+        .collect();
+    if plan.is_empty() {
+        return Err(AppError::NotFound(format!(
+            "no audio files for '{recitation_code}' tier '{tier}'"
+        )));
+    }
+
+    let total_surahs = plan.len();
+    let estimated_total: u64 = plan.iter().filter_map(|(_, file)| file.bytes).sum();
+
+    {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        upsert_offline_recitation(&conn, recitation_code, tier, 0, 0, "downloading")?;
+    }
+    emit_audio_progress(
+        app,
+        recitation_code,
+        tier,
+        0,
+        total_surahs,
+        0,
+        estimated_total,
+        "downloading",
+    );
+
+    let mut completed_surahs = 0usize;
+    let mut bytes_downloaded = 0u64;
+
+    for (surah, file) in &plan {
+        if token.is_cancelled() {
+            pause_download(
+                app,
+                state,
+                recitation_code,
+                tier,
+                completed_surahs,
+                total_surahs,
+                bytes_downloaded,
+                estimated_total.max(bytes_downloaded),
+            )?;
+            return Err(AppError::Cancelled);
+        }
+
+        let ext = audio_file_extension(&file.url, tier);
+        let final_path = target_dir.join(format!("{surah:03}.{ext}"));
+        if final_path.is_file() {
+            let existing = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+            let hash_ok = match &file.sha256 {
+                Some(expected) => compute_file_sha256(&final_path)
+                    .map(|actual| actual.eq_ignore_ascii_case(expected))
+                    .unwrap_or(false),
+                None => true,
+            };
+            if hash_ok {
+                completed_surahs += 1;
+                bytes_downloaded = bytes_downloaded.saturating_add(existing);
+                emit_audio_progress(
+                    app,
+                    recitation_code,
+                    tier,
+                    completed_surahs,
+                    total_surahs,
+                    bytes_downloaded,
+                    estimated_total.max(bytes_downloaded),
+                    "downloading",
+                );
+                continue;
+            }
+            fs::remove_file(&final_path)?;
+        }
+
+        let part_path = target_dir.join(format!("{surah:03}.{ext}{AUDIO_PART_SUFFIX}"));
+        let base_bytes = bytes_downloaded;
+        let download = download_audio_file_with_resume(
+            &client,
+            &file.url,
+            &part_path,
+            file.sha256.as_deref(),
+            token,
+            |file_downloaded| {
+                let current = base_bytes.saturating_add(file_downloaded);
+                emit_audio_progress(
+                    app,
+                    recitation_code,
+                    tier,
+                    completed_surahs,
+                    total_surahs,
+                    current,
+                    estimated_total.max(current),
+                    "downloading",
+                );
+            },
+        )
+        .await;
+
+        if let Err(err) = download {
+            let part_size = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+            let current = bytes_downloaded.saturating_add(part_size);
+            pause_download(
+                app,
+                state,
+                recitation_code,
+                tier,
+                completed_surahs,
+                total_surahs,
+                current,
+                estimated_total.max(current),
+            )?;
+            return Err(err);
+        }
+
+        fs::rename(&part_path, &final_path)?;
+        let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+        bytes_downloaded = bytes_downloaded.saturating_add(size);
+        completed_surahs += 1;
+        emit_audio_progress(
+            app,
+            recitation_code,
+            tier,
+            completed_surahs,
+            total_surahs,
+            bytes_downloaded,
+            estimated_total.max(bytes_downloaded),
+            "downloading",
+        );
+    }
+
+    for entry in &entries {
+        if token.is_cancelled() {
+            pause_download(
+                app,
+                state,
+                recitation_code,
+                tier,
+                completed_surahs,
+                total_surahs,
+                bytes_downloaded,
+                estimated_total.max(bytes_downloaded),
+            )?;
+            return Err(AppError::Cancelled);
+        }
+
+        let available = available_timing_levels(&entry.timings_json);
+        let mut levels: Vec<&str> = Vec::new();
+        if has_ayah_timings {
+            levels.push("ayah");
+        }
+        for level in ["word", "letter", "phoneme"] {
+            if available.iter().any(|item| item == level) {
+                levels.push(level);
+            }
+        }
+
+        for level in levels {
+            if let Err(err) =
+                ensure_surah_timings(&client, state, token, recitation_code, entry.surah, level)
+                    .await
+            {
+                pause_download(
+                    app,
+                    state,
+                    recitation_code,
+                    tier,
+                    completed_surahs,
+                    total_surahs,
+                    bytes_downloaded,
+                    estimated_total.max(bytes_downloaded),
+                )?;
+                return Err(err);
+            }
+        }
+    }
+
+    {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        upsert_offline_recitation(
+            &conn,
+            recitation_code,
+            tier,
+            completed_surahs as u16,
+            bytes_downloaded,
+            "completed",
+        )?;
+    }
+    emit_audio_progress(
+        app,
+        recitation_code,
+        tier,
+        completed_surahs,
+        total_surahs,
+        bytes_downloaded,
+        estimated_total.max(bytes_downloaded),
+        "completed",
+    );
+
+    Ok(OfflineRecitationDto {
+        recitation_code: recitation_code.to_string(),
+        tier: tier.to_string(),
+        surah_count: completed_surahs as u16,
+        total_bytes: bytes_downloaded,
+        status: "completed".to_string(),
+    })
+}
+
+#[tauri::command]
+pub fn audio_pause_recitation_download(
+    recitation_code: String,
+    tier: String,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<bool, AppError> {
+    validate_tier(&tier)?;
+    registry.cancel(&download_key(&recitation_code, &tier)?)
+}
+
+#[tauri::command]
+pub fn audio_cancel_recitation_download(
+    recitation_code: String,
+    tier: String,
+    app: AppHandle,
+    state: State<'_, AudioCacheDb>,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<(), AppError> {
+    remove_recitation_files(&app, &state, &registry, &recitation_code, &tier)
+}
+
+#[tauri::command]
+pub fn audio_delete_recitation(
+    recitation_code: String,
+    tier: String,
+    app: AppHandle,
+    state: State<'_, AudioCacheDb>,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<(), AppError> {
+    remove_recitation_files(&app, &state, &registry, &recitation_code, &tier)
+}
+
+fn remove_recitation_files(
+    app: &AppHandle,
+    state: &AudioCacheDb,
+    registry: &DownloadRegistry,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<(), AppError> {
+    validate_tier(tier)?;
+    let key = download_key(recitation_code, tier)?;
+    registry.cancel(&key)?;
+
+    let dir = recitation_tier_dir(app, recitation_code, tier)?;
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    if let Some(parent) = dir.parent()
+        && parent.exists()
+        && fs::read_dir(parent)?.next().is_none()
+    {
+        let _ = fs::remove_dir(parent);
+    }
+
+    let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    delete_offline_recitation(&conn, recitation_code, tier)
+}
+
+#[tauri::command]
+pub fn audio_resolve_local_surah_url(
+    recitation_code: String,
+    surah: u16,
+    app: AppHandle,
+) -> Result<Option<String>, AppError> {
+    if !(1..=114).contains(&surah) {
+        return Err(AppError::Validation(
+            "surah must be between 1 and 114".into(),
+        ));
+    }
+    let safe_dir = sanitize_recitation_dir(&recitation_code)?;
+    let base = recitations_root(&app)?.join(&safe_dir);
+    for tier in ALLOWED_TIERS {
+        let extensions: [&str; 2] = if tier == "opus_48" {
+            ["opus", "mp3"]
+        } else {
+            ["mp3", "opus"]
+        };
+        for ext in extensions {
+            let filename = format!("{surah:03}.{ext}");
+            if base.join(tier).join(&filename).is_file() {
+                return Ok(Some(format!(
+                    "matloo-audio://localhost/{safe_dir}/{tier}/{filename}"
+                )));
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_byte_range_supports_common_forms() {
+        assert_eq!(parse_byte_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_byte_range("bytes=100-", 1000), Some((100, 999)));
+        assert_eq!(parse_byte_range("bytes=-50", 1000), Some((950, 999)));
+        assert_eq!(parse_byte_range("bytes=0-5000", 1000), Some((0, 999)));
+        assert_eq!(parse_byte_range("bytes=-5000", 1000), Some((0, 999)));
+    }
+
+    #[test]
+    fn parse_byte_range_rejects_invalid_ranges() {
+        assert_eq!(parse_byte_range("bytes=abc", 1000), None);
+        assert_eq!(parse_byte_range("items=0-1", 1000), None);
+        assert_eq!(parse_byte_range("bytes=1000-", 1000), None);
+        assert_eq!(parse_byte_range("bytes=10-5", 1000), None);
+        assert_eq!(parse_byte_range("bytes=-0", 1000), None);
+        assert_eq!(parse_byte_range("bytes=0-99", 0), None);
+        assert_eq!(parse_byte_range("bytes=0-1,5-6", 1000), None);
+    }
 }

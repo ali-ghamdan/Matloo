@@ -38,7 +38,7 @@ impl Default for DownloadRegistry {
 }
 
 impl DownloadRegistry {
-    fn register(&self, key: &str) -> Result<CancellationToken, AppError> {
+    pub(crate) fn register(&self, key: &str) -> Result<CancellationToken, AppError> {
         let mut guard = self.tokens.lock().map_err(|_| AppError::LockPoisoned)?;
         if let Some(prev) = guard.remove(key) {
             prev.cancel();
@@ -48,7 +48,7 @@ impl DownloadRegistry {
         Ok(token)
     }
 
-    fn cancel(&self, key: &str) -> Result<bool, AppError> {
+    pub(crate) fn cancel(&self, key: &str) -> Result<bool, AppError> {
         let mut guard = self.tokens.lock().map_err(|_| AppError::LockPoisoned)?;
         if let Some(token) = guard.remove(key) {
             token.cancel();
@@ -58,7 +58,7 @@ impl DownloadRegistry {
         }
     }
 
-    fn clear(&self, key: &str) {
+    pub(crate) fn clear(&self, key: &str) {
         if let Ok(mut guard) = self.tokens.lock() {
             guard.remove(key);
         }
