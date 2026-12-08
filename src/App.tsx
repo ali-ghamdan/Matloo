@@ -52,6 +52,7 @@ import {
 import {
   acquireMushafPage,
   clampMushafPage,
+  getEngineActiveMushaf,
   MUSHAF_MIN_PAGE,
   releaseMushafPage,
   setEngineActiveMushaf,
@@ -437,16 +438,17 @@ function App() {
     // Browser-dev fallback using QvpPage.text() when outside Tauri runtime.
     if (entries.length === 0) {
       const fetched: CopyableAyahEntry[] = [];
+      const targetMushafId = getEngineActiveMushaf();
       for (const ayah of ordered) {
         try {
-          const page = await acquireMushafPage(ayah.page);
+          const page = await acquireMushafPage(ayah.page, targetMushafId);
           try {
             const text = page.text(`${ayah.surah}:${ayah.ayah}`).trim();
             if (text.length > 0) {
               fetched.push({ surah: ayah.surah, ayah: ayah.ayah, text });
             }
           } finally {
-            releaseMushafPage(ayah.page);
+            releaseMushafPage(ayah.page, targetMushafId);
           }
         } catch {
           // Skip pages that cannot be decoded.

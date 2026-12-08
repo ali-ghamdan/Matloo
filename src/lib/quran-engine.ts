@@ -14,6 +14,8 @@ export const MUSHAF_INK_HEX = "#EDE6D9";
 const PAGE_CACHE_LIMIT = 12;
 
 interface CachedPageEntry {
+  mushafId: string;
+  pageNumber: number;
   page: QvpPage;
   refCount: number;
   lastUsed: number;
@@ -24,8 +26,12 @@ let engineInstance: QvpEngine | null = null;
 let usageCounter = 0;
 let activeMushafId = "hafs";
 
-const pageCache = new Map<number, CachedPageEntry>();
-const pendingPages = new Map<number, Promise<QvpPage>>();
+const pageCache = new Map<string, CachedPageEntry>();
+const pendingPages = new Map<string, Promise<QvpPage>>();
+
+function pageCacheKey(mushafId: string, pageNumber: number): string {
+  return `${mushafId}:${pageNumber}`;
+}
 
 export function clampMushafPage(page: number): number {
   if (!Number.isFinite(page)) {
@@ -49,11 +55,12 @@ export function setEngineActiveMushaf(mushafId: string): void {
     return;
   }
   activeMushafId = normalized;
-  for (const entry of pageCache.values()) {
-    entry.page.free();
+  for (const [key, entry] of pageCache.entries()) {
+    if (entry.mushafId !== activeMushafId && entry.refCount <= 0) {
+      entry.page.free();
+      pageCache.delete(key);
+    }
   }
-  pageCache.clear();
-  pendingPages.clear();
 }
 
 export function getQuranEngine(): Promise<QvpEngine> {
@@ -80,6 +87,13 @@ export function getQuranEngine(): Promise<QvpEngine> {
 }
 
 function evictUnusedPages(): void {
+  for (const [key, entry] of pageCache.entries()) {
+    if (entry.mushafId !== activeMushafId && entry.refCount <= 0) {
+      entry.page.free();
+      pageCache.delete(key);
+    }
+  }
+
   if (pageCache.size <= PAGE_CACHE_LIMIT) {
     return;
   }
@@ -88,32 +102,36 @@ function evictUnusedPages(): void {
     .filter(([, entry]) => entry.refCount <= 0)
     .sort(([, a], [, b]) => a.lastUsed - b.lastUsed);
 
-  for (const [pageNumber, entry] of evictable) {
+  for (const [key, entry] of evictable) {
     if (pageCache.size <= PAGE_CACHE_LIMIT) {
       break;
     }
     entry.page.free();
-    pageCache.delete(pageNumber);
+    pageCache.delete(key);
   }
 }
 
 /**
  * Acquires a decoded `QvpPage` for `pageNumber` (1..604) and increments its
  * active reference count. Callers must pair every resolved acquisition with
- * `releaseMushafPage(pageNumber)` on unmount or page change.
+ * `releaseMushafPage(pageNumber, mushafId)` on unmount or page change.
  */
-export async function acquireMushafPage(pageNumber: number): Promise<QvpPage> {
+export async function acquireMushafPage(
+  pageNumber: number,
+  mushafId: string = activeMushafId,
+): Promise<QvpPage> {
   const safePage = clampMushafPage(pageNumber);
-  const targetMushafId = activeMushafId;
+  const targetMushafId = mushafId.trim() || "hafs";
+  const cacheKey = pageCacheKey(targetMushafId, safePage);
 
-  const cached = pageCache.get(safePage);
+  const cached = pageCache.get(cacheKey);
   if (cached) {
     cached.refCount += 1;
     cached.lastUsed = ++usageCounter;
     return cached.page;
   }
 
-  let loader = pendingPages.get(safePage);
+  let loader = pendingPages.get(cacheKey);
   if (!loader) {
     loader = (async () => {
       const engine = await getQuranEngine();
@@ -140,19 +158,21 @@ export async function acquireMushafPage(pageNumber: number): Promise<QvpPage> {
       page.buildPaths();
       return page;
     })();
-    pendingPages.set(safePage, loader);
+    pendingPages.set(cacheKey, loader);
   }
 
   try {
     const page = await loader;
-    const existing = pageCache.get(safePage);
+    const existing = pageCache.get(cacheKey);
     if (existing) {
       existing.refCount += 1;
       existing.lastUsed = ++usageCounter;
       return existing.page;
     }
 
-    pageCache.set(safePage, {
+    pageCache.set(cacheKey, {
+      mushafId: targetMushafId,
+      pageNumber: safePage,
       page,
       refCount: 1,
       lastUsed: ++usageCounter,
@@ -160,20 +180,30 @@ export async function acquireMushafPage(pageNumber: number): Promise<QvpPage> {
     evictUnusedPages();
     return page;
   } finally {
-    if (pendingPages.get(safePage) === loader) {
-      pendingPages.delete(safePage);
+    if (pendingPages.get(cacheKey) === loader) {
+      pendingPages.delete(cacheKey);
     }
   }
 }
 
-export function releaseMushafPage(pageNumber: number): void {
+export function releaseMushafPage(
+  pageNumber: number,
+  mushafId: string = activeMushafId,
+): void {
   const safePage = clampMushafPage(pageNumber);
-  const entry = pageCache.get(safePage);
+  const targetMushafId = mushafId.trim() || "hafs";
+  const cacheKey = pageCacheKey(targetMushafId, safePage);
+  const entry = pageCache.get(cacheKey);
   if (!entry) {
     return;
   }
   entry.refCount = Math.max(0, entry.refCount - 1);
   entry.lastUsed = ++usageCounter;
+  if (entry.refCount <= 0 && entry.mushafId !== activeMushafId) {
+    entry.page.free();
+    pageCache.delete(cacheKey);
+    return;
+  }
   evictUnusedPages();
 }
 
@@ -183,7 +213,8 @@ export async function findAyahPageInActiveMushaf(
   hintPage: number,
 ): Promise<number> {
   const safeHint = clampMushafPage(hintPage);
-  if (activeMushafId === "hafs") {
+  const targetMushafId = activeMushafId;
+  if (targetMushafId === "hafs") {
     return safeHint;
   }
 
@@ -198,7 +229,7 @@ export async function findAyahPageInActiveMushaf(
   for (const candidatePage of candidates) {
     let page: QvpPage | null = null;
     try {
-      page = await acquireMushafPage(candidatePage);
+      page = await acquireMushafPage(candidatePage, targetMushafId);
       if (page.ayahs.some((frag) => frag.surah === surah && frag.ayah === ayah)) {
         return candidatePage;
       }
@@ -206,7 +237,7 @@ export async function findAyahPageInActiveMushaf(
       // Ignore missing/unreadable candidate pages and continue checking neighbors.
     } finally {
       if (page) {
-        releaseMushafPage(candidatePage);
+        releaseMushafPage(candidatePage, targetMushafId);
       }
     }
   }
@@ -218,9 +249,10 @@ export async function getSurahsOnActiveMushafPage(
   pageNumber: number,
 ): Promise<number[]> {
   const safePage = clampMushafPage(pageNumber);
+  const targetMushafId = activeMushafId;
   let page: QvpPage | null = null;
   try {
-    page = await acquireMushafPage(safePage);
+    page = await acquireMushafPage(safePage, targetMushafId);
     const seen = new Set<number>();
     const out: number[] = [];
     for (const frag of page.ayahs) {
@@ -232,7 +264,7 @@ export async function getSurahsOnActiveMushafPage(
     return out;
   } finally {
     if (page) {
-      releaseMushafPage(safePage);
+      releaseMushafPage(safePage, targetMushafId);
     }
   }
 }

@@ -20,6 +20,7 @@ import type { BookmarkWithItems } from "@/lib/ipc";
 import {
   acquireMushafPage,
   clampMushafPage,
+  getEngineActiveMushaf,
   releaseMushafPage,
 } from "@/lib/quran-engine";
 import {
@@ -234,13 +235,14 @@ export function MushafPageCanvas({
   useEffect(() => {
     let cancelled = false;
     let acquired = false;
+    const targetMushafId = getEngineActiveMushaf();
     pageRef.current = null;
     viewRef.current = null;
 
-    acquireMushafPage(safePage)
+    acquireMushafPage(safePage, targetMushafId)
       .then((page) => {
         if (cancelled) {
-          releaseMushafPage(safePage);
+          releaseMushafPage(safePage, targetMushafId);
           return;
         }
         acquired = true;
@@ -269,7 +271,11 @@ export function MushafPageCanvas({
       const activePage = pageRef.current;
       if (activePage && tajweedHandlesRef.current.length > 0) {
         for (const h of tajweedHandlesRef.current) {
-          activePage.removeStyle(h);
+          try {
+            activePage.removeStyle(h);
+          } catch {
+            // Ignore if the underlying WASM page was already disposed.
+          }
         }
       }
       tajweedHandlesRef.current = [];
@@ -277,7 +283,7 @@ export function MushafPageCanvas({
       pageRef.current = null;
       viewRef.current = null;
       if (acquired) {
-        releaseMushafPage(safePage);
+        releaseMushafPage(safePage, targetMushafId);
       }
     };
   }, [safePage]);
@@ -298,7 +304,11 @@ export function MushafPageCanvas({
         return;
       }
       for (const h of tajweedHandlesRef.current) {
-        page.removeStyle(h);
+        try {
+          page.removeStyle(h);
+        } catch {
+          // Ignore if the underlying WASM page was already disposed.
+        }
       }
       tajweedHandlesRef.current = [];
     };
@@ -324,7 +334,11 @@ export function MushafPageCanvas({
       .then((res) => {
         if (cancelled || pageRef.current !== page) {
           for (const h of res.handles) {
-            page.removeStyle(h);
+            try {
+              page.removeStyle(h);
+            } catch {
+              // Ignore if the underlying WASM page was already disposed.
+            }
           }
           return;
         }
@@ -340,7 +354,11 @@ export function MushafPageCanvas({
       cancelled = true;
       if (pageRef.current === page && tajweedHandlesRef.current.length > 0) {
         for (const h of tajweedHandlesRef.current) {
-          page.removeStyle(h);
+          try {
+            page.removeStyle(h);
+          } catch {
+            // Ignore if the underlying WASM page was already disposed.
+          }
         }
         tajweedHandlesRef.current = [];
         tajweedSpansRef.current = new Map();
@@ -647,7 +665,11 @@ export function MushafPageCanvas({
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const clearShineHandle = () => {
       if (shineHandleRef.current !== null) {
-        page.removeHighlight(shineHandleRef.current);
+        try {
+          page.removeHighlight(shineHandleRef.current);
+        } catch {
+          // Ignore if the underlying WASM page was already disposed.
+        }
         shineHandleRef.current = null;
       }
     };
