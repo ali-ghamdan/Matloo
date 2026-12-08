@@ -667,3 +667,92 @@ export function getAyahTafsir(
     ayah,
   });
 }
+
+export interface CachedRecitationDto {
+  code: string;
+  id: number;
+  reciterCode: string;
+  reciterName: string;
+  reciterImageUrl: string | null;
+  riwayahCode: string;
+  riwayahName: string;
+  qiraahCode: string | null;
+  style: string | null;
+  hasAyahTimings: boolean;
+  coverageJson: string;
+  audioJson: string;
+  updatedAt: string | null;
+  isFavorite: boolean;
+}
+
+export interface CachedSurahFileDto {
+  recitationCode: string;
+  surah: number;
+  durationMs: number | null;
+  timingsJson: string;
+  filesJson: string;
+}
+
+export interface CachedTimingsDto {
+  recitationCode: string;
+  surah: number;
+  level: string;
+  complete: boolean;
+  payloadJson: string;
+}
+
+export interface AudioPrefsDto {
+  lastRecitationCode: string | null;
+  lastStartSurah: number | null;
+  lastStartAyah: number | null;
+  lastEndSurah: number | null;
+  lastEndAyah: number | null;
+  preferredOfflineTier: string | null;
+  autoFollow: boolean | null;
+}
+
+export function audioListRecitations(
+  forceRefresh = false,
+): Promise<CachedRecitationDto[]> {
+  return invoke<CachedRecitationDto[]>("audio_list_recitations", {
+    forceRefresh,
+  });
+}
+
+export function audioGetRecitationSurahs(
+  recitationCode: string,
+  forceRefresh = false,
+): Promise<CachedSurahFileDto[]> {
+  return invoke<CachedSurahFileDto[]>("audio_get_recitation_surahs", {
+    recitationCode,
+    forceRefresh,
+  });
+}
+
+export function audioGetSurahTimings(
+  recitationCode: string,
+  surah: number,
+  level: "phoneme" | "letter" | "word" | "ayah",
+): Promise<CachedTimingsDto> {
+  return invoke<CachedTimingsDto>("audio_get_surah_timings", {
+    recitationCode,
+    surah,
+    level,
+  });
+}
+
+export function audioToggleFavoriteRecitation(
+  recitationCode: string,
+): Promise<boolean> {
+  return invoke<boolean>("audio_toggle_favorite_recitation", {
+    recitationCode,
+  });
+}
+
+export function audioGetPrefs(): Promise<AudioPrefsDto> {
+  return invoke<AudioPrefsDto>("audio_get_prefs");
+}
+
+export function audioSetPref(key: string, value: string): Promise<void> {
+  return invoke<void>("audio_set_pref", { key, value });
+}

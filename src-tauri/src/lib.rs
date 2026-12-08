@@ -1,3 +1,4 @@
+mod audio_cache;
 mod commands;
 mod db;
 mod error;
@@ -26,9 +27,12 @@ pub fn run() {
 
             let app_data_dir = app.path().app_data_dir()?;
             let db_path = app_data_dir.join("matloo.db");
+            let audio_cache_path = app_data_dir.join("audio_cache.db");
 
             let conn = db::init_database(&db_path)?;
+            let audio_conn = audio_cache::init_audio_cache_db(&audio_cache_path)?;
             app.manage(Mutex::new(conn));
+            app.manage(audio_cache::AudioCacheDb::new(audio_conn));
             app.manage(commands::resources::DownloadRegistry::default());
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
@@ -136,6 +140,12 @@ pub fn run() {
             commands::tasmee_native::native_tajweed_finish_session,
             commands::tasmee_native::native_tajweed_cancel_session,
             commands::tasmee_native::native_tajweed_report_recited,
+            commands::audio::audio_list_recitations,
+            commands::audio::audio_get_recitation_surahs,
+            commands::audio::audio_get_surah_timings,
+            commands::audio::audio_toggle_favorite_recitation,
+            commands::audio::audio_get_prefs,
+            commands::audio::audio_set_pref,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

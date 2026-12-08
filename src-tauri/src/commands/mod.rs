@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod bookmarks;
 pub mod export;
 pub mod resources;
