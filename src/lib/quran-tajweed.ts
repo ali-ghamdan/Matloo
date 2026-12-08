@@ -187,18 +187,24 @@ export function resolveExportDisabledTajweedFamilies(
   customRules: readonly string[],
   hideAll: boolean,
   mushafDisabledFamilies?: ReadonlySet<string>,
+  mushafId = "hafs",
 ): Set<string> {
+  const allIds =
+    mushafId === "hafs"
+      ? TAJWEED_FAMILIES.map((family) => family.id)
+      : getQiraatLegend(mushafId).map((item) => item.rule);
+
   if (hideAll) {
-    return new Set(TAJWEED_FAMILIES.map((family) => family.id));
+    return new Set(allIds);
   }
   if (customRules.length === 0) {
     return new Set(mushafDisabledFamilies ?? []);
   }
   const enabledSet = new Set(customRules);
   const disabled = new Set<string>();
-  for (const family of TAJWEED_FAMILIES) {
-    if (!enabledSet.has(family.id)) {
-      disabled.add(family.id);
+  for (const id of allIds) {
+    if (!enabledSet.has(id)) {
+      disabled.add(id);
     }
   }
   return disabled;

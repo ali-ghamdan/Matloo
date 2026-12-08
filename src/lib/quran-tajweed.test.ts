@@ -1,9 +1,53 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { register } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  getQiraatRiwayahForMushaf,
+  getWordRulesFromPack,
+  type RawQiraatTajweedPack,
+} from "./qiraat-tajweed-core.ts";
 import {
   computeTajweedWordStarts,
   detectSilentJoiningSpans,
 } from "./quran-tajweed-offsets.ts";
+
+// quran-tajweed.ts pulls Vite-only specifiers (@/ alias, ?url assets, JSON
+// imports). Register a tiny loader so plain `node --test` can import it.
+const loaderSource = [
+  'import { readFileSync, existsSync } from "node:fs";',
+  'import { fileURLToPath } from "node:url";',
+  "let srcRoot = '';",
+  "export function initialize(data) { srcRoot = data.srcRoot; }",
+  "export async function resolve(specifier, context, next) {",
+  '  if (specifier.includes("?url")) {',
+  '    return { url: "data:text/javascript,export default \\"\\"", shortCircuit: true };',
+  "  }",
+  '  if (specifier.startsWith("@/")) {',
+  '    let p = srcRoot + specifier.slice(2);',
+  '    if (!/\\.(ts|json|js)$/.test(p) && existsSync(p + ".ts")) p += ".ts";',
+  '    return { url: "file://" + p, shortCircuit: true };',
+  "  }",
+  "  return next(specifier, context);",
+  "}",
+  "export async function load(url, context, next) {",
+  '  if (url.endsWith(".json")) {',
+  '    const src = readFileSync(fileURLToPath(url), "utf8");',
+  '    return { format: "module", source: "export default " + src + ";", shortCircuit: true };',
+  "  }",
+  "  return next(url, context);",
+  "}",
+].join("\n");
+register(`data:text/javascript,${encodeURIComponent(loaderSource)}`, import.meta.url, {
+  data: { srcRoot: fileURLToPath(new URL("../", import.meta.url)) },
+});
+
+const {
+  applyQiraatTajweedToPage,
+  findTajweedFamilyAtLetter,
+  resolveExportDisabledTajweedFamilies,
+} = await import("./quran-tajweed.ts");
 
 test("computeTajweedWordStarts shifts Rub' al-Hizb ayahs (e.g. 73:20) by +2 code points", () => {
   const words = [
@@ -73,4 +117,140 @@ test("detectSilentJoiningSpans finds hamzatWaslSilent (wordIdx > 0) and lamShams
     { wordIdx: 2, from: 0, to: 0 },
     { wordIdx: 2, from: 1, to: 1 },
   ]);
+});
+
+function loadPack(slug: string): RawQiraatTajweedPack {
+  const url = new URL(`../data/tajweed-qiraat/${slug}.json`, import.meta.url);
+  return JSON.parse(readFileSync(url, "utf8")) as RawQiraatTajweedPack;
+}
+
+/** Eight base letters per word so any pack letter range maps into range. */
+const FILLER_QPC = "بَتَثَجَحَخَدَ";
+
+function mockPageForAyah(
+  mushafId: string,
+  surah: number,
+  ayah: number,
+  qpcOverrides: Readonly<Record<number, string>> = {},
+) {
+  const slug = getQiraatRiwayahForMushaf(mushafId);
+  assert.ok(slug, `no riwayah for ${mushafId}`);
+  const rules = getWordRulesFromPack(loadPack(slug), surah, ayah);
+  assert.ok(rules.length > 0, `${mushafId} ${surah}:${ayah} has no word rules`);
+  const wordCount = Math.max(...rules.map((r) => r.word), 1);
+  const qpcs = Array.from({ length: wordCount }, (_, i) => qpcOverrides[i] ?? FILLER_QPC);
+  const styles: Array<{ selector: unknown; color: string }> = [];
+  let nextHandle = 0;
+  const page = {
+    hasLetters: () => true,
+    words: qpcs.map((_, index) => ({ index, surah, ayah })),
+    wordForm: (index: number) => qpcs[index],
+    ayahWordCount: () => ({ count: qpcs.length, isComplete: true }),
+    style: (selector: unknown, color: string) => {
+      styles.push({ selector, color });
+      return nextHandle++;
+    },
+  };
+  return { page, styles, rules };
+}
+
+type MockPage = Parameters<typeof applyQiraatTajweedToPage>[0];
+
+test("applyQiraatTajweedToPage styles Warsh (madani-last) 2:3 and respects disabledFamilies", async () => {
+  const { page } = mockPageForAyah("warsh_madani", 2, 3, {
+    0: "ذَٰلِكَ",
+    8: "ٱلصَّلَوٰةَ",
+  });
+
+  const res = await applyQiraatTajweedToPage(
+    page as unknown as MockPage,
+    2,
+    "warsh_madani",
+    false,
+  );
+  assert.equal(res.applied, true);
+  assert.ok(res.handles.length > 0);
+  assert.ok(res.usedFamilyIds.includes("khilaf_harf"));
+  assert.ok(res.usedFamilyIds.includes("madd_badal"));
+  assert.ok(res.usedFamilyIds.includes("raa_muraqqaqah"));
+  assert.ok(res.spansByWord.size > 0);
+
+  const khilafSpan = [...res.spansByWord.entries()]
+    .flatMap(([, spans]) => spans)
+    .find((s) => s.familyId === "khilaf_harf");
+  assert.ok(khilafSpan);
+  const found = findTajweedFamilyAtLetter(
+    res.spansByWord,
+    khilafSpan.wordIndex,
+    khilafSpan.from,
+    "warsh_madani",
+  );
+  assert.ok(found);
+  assert.equal(found.labelAr, "الحرف المخالف لحفص");
+  const rulesCatalogue = JSON.parse(
+    readFileSync(new URL("../data/tajweed-qiraat/rules.json", import.meta.url), "utf8"),
+  ) as Record<string, { short: string }>;
+  assert.equal(found.descriptionAr, rulesCatalogue["khilaf_harf"]?.short);
+
+  const filtered = await applyQiraatTajweedToPage(
+    page as unknown as MockPage,
+    2,
+    "warsh_madani",
+    false,
+    { disabledFamilies: new Set(["khilaf_harf"]) },
+  );
+  assert.equal(filtered.applied, true);
+  assert.ok(!filtered.usedFamilyIds.includes("khilaf_harf"));
+  assert.ok(filtered.handles.length < res.handles.length);
+});
+
+test("applyQiraatTajweedToPage works for Duri (madani-first) and Shubah (kufi) ayahs", async () => {
+  const duri = mockPageForAyah("douri_madani", 2, 5);
+  const duriRes = await applyQiraatTajweedToPage(
+    duri.page as unknown as MockPage,
+    2,
+    "douri_madani",
+    true,
+  );
+  assert.equal(duriRes.applied, true);
+  assert.ok(duriRes.handles.length > 0);
+  assert.ok(duriRes.usedFamilyIds.includes("khilaf_word"));
+
+  const shubah = mockPageForAyah("shubah_madani", 3, 15);
+  const shubahRes = await applyQiraatTajweedToPage(
+    shubah.page as unknown as MockPage,
+    4,
+    "shubah_madani",
+    false,
+  );
+  assert.equal(shubahRes.applied, true);
+  assert.ok(shubahRes.handles.length > 0);
+  assert.ok(shubahRes.usedFamilyIds.includes("khilaf_harf"));
+  assert.ok(shubah.styles.length > 0);
+});
+
+test("resolveExportDisabledTajweedFamilies covers non-Hafs legend rules", () => {
+  const warshAll = resolveExportDisabledTajweedFamilies([], true, undefined, "warsh_madani");
+  assert.ok(warshAll.has("taqlil") && warshAll.has("khilaf_harf") && warshAll.has("madd_badal"));
+  assert.ok(!warshAll.has("ghn"));
+
+  const onlyTaqlil = resolveExportDisabledTajweedFamilies(
+    ["taqlil"],
+    false,
+    undefined,
+    "warsh_madani",
+  );
+  assert.ok(!onlyTaqlil.has("taqlil"));
+  assert.ok(onlyTaqlil.has("khilaf_harf") && onlyTaqlil.has("idgham"));
+
+  const inherited = resolveExportDisabledTajweedFamilies(
+    [],
+    false,
+    new Set(["khilaf_harf"]),
+    "warsh_madani",
+  );
+  assert.deepEqual([...inherited], ["khilaf_harf"]);
+
+  const hafsHideAll = resolveExportDisabledTajweedFamilies([], true);
+  assert.ok(hafsHideAll.has("ghn") && !hafsHideAll.has("taqlil"));
 });

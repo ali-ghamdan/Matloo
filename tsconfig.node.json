@@ -19,5 +19,8 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
+  // quran-tajweed.test.ts imports app modules (@/ alias, engine types) that the
+  // nodenext node project cannot resolve; the app project typechecks that code.
+  "exclude": ["src/lib/quran-tajweed.test.ts"],
   "include": ["vite.config.ts", "src/**/*.test.ts"]
 }

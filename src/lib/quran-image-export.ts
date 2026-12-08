@@ -709,6 +709,7 @@ export async function renderAyahRangeToCanvas(
     options.tajweedCustomRules,
     options.tajweedHideAll,
     mushafDisabledTajweedFamilies,
+    getEngineActiveMushaf(),
   );
 
   const width = EXPORT_WIDTH;
