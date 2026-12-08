@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { computeTajweedWordStarts } from "./quran-tajweed-offsets.ts";
+import {
+  computeTajweedWordStarts,
+  detectSilentJoiningSpans,
+} from "./quran-tajweed-offsets.ts";
 
 test("computeTajweedWordStarts shifts Rub' al-Hizb ayahs (e.g. 73:20) by +2 code points", () => {
   const words = [
@@ -56,4 +59,18 @@ test("computeTajweedWordStarts handles 27:20, 35:43, and 36:22 variant offsets",
   }));
   const starts35 = computeTajweedWordStarts(35, 43, words35, false);
   assert.equal(starts35[9], starts35[8] + 10 + 1);
+});
+
+test("detectSilentJoiningSpans finds hamzatWaslSilent (wordIdx > 0) and lamShamsiyah", () => {
+  const words = [
+    { qpc: "ٱلۡحَمۡدُ" }, // word 0: ٱ pronounced, لۡ is qamariyah -> 0 spans
+    { qpc: "لِلنَّاسِ" },  // word 1: bare ل before نَّ -> lamShamsiyah at index 2
+    { qpc: "ٱلرَّحِيمِ" }, // word 2: ٱ at 0 + bare ل at 1
+  ];
+  const spans = detectSilentJoiningSpans(words);
+  assert.deepEqual(spans, [
+    { wordIdx: 1, from: 2, to: 2 },
+    { wordIdx: 2, from: 0, to: 0 },
+    { wordIdx: 2, from: 1, to: 1 },
+  ]);
 });

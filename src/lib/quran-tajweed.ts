@@ -1,6 +1,6 @@
 import { LAYER, Sel, type QvpPage } from "@quran.ws/engine";
 import { clampMushafPage } from "@/lib/quran-engine";
-import { computeTajweedWordStarts } from "@/lib/quran-tajweed-offsets";
+import { computeTajweedWordStarts, detectSilentJoiningSpans } from "@/lib/quran-tajweed-offsets";
 
 export { computeTajweedWordStarts };
 
@@ -14,6 +14,7 @@ interface TajweedAnnotationsFile {
 export interface TajweedFamilyDef {
   readonly id: string;
   readonly labelAr: string;
+  readonly descriptionAr: string;
   readonly lightColor: string;
   readonly darkColor: string;
   readonly prefixes: readonly string[];
@@ -29,6 +30,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "ghn",
     labelAr: "غنّة",
+    descriptionAr: "صوت أنفي يخرج من الخيشوم بمقدار حركتين في النون والميم المشددتين",
     lightColor: "#FF7E1E",
     darkColor: "#FF9442",
     prefixes: ["noon-mushaddadah", "meem-mushaddadah"],
@@ -37,6 +39,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "qlq",
     labelAr: "قلقلة",
+    descriptionAr: "اضطراب الحرف الساكن عند النطق به في حروف (قطب جد)",
     lightColor: "#DD0008",
     darkColor: "#F85149",
     prefixes: ["qalqalah-"],
@@ -45,6 +48,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "idgh_ghn",
     labelAr: "إدغام بغنّة",
+    descriptionAr: "إدخال النون الساكنة أو التنوين في حروف (ينمو) مع غنّة حركتين",
     lightColor: "#169200",
     darkColor: "#3FB950",
     prefixes: ["idgham-bi-ghunnah"],
@@ -53,6 +57,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "idgh_w_ghn",
     labelAr: "إدغام بغير غنّة",
+    descriptionAr: "إدخال النون الساكنة أو التنوين في اللام والراء دون غنّة",
     lightColor: "#0E6B00",
     darkColor: "#2EA043",
     prefixes: ["idgham-bila-ghunnah"],
@@ -61,6 +66,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "iqlb",
     labelAr: "إقلاب",
+    descriptionAr: "قلب النون الساكنة أو التنوين ميمًا مخفاة بغنّة عند الباء",
     lightColor: "#26BFFD",
     darkColor: "#38BDF8",
     prefixes: ["iqlab-"],
@@ -69,6 +75,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "ikhf",
     labelAr: "إخفاء",
+    descriptionAr: "نطق النون الساكنة أو التنوين بحالة وسط بين الإظهار والإدغام مع غنّة",
     lightColor: "#9400A8",
     darkColor: "#D946EF",
     prefixes: ["ikhfa-haqiqi", "ikhfa-ghunnah"],
@@ -77,6 +84,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "ikhf_shfw",
     labelAr: "إخفاء شفوي",
+    descriptionAr: "إخفاء الميم الساكنة بغنّة عند لقائها بالباء",
     lightColor: "#D500B7",
     darkColor: "#F472B6",
     prefixes: ["ikhfa-shafawi", "mutajanisain-ikhfa-shafawi"],
@@ -85,6 +93,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "idghm_shfw",
     labelAr: "إدغام شفوي",
+    descriptionAr: "إدغام الميم الساكنة في الميم المتحركة بعدها مع غنّة",
     lightColor: "#58B800",
     darkColor: "#84CC16",
     prefixes: ["idgham-shafawi"],
@@ -93,6 +102,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "madda_necessary",
     labelAr: "مدّ لازم",
+    descriptionAr: "مدّ بمقدار ست حركات لزومًا لوقوع سكون أصلي بعد حرف المدّ",
     lightColor: "#000EBC",
     darkColor: "#6366F1",
     prefixes: ["madd-lazim"],
@@ -101,6 +111,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "madda_obligatory",
     labelAr: "مدّ واجب متّصل",
+    descriptionAr: "مدّ بمقدار أربع أو خمس حركات لاجتماع حرف المدّ والهمزة في كلمة واحدة",
     lightColor: "#2144C1",
     darkColor: "#60A5FA",
     prefixes: ["madd-muttasil"],
@@ -109,6 +120,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "madda_permissible",
     labelAr: "مدّ جائز",
+    descriptionAr: "مدّ جائز بمقدار حركتين أو أربع أو خمس كالمنفصل والعارض للسكون",
     lightColor: "#4050FF",
     darkColor: "#818CF8",
     prefixes: ["madd-munfasil", "madd-arid", "madd-silah-kubra"],
@@ -117,6 +129,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "madda_normal",
     labelAr: "مدّ طبيعي",
+    descriptionAr: "مدّ أصلي بمقدار حركتين لا يتوقف على همز أو سكون",
     lightColor: "#537FFF",
     darkColor: "#93C5FD",
     prefixes: ["madd-tabee"],
@@ -125,9 +138,28 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
   {
     id: "idgh_mus",
     labelAr: "إدغام متماثلين ومتجانسين",
+    descriptionAr: "إدغام حرفين متماثلين أو متجانسين في المخرج عند التقائهما",
     lightColor: "#A1A1A1",
     darkColor: "#9CA3AF",
     prefixes: ["mutamathilain-idgham", "mutajanisain-idgham"],
+    verbosityTier: 3,
+  },
+  {
+    id: "tfk",
+    labelAr: "تفخيم",
+    descriptionAr: "تغليظ الصوت عند النطق بحروف الاستعلاء (خص ضغط قظ) والراء المفخّمة",
+    lightColor: "#3B85C2",
+    darkColor: "#4EA1E0",
+    prefixes: ["tafkheem-rank-", "raa-tafkheem"],
+    verbosityTier: 2,
+  },
+  {
+    id: "slnt",
+    labelAr: "حرف يُكتب ولا يُنطق",
+    descriptionAr: "همزة الوصل في درج الكلام واللام ا��شمسية المدغمة في الحرف التالي",
+    lightColor: "#8B949E",
+    darkColor: "#9CA3AF",
+    prefixes: [],
     verbosityTier: 3,
   },
 ];
@@ -352,6 +384,29 @@ export async function applyTajweedToPage(
         const to = Math.min(fe, starts[i] + wordLen) - 1 - starts[i];
         if (from <= to) {
           marks.push({ word: ws[i].index, from, to, rule, fam });
+        }
+      }
+    }
+  }
+
+  const slntFamIdx = TAJWEED_FAMILIES.findIndex((f) => f.id === "slnt");
+  if (slntFamIdx >= 0) {
+    for (const [, ws] of ayahs.entries()) {
+      const silentSpans = detectSilentJoiningSpans(ws);
+      for (const s of silentSpans) {
+        const wordIndex = ws[s.wordIdx]?.index;
+        if (wordIndex === undefined) continue;
+        const hasOverlap = marks.some(
+          (m) => m.word === wordIndex && m.from <= s.to && m.to >= s.from,
+        );
+        if (!hasOverlap) {
+          marks.push({
+            word: wordIndex,
+            from: s.from,
+            to: s.to,
+            rule: -1,
+            fam: slntFamIdx,
+          });
         }
       }
     }

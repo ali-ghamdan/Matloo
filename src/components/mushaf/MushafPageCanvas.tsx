@@ -1086,19 +1086,24 @@ export function MushafPageCanvas({
         <div
           dir="rtl"
           role="tooltip"
-          className="pointer-events-none absolute z-20 flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-popover/95 px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-md"
+          className="pointer-events-none absolute z-20 max-w-60 rounded-md border border-border bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
           style={{
             left: Math.min(Math.max(visibleTajweedTooltip.x, 48), width - 48),
-            top: Math.max(8, visibleTajweedTooltip.y - 34),
+            top: Math.max(8, visibleTajweedTooltip.y - 48),
             transform: "translateX(-50%)",
           }}
         >
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full"
-            style={{ backgroundColor: visibleTajweedTooltip.family.darkColor }}
-          />
-          <span>{visibleTajweedTooltip.family.labelAr}</span>
+          <div className="flex items-center gap-1.5 font-medium">
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full"
+              style={{ backgroundColor: visibleTajweedTooltip.family.darkColor }}
+            />
+            <span>{visibleTajweedTooltip.family.labelAr}</span>
+          </div>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+            {visibleTajweedTooltip.family.descriptionAr}
+          </p>
         </div>
       )}
 

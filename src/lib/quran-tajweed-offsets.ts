@@ -34,3 +34,85 @@ export function computeTajweedWordStarts(
     return from;
   });
 }
+
+export interface SilentJoiningSpan {
+  readonly wordIdx: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+const SUN_LETTERS = new Set([
+  "ت",
+  "ث",
+  "د",
+  "ذ",
+  "ر",
+  "ز",
+  "س",
+  "ش",
+  "ص",
+  "ض",
+  "ط",
+  "ظ",
+  "ل",
+  "ن",
+]);
+
+function isCombiningMark(ch: string): boolean {
+  return /\p{M}/u.test(ch);
+}
+
+/**
+ * Detects silent/joining letters per `02-tajweed.md` directly from QPC text:
+ * - `hamzatWaslSilent`: `ٱ` (`U+0671`) on `wordIdx > 0` (silent when connecting).
+ * - `lamShamsiyah`: bare `ل` (`U+0644`, no diacritics/sukoon) after `ٱ`/`ا`/`لِ`
+ *   followed by a sun letter carrying shadda (`U+0651`).
+ */
+export function detectSilentJoiningSpans(
+  words: ReadonlyArray<{ readonly qpc: string }>,
+): SilentJoiningSpan[] {
+  const spans: SilentJoiningSpan[] = [];
+
+  for (let wordIdx = 0; wordIdx < words.length; wordIdx += 1) {
+    const chars = [...(words[wordIdx]?.qpc ?? "")];
+    for (let i = 0; i < chars.length; i += 1) {
+      const ch = chars[i] ?? "";
+
+      if (ch === "\u0671" && wordIdx > 0) {
+        let end = i;
+        while (end + 1 < chars.length && isCombiningMark(chars[end + 1] ?? "")) {
+          end += 1;
+        }
+        spans.push({ wordIdx, from: i, to: end });
+        continue;
+      }
+
+      if (ch === "\u0644" && i > 0) {
+        const next = chars[i + 1] ?? "";
+        // Bare lam: next code point must be a sun letter (not a harakah/sukoon).
+        if (!SUN_LETTERS.has(next)) continue;
+        // Sun letter must carry shadda before the next base letter.
+        let hasShadda = false;
+        for (let k = i + 2; k < chars.length && isCombiningMark(chars[k] ?? ""); k += 1) {
+          if (chars[k] === "\u0651") {
+            hasShadda = true;
+            break;
+          }
+        }
+        if (!hasShadda) continue;
+
+        const prev = chars[i - 1] ?? "";
+        const prevPrev = i >= 2 ? (chars[i - 2] ?? "") : "";
+        const isAlPrefix =
+          prev === "\u0671" ||
+          prev === "\u0627" ||
+          (prev === "\u0650" && prevPrev === "\u0644");
+        if (isAlPrefix) {
+          spans.push({ wordIdx, from: i, to: i });
+        }
+      }
+    }
+  }
+
+  return spans;
+}
