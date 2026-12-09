@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  AlertTriangleIcon,
   BookmarkIcon,
   CopyIcon,
   FolderDownIcon,
@@ -94,6 +95,7 @@ export function Titlebar({
   const activeMushafLabel =
     installedMushafs.find((mushaf) => mushaf.id === activeMushafId)?.nameAr ??
     "حفص عن عاصم";
+  const isNonHafsTajweed = !isTajweedDisabled && activeMushafId !== "hafs";
 
   useEffect(() => {
     if (!isTauri()) {
@@ -342,7 +344,9 @@ export function Titlebar({
                 size="sm"
                 onClick={onToggleTajweed}
                 disabled={isTajweedDisabled}
-                aria-label="تلوين التجويد"
+                aria-label={
+                  isNonHafsTajweed ? "تلوين التجويد (تجريبي)" : "تلوين التجويد"
+                }
                 aria-pressed={isTajweedEnabled && !isTajweedDisabled}
                 className={cn(
                   "h-7 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground",
@@ -353,14 +357,20 @@ export function Titlebar({
               />
             }
           >
-            تجويد
+            {isNonHafsTajweed && (
+              <AlertTriangleIcon
+                aria-hidden="true"
+                className="size-3.5 text-bookmark-multi"
+              />
+            )}
+            <span>تجويد</span>
           </TooltipTrigger>
           <TooltipContent side="bottom">
             {isTajweedDisabled
               ? "تلوين التجويد متاح لمصحف حفص فقط حالياً"
               : activeMushafId === "hafs"
                 ? "إظهار أو إخفاء ألوان التجويد"
-                : "إظهار أو إخفاء مواضع الخلاف والأحكام"}
+                : "إظهار أو إخفاء مواضع الخلاف والأحكام (تجريبي)"}
           </TooltipContent>
         </Tooltip>
 
