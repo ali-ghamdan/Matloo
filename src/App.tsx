@@ -328,7 +328,7 @@ function App() {
         void getAyahPage(target.surah, target.ayah)
           .then((page) => {
             if (page !== null) {
-              handleJumpToAyah({ ...target, page });
+              handlePageJump(page);
             }
           })
           .catch(() => {});
@@ -339,7 +339,7 @@ function App() {
         target.ayah,
         currentPage,
       )
-        .then((page) => handleJumpToAyah({ ...target, page }))
+        .then((page) => handlePageJump(page))
         .catch(() => {});
     },
   });
@@ -941,9 +941,12 @@ function App() {
         <AudioPlayerHud
           status={audioPlayer.status}
           isBuffering={audioPlayer.isBuffering}
+          activeMushafId={activeMushafId}
           recitation={audioPlayer.recitation}
           range={audioPlayer.range}
           hifzRepeat={audioPlayer.hifzRepeat}
+          preferredTimingLevel={audioPlayer.preferredTimingLevel}
+          availableTimingLevels={audioPlayer.availableTimingLevels}
           currentSurah={audioPlayer.currentSurah}
           currentAyah={audioPlayer.currentAyah}
           errorMessage={audioPlayer.errorMessage}
@@ -957,6 +960,7 @@ function App() {
           onPrevAyah={() => void audioPlayer.prevAyah()}
           onSetRange={audioPlayer.setRange}
           onSetHifzRepeat={audioPlayer.setHifzRepeat}
+          onSetTimingLevel={(level) => void audioPlayer.setPreferredTimingLevel(level)}
           onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
           onDismissError={audioPlayer.clearError}
         />

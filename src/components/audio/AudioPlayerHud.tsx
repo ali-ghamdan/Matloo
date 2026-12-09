@@ -34,15 +34,19 @@ import type {
   AudioPlayerStatus,
 } from "@/hooks/useAudioPlayer";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
-import type { RecitationItem } from "@/lib/mp3quran";
+import type { RecitationItem, TimingLevel } from "@/lib/mp3quran";
+import { getRiwayahSurahAyahCount } from "@/lib/qiraat-map";
 import { cn } from "@/lib/utils";
 
 export interface AudioPlayerHudProps {
   status: AudioPlayerStatus;
   isBuffering: boolean;
+  activeMushafId: string;
   recitation: RecitationItem | null;
   range: AudioPlaybackRange | null;
   hifzRepeat: AudioHifzRepeat;
+  preferredTimingLevel: TimingLevel;
+  availableTimingLevels: readonly TimingLevel[];
   currentSurah: number;
   currentAyah: number;
   errorMessage: string | null;
@@ -54,40 +58,51 @@ export interface AudioPlayerHudProps {
   onPrevAyah: () => void;
   onSetRange: (range: AudioPlaybackRange) => void;
   onSetHifzRepeat: (repeat: AudioHifzRepeat) => void;
+  onSetTimingLevel: (level: TimingLevel) => void;
   onOpenReciterPicker: () => void;
   onDismissError: () => void;
 }
 
-interface RepeatPreset {
-  readonly ayahRepeat: number;
-  readonly rangeRepeat: number;
-  readonly badge: string;
-  readonly tooltip: string;
-}
-
-const REPEAT_PRESETS: readonly RepeatPreset[] = [
-  { ayahRepeat: 0, rangeRepeat: 0, badge: "١×", tooltip: "بدون تكرار" },
-  { ayahRepeat: 1, rangeRepeat: 0, badge: "آية ٢×", tooltip: "تكرار الآية مرتين" },
-  { ayahRepeat: 2, rangeRepeat: 0, badge: "آية ٣×", tooltip: "تكرار الآية ٣ مرات" },
-  { ayahRepeat: 4, rangeRepeat: 0, badge: "آية ٥×", tooltip: "تكرار الآية ٥ مرات" },
-  { ayahRepeat: -1, rangeRepeat: 0, badge: "آية ∞", tooltip: "تكرار الآية مستمر" },
-  { ayahRepeat: 0, rangeRepeat: -1, badge: "نطاق ∞", tooltip: "تكرار النطاق مستمر" },
+const REPEAT_COUNTS: readonly { value: number; badge: string; label: string }[] = [
+  { value: 0, badge: "١×", label: "مرة واحدة" },
+  { value: 1, badge: "٢×", label: "مرتين" },
+  { value: 2, badge: "٣×", label: "٣ مرات" },
+  { value: 4, badge: "٥×", label: "٥ مرات" },
+  { value: -1, badge: "∞", label: "مستمر" },
 ];
 
-function getRepeatPresetIndex(repeat: AudioHifzRepeat): number {
-  const idx = REPEAT_PRESETS.findIndex(
-    (p) =>
-      p.ayahRepeat === repeat.ayahRepeat && p.rangeRepeat === repeat.rangeRepeat,
+const TIMING_LEVEL_OPTIONS: readonly { value: TimingLevel; label: string }[] = [
+  { value: "phoneme", label: "فونيم" },
+  { value: "letter", label: "حرف" },
+  { value: "word", label: "كلمة" },
+];
+
+function getRepeatMeta(value: number) {
+  return REPEAT_COUNTS.find((c) => c.value === value) ?? REPEAT_COUNTS[0];
+}
+
+function nextRepeatValue(current: number): number {
+  const idx = REPEAT_COUNTS.findIndex((c) => c.value === current);
+  return REPEAT_COUNTS[(idx + 1) % REPEAT_COUNTS.length].value;
+}
+
+function surahAyahCount(mushafId: string, surah: number): number {
+  return (
+    getRiwayahSurahAyahCount(mushafId, surah) ??
+    SURAHS.find((s) => s.number === surah)?.ayahCount ??
+    1
   );
-  return idx >= 0 ? idx : 0;
 }
 
 export function AudioPlayerHud({
   status,
   isBuffering,
+  activeMushafId,
   recitation,
   range,
   hifzRepeat,
+  preferredTimingLevel,
+  availableTimingLevels,
   currentSurah,
   currentAyah,
   errorMessage,
@@ -99,14 +114,15 @@ export function AudioPlayerHud({
   onPrevAyah,
   onSetRange,
   onSetHifzRepeat,
+  onSetTimingLevel,
   onOpenReciterPicker,
   onDismissError,
 }: AudioPlayerHudProps) {
   const [draftStartSurah, setDraftStartSurah] = useState<number>(currentSurah);
   const [draftStartAyah, setDraftStartAyah] = useState<number>(currentAyah);
   const [draftEndSurah, setDraftEndSurah] = useState<number>(currentSurah);
-  const [draftEndAyah, setDraftEndAyah] = useState<number>(
-    SURAHS.find((s) => s.number === currentSurah)?.ayahCount ?? 1,
+  const [draftEndAyah, setDraftEndAyah] = useState<number>(() =>
+    surahAyahCount(activeMushafId, currentSurah),
   );
 
   if (status === "closed") {
@@ -120,8 +136,8 @@ export function AudioPlayerHud({
 
   const startSurahMeta = SURAHS.find((s) => s.number === startSurah);
   const endSurahMeta = SURAHS.find((s) => s.number === endSurah);
-  const maxStartAyah = startSurahMeta?.ayahCount ?? 1;
-  const maxEndAyah = endSurahMeta?.ayahCount ?? 1;
+  const maxStartAyah = surahAyahCount(activeMushafId, startSurah);
+  const maxEndAyah = surahAyahCount(activeMushafId, endSurah);
 
   const isConfiguring = status === "configuring" || range === null;
   const isPlaying = status === "playing";
@@ -133,12 +149,10 @@ export function AudioPlayerHud({
     nextEndSurah: number,
     nextEndAyah: number,
   ) => {
-    const startMax =
-      SURAHS.find((s) => s.number === nextStartSurah)?.ayahCount ?? 1;
+    const startMax = surahAyahCount(activeMushafId, nextStartSurah);
     const clampedStartAyah = Math.min(Math.max(1, nextStartAyah), startMax);
     const normalizedEndSurah = Math.max(nextStartSurah, nextEndSurah);
-    const endMax =
-      SURAHS.find((s) => s.number === normalizedEndSurah)?.ayahCount ?? 1;
+    const endMax = surahAyahCount(activeMushafId, normalizedEndSurah);
     let clampedEndAyah = Math.min(Math.max(1, nextEndAyah), endMax);
     if (
       normalizedEndSurah === nextStartSurah &&
@@ -184,18 +198,14 @@ export function AudioPlayerHud({
     onResume();
   };
 
-  const repeatIdx = getRepeatPresetIndex(hifzRepeat);
-  const activeRepeat = REPEAT_PRESETS[repeatIdx];
-  const isRepeatActive =
-    hifzRepeat.ayahRepeat !== 0 || hifzRepeat.rangeRepeat !== 0;
-
-  const handleCycleRepeat = () => {
-    const next = REPEAT_PRESETS[(repeatIdx + 1) % REPEAT_PRESETS.length];
-    onSetHifzRepeat({
-      ayahRepeat: next.ayahRepeat,
-      rangeRepeat: next.rangeRepeat,
-    });
-  };
+  const verseRepeatMeta = getRepeatMeta(hifzRepeat.ayahRepeat);
+  const rangeRepeatMeta = getRepeatMeta(hifzRepeat.rangeRepeat);
+  const selectableLevels = TIMING_LEVEL_OPTIONS.filter((opt) =>
+    availableTimingLevels.includes(opt.value),
+  );
+  const activeTimingLabel =
+    TIMING_LEVEL_OPTIONS.find((opt) => opt.value === preferredTimingLevel)
+      ?.label ?? "فونيم";
 
   return (
     <div
@@ -273,7 +283,7 @@ export function AudioPlayerHud({
           <TooltipContent side="bottom">الآية السابقة</TooltipContent>
         </Tooltip>
 
-        {/* 3. Play / Pause (with loading indicator when waiting) */}
+        {/* 3. Play / Pause (loading spinner when waiting) */}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -340,13 +350,15 @@ export function AudioPlayerHud({
               const nextEndS = Math.max(sNum, endSurah);
               const nextEndA =
                 nextEndS !== endSurah
-                  ? (SURAHS.find((s) => s.number === nextEndS)?.ayahCount ?? 1)
+                  ? surahAyahCount(activeMushafId, nextEndS)
                   : endAyah;
               commitRange(sNum, 1, nextEndS, nextEndA);
             }}
           >
             <SelectTrigger className="h-7 w-28 text-xs" aria-label="سورة البداية">
-              <SelectValue />
+              <SelectValue>
+                {startSurahMeta?.nameAr ?? toArabicNumbers(startSurah)}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectGroup>
@@ -371,7 +383,7 @@ export function AudioPlayerHud({
               className="h-7 w-16 tabular-nums text-xs"
               aria-label="آية البداية"
             >
-              <SelectValue />
+              <SelectValue>{toArabicNumbers(startAyah)}</SelectValue>
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectGroup>
@@ -392,12 +404,18 @@ export function AudioPlayerHud({
             value={String(endSurah)}
             onValueChange={(val) => {
               const sNum = Number(val);
-              const meta = SURAHS.find((s) => s.number === sNum);
-              commitRange(startSurah, startAyah, sNum, meta?.ayahCount ?? 1);
+              commitRange(
+                startSurah,
+                startAyah,
+                sNum,
+                surahAyahCount(activeMushafId, sNum),
+              );
             }}
           >
             <SelectTrigger className="h-7 w-28 text-xs" aria-label="سورة النهاية">
-              <SelectValue />
+              <SelectValue>
+                {endSurahMeta?.nameAr ?? toArabicNumbers(endSurah)}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectGroup>
@@ -422,7 +440,7 @@ export function AudioPlayerHud({
               className="h-7 w-16 tabular-nums text-xs"
               aria-label="آية النهاية"
             >
-              <SelectValue />
+              <SelectValue>{toArabicNumbers(endAyah)}</SelectValue>
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectGroup>
@@ -440,34 +458,94 @@ export function AudioPlayerHud({
 
         <div className="h-4 w-px bg-border" />
 
-        {/* 6. Top-level Repeat Control */}
+        {/* 6. Highlighting Granularity (phoneme / letter / word) */}
+        {activeMushafId === "hafs" && selectableLevels.length > 0 && (
+          <Select
+            value={preferredTimingLevel}
+            onValueChange={(val) => {
+              if (val === "phoneme" || val === "letter" || val === "word") {
+                onSetTimingLevel(val);
+              }
+            }}
+          >
+            <SelectTrigger
+              className="h-7 w-20 text-xs"
+              aria-label="مستوى التلوين"
+            >
+              <SelectValue>{activeTimingLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectContent dir="rtl">
+              <SelectGroup>
+                {selectableLevels.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        )}
+
+        {/* 7. Separate Repeat Controls: Loop Verse + Loop Selection */}
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
                 type="button"
-                variant={isRepeatActive ? "secondary" : "ghost"}
+                variant={hifzRepeat.ayahRepeat !== 0 ? "secondary" : "ghost"}
                 size="xs"
-                onClick={handleCycleRepeat}
-                aria-label={`التكرار: ${activeRepeat.tooltip}`}
+                onClick={() =>
+                  onSetHifzRepeat({
+                    ...hifzRepeat,
+                    ayahRepeat: nextRepeatValue(hifzRepeat.ayahRepeat),
+                  })
+                }
+                aria-label={`تكرار الآية: ${verseRepeatMeta.label}`}
                 className={cn(
                   "gap-1 tabular-nums",
-                  isRepeatActive && "text-primary",
+                  hifzRepeat.ayahRepeat !== 0 && "text-primary",
                 )}
               />
             }
           >
-            {hifzRepeat.ayahRepeat !== 0 ? (
-              <Repeat1Icon className="size-3.5" />
-            ) : (
-              <RepeatIcon className="size-3.5" />
-            )}
-            <span>{activeRepeat.badge}</span>
+            <Repeat1Icon className="size-3.5" />
+            <span>آية {verseRepeatMeta.badge}</span>
           </TooltipTrigger>
-          <TooltipContent side="bottom">{activeRepeat.tooltip}</TooltipContent>
+          <TooltipContent side="bottom">
+            تكرار الآية: {verseRepeatMeta.label}
+          </TooltipContent>
         </Tooltip>
 
-        {/* 7. Stop */}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant={hifzRepeat.rangeRepeat !== 0 ? "secondary" : "ghost"}
+                size="xs"
+                onClick={() =>
+                  onSetHifzRepeat({
+                    ...hifzRepeat,
+                    rangeRepeat: nextRepeatValue(hifzRepeat.rangeRepeat),
+                  })
+                }
+                aria-label={`تكرار النطاق: ${rangeRepeatMeta.label}`}
+                className={cn(
+                  "gap-1 tabular-nums",
+                  hifzRepeat.rangeRepeat !== 0 && "text-primary",
+                )}
+              />
+            }
+          >
+            <RepeatIcon className="size-3.5" />
+            <span>نطاق {rangeRepeatMeta.badge}</span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            تكرار النطاق: {rangeRepeatMeta.label}
+          </TooltipContent>
+        </Tooltip>
+
+        {/* 8. Stop */}
         <Tooltip>
           <TooltipTrigger
             render={

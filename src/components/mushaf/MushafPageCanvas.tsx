@@ -715,7 +715,7 @@ export function MushafPageCanvas({
     }
 
     // Audio player sync overlay: foreground text color (bright blue) without background bands.
-    if (audioOverlay?.active) {
+    if (audioOverlay?.active && audioOverlay.hasActiveMatch) {
       const pushStyleHandle = (handle: number) => {
         if (handle >= 0) {
           audioStyleHandlesRef.current.push(handle);
