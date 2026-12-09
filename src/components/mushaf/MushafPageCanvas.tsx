@@ -6,7 +6,13 @@ import {
   useState,
   type MouseEvent,
 } from "react";
-import { CanvasRenderer, Sel, type QvpPage, type QvpView } from "@quran.ws/engine";
+import {
+  CanvasRenderer,
+  LAYER,
+  Sel,
+  type QvpPage,
+  type QvpView,
+} from "@quran.ws/engine";
 import { AyahContextMenu } from "@/components/mushaf/AyahContextMenu";
 import { TajweedPageLegend } from "@/components/mushaf/TajweedLegendBar";
 import {
@@ -30,10 +36,12 @@ import {
   getQiraatRiwayahForMushaf,
   getQiraatWordRules,
   hasQiraatWordRules,
+  mapBaseLetterRangeToCodePoints,
 } from "@/lib/qiraat-tajweed";
 import {
   applyQiraatTajweedToPage,
   applyTajweedToPage,
+  ensurePageLettersAttached,
   findTajweedFamilyAtLetter,
   type AppliedTajweedSpan,
   type TajweedFamilyDef,
@@ -113,8 +121,7 @@ const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
 const TASMEE_MASK_BLOCK_COLOR = "#2A2622";
-const AUDIO_AYAH_BAND = "rgba(61, 153, 120, 0.14)";
-const AUDIO_WORD_BAND = "rgba(75, 181, 142, 0.30)";
+const AUDIO_ACTIVE_COLOR = "#00C8FF";
 
 function toAlphaHex(alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha));
@@ -244,7 +251,7 @@ export function MushafPageCanvas({
   const shineHandleRef = useRef<number | null>(null);
   const lastReportedFocusTokenRef = useRef<number | null>(null);
   const lastReportedTasmeeWordRef = useRef<string | null>(null);
-  const audioLetterStyleHandleRef = useRef<number | null>(null);
+  const audioStyleHandlesRef = useRef<number[]>([]);
   const tajweedHandlesRef = useRef<number[]>([]);
   const tajweedSpansRef = useRef<Map<number, AppliedTajweedSpan[]>>(new Map());
   const qiraatInlineAppliedRef = useRef<boolean>(false);
@@ -307,6 +314,16 @@ export function MushafPageCanvas({
     return () => {
       cancelled = true;
       const activePage = pageRef.current;
+      if (activePage && audioStyleHandlesRef.current.length > 0) {
+        for (const h of audioStyleHandlesRef.current) {
+          try {
+            activePage.removeStyle(h);
+          } catch {
+            // Ignore if the underlying WASM page was already disposed.
+          }
+        }
+      }
+      audioStyleHandlesRef.current = [];
       if (activePage && tajweedHandlesRef.current.length > 0) {
         for (const h of tajweedHandlesRef.current) {
           try {
@@ -428,6 +445,33 @@ export function MushafPageCanvas({
     };
   }, [status, safePage, activeMushafId, isTajweedEnabled, disabledTajweedFamilies]);
 
+  // Ensure letter data is attached during audio playback even when Tajweed is off.
+  useEffect(() => {
+    if (
+      status?.kind !== "ready" ||
+      status.page !== safePage ||
+      !audioOverlay?.active ||
+      isTajweedEnabled
+    ) {
+      return;
+    }
+    const page = pageRef.current;
+    if (!page || page.hasLetters()) {
+      return;
+    }
+    let cancelled = false;
+    void ensurePageLettersAttached(page, safePage, activeMushafId).then(
+      (attached) => {
+        if (!cancelled && attached && pageRef.current === page) {
+          setTajweedRevision((rev) => rev + 1);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [status, safePage, activeMushafId, audioOverlay?.active, isTajweedEnabled]);
+
   // Synchronously redraw whenever layout dimensions or highlight layers change.
   useEffect(() => {
     if (status?.kind !== "ready" || status.page !== safePage) {
@@ -475,9 +519,15 @@ export function MushafPageCanvas({
     page.clearHighlights();
     shineHandleRef.current = null;
     page.unmask();
-    if (audioLetterStyleHandleRef.current !== null) {
-      page.removeStyle(audioLetterStyleHandleRef.current);
-      audioLetterStyleHandleRef.current = null;
+    if (audioStyleHandlesRef.current.length > 0) {
+      for (const h of audioStyleHandlesRef.current) {
+        try {
+          page.removeStyle(h);
+        } catch {
+          // Ignore if already removed.
+        }
+      }
+      audioStyleHandlesRef.current = [];
     }
 
     // Layer 0: Subtle translucent tint (16.9% alpha) for bookmarked ayahs.
@@ -664,19 +714,18 @@ export function MushafPageCanvas({
       }
     }
 
-    // Audio player sync overlay: ayah band, active word band, and letter emphasis.
+    // Audio player sync overlay: foreground text color (bright blue) without background bands.
     if (audioOverlay?.active) {
-      for (const ayah of audioOverlay.displayAyahs) {
-        page.highlight(`${audioOverlay.surah}:${ayah}`, {
-          mode: "band",
-          band: AUDIO_AYAH_BAND,
-          radius: 4,
-          layer: 2,
-        });
-      }
+      const pushStyleHandle = (handle: number) => {
+        if (handle >= 0) {
+          audioStyleHandlesRef.current.push(handle);
+        }
+      };
 
       if (
         audioOverlay.exactTextMatch &&
+        activeMushafId === "hafs" &&
+        audioOverlay.level !== "ayah" &&
         audioOverlay.wordPosition !== null &&
         audioOverlay.displayAyahs.length > 0
       ) {
@@ -686,35 +735,52 @@ export function MushafPageCanvas({
           audioOverlay.wordPosition,
         );
         if (wordIdx >= 0) {
-          page.highlight([wordIdx], {
-            mode: "band",
-            band: AUDIO_WORD_BAND,
-            radius: 4,
-            layer: 3,
-          });
-
           if (
             (audioOverlay.level === "letter" ||
               audioOverlay.level === "phoneme") &&
             audioOverlay.letterIndex !== null &&
-            audioOverlay.letterIndex > 0 &&
+            audioOverlay.letterIndex >= 1 &&
             page.hasLetters()
           ) {
             try {
-              const handle = page.style(
-                Sel.wordChars(
-                  wordIdx,
-                  audioOverlay.letterIndex - 1,
-                  audioOverlay.letterIndex,
-                ),
-                "#6EE7B7",
+              const qpc = page.wordForm(wordIdx, "qpc");
+              const cpRange = qpc
+                ? mapBaseLetterRangeToCodePoints(
+                    qpc,
+                    audioOverlay.letterIndex,
+                    audioOverlay.letterIndex,
+                  )
+                : null;
+              const from = cpRange ? cpRange.from : 0;
+              const to = cpRange ? cpRange.to : 999;
+              pushStyleHandle(
+                page.style(Sel.wordChars(wordIdx, from, to), AUDIO_ACTIVE_COLOR, {
+                  ms: 0,
+                  layer: LAYER.HIGHLIGHT,
+                }),
               );
-              if (handle >= 0) {
-                audioLetterStyleHandleRef.current = handle;
-              }
             } catch {
-              // Letter emphasis is best-effort; the next render reapplies it.
+              // Best-effort; next render reapplies.
             }
+          } else {
+            pushStyleHandle(
+              page.style(Sel.wordChars(wordIdx, 0, 999), AUDIO_ACTIVE_COLOR, {
+                ms: 0,
+                layer: LAYER.HIGHLIGHT,
+              }),
+            );
+          }
+        }
+      } else if (audioOverlay.displayAyahs.length > 0) {
+        const targetAyahSet = new Set(audioOverlay.displayAyahs);
+        for (const w of page.words) {
+          if (w.surah === audioOverlay.surah && targetAyahSet.has(w.ayah)) {
+            pushStyleHandle(
+              page.style(Sel.wordChars(w.index, 0, 999), AUDIO_ACTIVE_COLOR, {
+                ms: 0,
+                layer: LAYER.HIGHLIGHT,
+              }),
+            );
           }
         }
       }

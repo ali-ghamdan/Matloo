@@ -940,15 +940,12 @@ function App() {
 
         <AudioPlayerHud
           status={audioPlayer.status}
+          isBuffering={audioPlayer.isBuffering}
           recitation={audioPlayer.recitation}
           range={audioPlayer.range}
           hifzRepeat={audioPlayer.hifzRepeat}
-          autoFollow={audioPlayer.autoFollow}
           currentSurah={audioPlayer.currentSurah}
           currentAyah={audioPlayer.currentAyah}
-          currentTimeMs={audioPlayer.currentTimeMs}
-          durationMs={audioPlayer.durationMs}
-          mushafHighlight={audioPlayer.mushafHighlight}
           errorMessage={audioPlayer.errorMessage}
           onStartPlayback={(nextRange) =>
             void audioPlayer.startPlayback(nextRange)
@@ -958,11 +955,8 @@ function App() {
           onStop={audioPlayer.stop}
           onNextAyah={() => void audioPlayer.nextAyah()}
           onPrevAyah={() => void audioPlayer.prevAyah()}
-          onNextSurah={() => void audioPlayer.nextSurah()}
-          onPrevSurah={() => void audioPlayer.prevSurah()}
           onSetRange={audioPlayer.setRange}
           onSetHifzRepeat={audioPlayer.setHifzRepeat}
-          onSetAutoFollow={audioPlayer.setAutoFollow}
           onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
           onDismissError={audioPlayer.clearError}
         />
