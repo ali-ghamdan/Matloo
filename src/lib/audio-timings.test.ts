@@ -16,14 +16,14 @@ test("getTimingLevelPriority puts phoneme first only for Hafs", () => {
     "word",
     "ayah",
   ]);
-  assert.deepEqual(getTimingLevelPriority(false), ["letter", "word", "ayah"]);
+  assert.deepEqual(getTimingLevelPriority(false), ["ayah"]);
 });
 
 test("resolveBestAvailableTimingLevel falls back cleanly", () => {
   assert.equal(resolveBestAvailableTimingLevel(["ayah", "word"], true), "word");
   assert.equal(
     resolveBestAvailableTimingLevel(["ayah", "word", "letter", "phoneme"], false),
-    "letter",
+    "ayah",
   );
 });
 

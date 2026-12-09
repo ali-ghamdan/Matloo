@@ -724,6 +724,7 @@ export function MushafPageCanvas({
 
       if (
         audioOverlay.exactTextMatch &&
+        activeMushafId === "hafs" &&
         audioOverlay.level !== "ayah" &&
         audioOverlay.wordPosition !== null &&
         audioOverlay.displayAyahs.length > 0

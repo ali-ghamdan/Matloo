@@ -59,7 +59,7 @@ export function getTimingLevelPriority(
 ): readonly TimingLevel[] {
   return isHafsRecitation
     ? ["phoneme", "letter", "word", "ayah"]
-    : ["letter", "word", "ayah"];
+    : ["ayah"];
 }
 
 export function resolveBestAvailableTimingLevel(
@@ -67,12 +67,11 @@ export function resolveBestAvailableTimingLevel(
   isHafsRecitation: boolean,
   preferredLevel?: TimingLevel,
 ): TimingLevel {
+  if (!isHafsRecitation) {
+    return "ayah";
+  }
   const set = new Set(availableLevels);
-  if (
-    preferredLevel &&
-    set.has(preferredLevel) &&
-    (isHafsRecitation || preferredLevel !== "phoneme")
-  ) {
+  if (preferredLevel && set.has(preferredLevel)) {
     return preferredLevel;
   }
   for (const level of getTimingLevelPriority(isHafsRecitation)) {

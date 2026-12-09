@@ -463,8 +463,10 @@ export function AudioPlayerHud({
 
         <div className="h-4 w-px bg-border" />
 
-        {/* 6. Highlighting Granularity (phoneme / letter / word / ayah) */}
-        {selectableLevels.length > 0 && (
+        {/* 6. Highlighting Granularity (phoneme / letter / word / ayah for Hafs only) */}
+        {isHafsRecitation &&
+          activeMushafId === "hafs" &&
+          selectableLevels.length > 0 && (
           <Select
             value={effectiveTimingLevel}
             onValueChange={(val) => {
