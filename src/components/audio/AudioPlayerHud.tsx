@@ -45,7 +45,8 @@ export interface AudioPlayerHudProps {
   recitation: RecitationItem | null;
   range: AudioPlaybackRange | null;
   hifzRepeat: AudioHifzRepeat;
-  preferredTimingLevel: TimingLevel;
+  isHafsRecitation: boolean;
+  effectiveTimingLevel: TimingLevel;
   availableTimingLevels: readonly TimingLevel[];
   currentSurah: number;
   currentAyah: number;
@@ -75,6 +76,7 @@ const TIMING_LEVEL_OPTIONS: readonly { value: TimingLevel; label: string }[] = [
   { value: "phoneme", label: "فونيم" },
   { value: "letter", label: "حرف" },
   { value: "word", label: "كلمة" },
+  { value: "ayah", label: "آية" },
 ];
 
 function getRepeatMeta(value: number) {
@@ -101,7 +103,8 @@ export function AudioPlayerHud({
   recitation,
   range,
   hifzRepeat,
-  preferredTimingLevel,
+  isHafsRecitation,
+  effectiveTimingLevel,
   availableTimingLevels,
   currentSurah,
   currentAyah,
@@ -200,11 +203,13 @@ export function AudioPlayerHud({
 
   const verseRepeatMeta = getRepeatMeta(hifzRepeat.ayahRepeat);
   const rangeRepeatMeta = getRepeatMeta(hifzRepeat.rangeRepeat);
-  const selectableLevels = TIMING_LEVEL_OPTIONS.filter((opt) =>
-    availableTimingLevels.includes(opt.value),
+  const selectableLevels = TIMING_LEVEL_OPTIONS.filter(
+    (opt) =>
+      availableTimingLevels.includes(opt.value) &&
+      (isHafsRecitation || opt.value !== "phoneme"),
   );
   const activeTimingLabel =
-    TIMING_LEVEL_OPTIONS.find((opt) => opt.value === preferredTimingLevel)
+    TIMING_LEVEL_OPTIONS.find((opt) => opt.value === effectiveTimingLevel)
       ?.label ?? "فونيم";
 
   return (
@@ -458,12 +463,17 @@ export function AudioPlayerHud({
 
         <div className="h-4 w-px bg-border" />
 
-        {/* 6. Highlighting Granularity (phoneme / letter / word) */}
-        {activeMushafId === "hafs" && selectableLevels.length > 0 && (
+        {/* 6. Highlighting Granularity (phoneme / letter / word / ayah) */}
+        {selectableLevels.length > 0 && (
           <Select
-            value={preferredTimingLevel}
+            value={effectiveTimingLevel}
             onValueChange={(val) => {
-              if (val === "phoneme" || val === "letter" || val === "word") {
+              if (
+                val === "phoneme" ||
+                val === "letter" ||
+                val === "word" ||
+                val === "ayah"
+              ) {
                 onSetTimingLevel(val);
               }
             }}

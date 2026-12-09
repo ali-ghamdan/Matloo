@@ -91,7 +91,12 @@ const REMOTE_TIER_FALLBACK_ORDER: readonly AudioQualityTier[] = [
 function readStoredTimingLevel(): TimingLevel {
   if (typeof window === "undefined") return "phoneme";
   const raw = window.localStorage.getItem(TIMING_LEVEL_PREF_KEY);
-  if (raw === "phoneme" || raw === "letter" || raw === "word") {
+  if (
+    raw === "phoneme" ||
+    raw === "letter" ||
+    raw === "word" ||
+    raw === "ayah"
+  ) {
     return raw;
   }
   return "phoneme";
@@ -1025,6 +1030,15 @@ export function useAudioPlayer(options: {
         }
       : null;
 
+  const isHafsRecitation = recitation
+    ? isHafsRiwayahCode(recitation.riwayahCode)
+    : activeMushafId === "hafs";
+  const effectiveTimingLevel = resolveBestAvailableTimingLevel(
+    availableTimingLevels,
+    isHafsRecitation,
+    preferredTimingLevel,
+  );
+
   return {
     status,
     recitations,
@@ -1039,6 +1053,8 @@ export function useAudioPlayer(options: {
     activeMatch,
     preferredTimingLevel,
     availableTimingLevels,
+    isHafsRecitation,
+    effectiveTimingLevel,
     isBuffering,
     mushafHighlight,
     errorMessage,
