@@ -260,14 +260,24 @@ export function RecitationsResourceTab({
     });
   }, [recitations, searchQuery]);
 
-  const tierFor = (code: string): AudioQualityTier => tiers[code] ?? "original";
+  const tierFor = (item: CachedRecitationDto): AudioQualityTier => {
+    if (tiers[item.code]) return tiers[item.code];
+    try {
+      const parsed = JSON.parse(item.audioJson) as { files?: Record<string, string> };
+      if (parsed.files?.opus_48) return "opus_48";
+      if (parsed.files?.mp3_64) return "mp3_64";
+    } catch {
+      // fallback below
+    }
+    return "original";
+  };
 
   const handleTierChange = (code: string, value: AudioQualityTier) => {
     setTiers((prev) => ({ ...prev, [code]: value }));
   };
 
   const handleDownload = async (item: CachedRecitationDto) => {
-    const tier = tierFor(item.code);
+    const tier = tierFor(item);
     const key = keyFor(item.code, tier);
     setBusyKey(key);
     setErrorMessage(null);
@@ -293,14 +303,14 @@ export function RecitationsResourceTab({
 
   const handlePause = async (item: CachedRecitationDto) => {
     try {
-      await audioPauseRecitationDownload(item.code, tierFor(item.code));
+      await audioPauseRecitationDownload(item.code, tierFor(item));
     } catch {
       // Ignore if the download already ended.
     }
   };
 
   const handleCancel = async (item: CachedRecitationDto) => {
-    const tier = tierFor(item.code);
+    const tier = tierFor(item);
     const key = keyFor(item.code, tier);
     setBusyKey(key);
     try {
@@ -317,7 +327,7 @@ export function RecitationsResourceTab({
   };
 
   const handleDelete = async (item: CachedRecitationDto) => {
-    const tier = tierFor(item.code);
+    const tier = tierFor(item);
     const key = keyFor(item.code, tier);
     setBusyKey(key);
     try {
@@ -383,7 +393,7 @@ export function RecitationsResourceTab({
         )}
 
         {filtered.map((item) => {
-          const tier = tierFor(item.code);
+          const tier = tierFor(item);
           const key = keyFor(item.code, tier);
           const offlineRow = offlineByKey.get(key);
           const itemProgress = progress[key];

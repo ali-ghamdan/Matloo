@@ -16,6 +16,7 @@ import {
 import {
   isHafsRiwayahCode,
   mapRecitationAyahToDisplayAyahs,
+  mapRiwayahCodeToMushafId,
 } from "@/lib/audio-riwayah";
 import {
   audioGetPrefs,
@@ -30,9 +31,9 @@ import {
   type CachedSurahFileDto,
 } from "@/lib/ipc";
 import {
-  buildSurahAudioUrl,
   parseAudioTemplateJson,
   parseCoverageJson,
+  pickLowestSizeAudioUrl,
   type RecitationItem,
   type TimingLevel,
 } from "@/lib/mp3quran";
@@ -118,6 +119,7 @@ export function useAudioPlayer(options: {
   const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
   const [durationMs, setDurationMs] = useState<number>(0);
   const [activeMatch, setActiveMatch] = useState<ActiveTimingMatch | null>(null);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -128,6 +130,7 @@ export function useAudioPlayer(options: {
   const rangeRepeatDoneRef = useRef<number>(0);
   const lastAyahSeenRef = useRef<number>(0);
   const lastJumpedPageAyahRef = useRef<string>("");
+  const lastMetadataKeyRef = useRef<string>("");
 
   const statusRef = useRef(status);
   const rangeRef = useRef(range);
@@ -258,7 +261,11 @@ export function useAudioPlayer(options: {
       };
 
       const localUrl = await audioResolveLocalSurahUrl(rec.code, surah);
-      const remoteUrl = buildSurahAudioUrl(rec.audio, surah, "original");
+      const remoteUrl = pickLowestSizeAudioUrl(
+        surahMeta?.filesJson,
+        rec.audio,
+        surah,
+      );
       const srcUrl = localUrl ?? remoteUrl;
       if (!srcUrl) {
         throw new Error("تعذر تحديد رابط الصوت لهذه السورة.");
@@ -397,8 +404,15 @@ export function useAudioPlayer(options: {
     trackRef.current = null;
     ayahTimingsRef.current = [];
     setActiveMatch(null);
+    setIsBuffering(false);
     setCurrentTimeMs(0);
     setDurationMs(0);
+    lastMetadataKeyRef.current = "";
+    const mediaSession = getMediaSession();
+    if (mediaSession) {
+      mediaSession.metadata = null;
+      mediaSession.playbackState = "none";
+    }
     setStatus("closed");
   }, []);
 
@@ -617,11 +631,26 @@ export function useAudioPlayer(options: {
       setStatus("ended");
     };
 
+    const handleWaiting = () => setIsBuffering(true);
+    const handleReady = () => setIsBuffering(false);
+
     audio.addEventListener("timeupdate", handleTimeUpdate);
     audio.addEventListener("ended", handleEnded);
+    audio.addEventListener("waiting", handleWaiting);
+    audio.addEventListener("loadstart", handleWaiting);
+    audio.addEventListener("canplay", handleReady);
+    audio.addEventListener("playing", handleReady);
+    audio.addEventListener("pause", handleReady);
+    audio.addEventListener("error", handleReady);
     return () => {
       audio.removeEventListener("timeupdate", handleTimeUpdate);
       audio.removeEventListener("ended", handleEnded);
+      audio.removeEventListener("waiting", handleWaiting);
+      audio.removeEventListener("loadstart", handleWaiting);
+      audio.removeEventListener("canplay", handleReady);
+      audio.removeEventListener("playing", handleReady);
+      audio.removeEventListener("pause", handleReady);
+      audio.removeEventListener("error", handleReady);
     };
   }, [ensureAudioElement, jumpToAyahInCurrentOrAdjacentSurah, onJumpToAyah]);
 
@@ -629,8 +658,13 @@ export function useAudioPlayer(options: {
     if ((status !== "playing" && status !== "paused") || !recitation) {
       return;
     }
+    const metadataKey = `${recitation.code}:${currentSurah}:${durationMs > 0 ? durationMs : 0}`;
+    if (lastMetadataKeyRef.current === metadataKey) {
+      return;
+    }
+    lastMetadataKeyRef.current = metadataKey;
     const surahMeta = SURAHS.find((s) => s.number === currentSurah);
-    const title = `سورة ${surahMeta?.nameAr ?? currentSurah} — آية ${currentAyah}`;
+    const title = `سورة ${surahMeta?.nameAr ?? currentSurah}`;
     const mediaSession = getMediaSession();
     if (mediaSession && typeof MediaMetadata !== "undefined") {
       mediaSession.metadata = new MediaMetadata({
@@ -651,7 +685,7 @@ export function useAudioPlayer(options: {
         durationMs: durationMs > 0 ? durationMs : null,
       }).catch(() => {});
     }
-  }, [recitation, currentSurah, currentAyah, durationMs, status]);
+  }, [recitation, currentSurah, durationMs, status]);
 
   useEffect(() => {
     const mediaSession = getMediaSession();
@@ -776,10 +810,11 @@ export function useAudioPlayer(options: {
         )
       : [];
 
+  const recitationMushafId = recitation
+    ? mapRiwayahCodeToMushafId(recitation.riwayahCode)
+    : null;
   const exactTextMatch = Boolean(
-    recitation &&
-      activeMushafId ===
-        (isHafsRiwayahCode(recitation.riwayahCode) ? "hafs" : activeMushafId),
+    recitationMushafId && recitationMushafId === activeMushafId,
   );
 
   const mushafHighlight: AudioMushafHighlight | null =
@@ -809,6 +844,7 @@ export function useAudioPlayer(options: {
     currentTimeMs,
     durationMs,
     activeMatch,
+    isBuffering,
     mushafHighlight,
     errorMessage,
     clearError,

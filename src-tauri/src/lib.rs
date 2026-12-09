@@ -103,13 +103,8 @@ pub fn run() {
                     });
                 }
 
-                if let Some(controls) = media_controls::init_media_controls(app.handle(), &window)
-                {
-                    let media_state = app.state::<media_controls::MediaControlsState>();
-                    if let Ok(mut guard) = media_state.0.lock() {
-                        *guard = Some(controls);
-                    }
-                }
+                let media_state = app.state::<media_controls::MediaControlsState>();
+                media_controls::register_app_handle(&media_state, app.handle().clone());
             }
 
             Ok(())

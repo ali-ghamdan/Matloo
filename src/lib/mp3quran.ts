@@ -70,10 +70,72 @@ export function parseAudioTemplateJson(raw: string): RecitationAudioTemplate {
   }
 }
 
+const LOWEST_SIZE_TIER_ORDER: readonly AudioQualityTier[] = [
+  "opus_48",
+  "mp3_64",
+  "original",
+];
+
+export function parseSurahFilesJson(raw: string | null | undefined): SurahFilesMap {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    return parsed as SurahFilesMap;
+  } catch {
+    return {};
+  }
+}
+
+export function pickLowestSizeTierFromFiles(
+  files: SurahFilesMap,
+): AudioQualityTier {
+  let bestTier: AudioQualityTier | null = null;
+  let bestBytes = Number.POSITIVE_INFINITY;
+
+  for (const tier of LOWEST_SIZE_TIER_ORDER) {
+    const info = files[tier];
+    if (info && typeof info.bytes === "number" && info.bytes > 0) {
+      if (info.bytes < bestBytes) {
+        bestBytes = info.bytes;
+        bestTier = tier;
+      }
+    }
+  }
+
+  if (bestTier) {
+    return bestTier;
+  }
+  for (const tier of LOWEST_SIZE_TIER_ORDER) {
+    if (files[tier]?.url) {
+      return tier;
+    }
+  }
+  return "original";
+}
+
+export function pickLowestSizeAudioUrl(
+  filesJson: string | null | undefined,
+  template: RecitationAudioTemplate,
+  surah: number,
+): string | null {
+  const files = parseSurahFilesJson(filesJson);
+  const tier = pickLowestSizeTierFromFiles(files);
+  if (files[tier]?.url) {
+    return files[tier].url;
+  }
+  for (const fallbackTier of LOWEST_SIZE_TIER_ORDER) {
+    if (template.files[fallbackTier]) {
+      return buildSurahAudioUrl(template, surah, fallbackTier);
+    }
+  }
+  return buildSurahAudioUrl(template, surah, "original");
+}
+
 export function buildSurahAudioUrl(
   template: RecitationAudioTemplate,
   surah: number,
-  tier: AudioQualityTier = "original",
+  tier: AudioQualityTier = "opus_48",
 ): string | null {
   const pattern = template.files[tier] ?? template.files.original;
   if (!template.base || !pattern) {

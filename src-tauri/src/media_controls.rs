@@ -5,7 +5,7 @@ use serde::Serialize;
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::error::AppError;
 
@@ -17,15 +17,22 @@ pub struct MediaControlActionPayload {
     pub action: String,
 }
 
-pub struct MediaControlsState(pub Mutex<Option<MediaControls>>);
+#[derive(Default)]
+pub struct MediaControlsInner {
+    app: Option<AppHandle>,
+    controls: Option<MediaControls>,
+}
 
-impl Default for MediaControlsState {
-    fn default() -> Self {
-        Self(Mutex::new(None))
+#[derive(Default)]
+pub struct MediaControlsState(pub Mutex<MediaControlsInner>);
+
+pub fn register_app_handle(state: &MediaControlsState, app: AppHandle) {
+    if let Ok(mut guard) = state.0.lock() {
+        guard.app = Some(app);
     }
 }
 
-pub fn init_media_controls(app: &AppHandle, window: &WebviewWindow) -> Option<MediaControls> {
+fn create_media_controls(app: &AppHandle, window: &WebviewWindow) -> Option<MediaControls> {
     #[cfg(target_os = "windows")]
     let hwnd = window
         .hwnd()
@@ -77,6 +84,16 @@ pub fn init_media_controls(app: &AppHandle, window: &WebviewWindow) -> Option<Me
     Some(controls)
 }
 
+fn ensure_controls(inner: &mut MediaControlsInner) -> Option<&mut MediaControls> {
+    if inner.controls.is_none()
+        && let Some(ref app) = inner.app
+        && let Some(window) = app.webview_windows().into_values().next()
+    {
+        inner.controls = create_media_controls(app, &window);
+    }
+    inner.controls.as_mut()
+}
+
 pub fn update_metadata(
     state: &MediaControlsState,
     title: &str,
@@ -86,7 +103,7 @@ pub fn update_metadata(
     duration_ms: Option<u64>,
 ) -> Result<(), AppError> {
     let mut guard = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
-    let Some(controls) = guard.as_mut() else {
+    let Some(controls) = ensure_controls(&mut guard) else {
         return Ok(());
     };
 
@@ -109,7 +126,16 @@ pub fn update_playback(
     position_ms: Option<u64>,
 ) -> Result<(), AppError> {
     let mut guard = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
-    let Some(controls) = guard.as_mut() else {
+
+    if playback_state != "playing" && playback_state != "paused" {
+        if let Some(mut controls) = guard.controls.take() {
+            let _ = controls.set_playback(MediaPlayback::Stopped);
+            drop(controls);
+        }
+        return Ok(());
+    }
+
+    let Some(controls) = ensure_controls(&mut guard) else {
         return Ok(());
     };
 
