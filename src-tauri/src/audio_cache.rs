@@ -77,6 +77,14 @@ pub struct OfflineRecitationDto {
     pub status: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineSurahStatusDto {
+    pub surah: u16,
+    pub status: String,
+    pub bytes: u64,
+}
+
 pub fn init_audio_cache_db(db_path: &Path) -> Result<Connection, AppError> {
     if let Some(parent) = db_path.parent() {
         fs::create_dir_all(parent)?;
@@ -148,6 +156,15 @@ pub fn init_audio_cache_db(db_path: &Path) -> Result<Connection, AppError> {
             status TEXT NOT NULL,
             updated_at INTEGER NOT NULL,
             PRIMARY KEY (recitation_code, tier)
+        );
+        CREATE TABLE IF NOT EXISTS offline_surahs (
+            recitation_code TEXT NOT NULL,
+            tier TEXT NOT NULL,
+            surah INTEGER NOT NULL,
+            bytes INTEGER NOT NULL DEFAULT 0,
+            ext TEXT NOT NULL DEFAULT 'mp3',
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (recitation_code, tier, surah)
         );",
     )?;
     Ok(conn)
@@ -402,6 +419,88 @@ pub fn delete_offline_recitation(
     Ok(())
 }
 
+pub fn upsert_offline_surah(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+    surah: u16,
+    bytes: u64,
+    ext: &str,
+) -> Result<(), AppError> {
+    let now = unix_timestamp_secs();
+    conn.execute(
+        "INSERT INTO offline_surahs (recitation_code, tier, surah, bytes, ext, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(recitation_code, tier, surah) DO UPDATE SET
+             bytes = excluded.bytes,
+             ext = excluded.ext,
+             updated_at = excluded.updated_at",
+        params![recitation_code, tier, surah, bytes as i64, ext, now],
+    )?;
+    Ok(())
+}
+
+pub fn list_offline_surahs(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<Vec<(u16, u64, String)>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT surah, bytes, ext FROM offline_surahs
+         WHERE recitation_code = ?1 AND tier = ?2
+         ORDER BY surah ASC",
+    )?;
+    let rows = stmt.query_map(params![recitation_code, tier], |row| {
+        Ok((
+            row.get::<_, u16>(0)?,
+            row.get::<_, i64>(1)?.max(0) as u64,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+pub fn delete_offline_surah_rows(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<(), AppError> {
+    conn.execute(
+        "DELETE FROM offline_surahs WHERE recitation_code = ?1 AND tier = ?2",
+        params![recitation_code, tier],
+    )?;
+    Ok(())
+}
+
+pub fn delete_recitation_timings_if_unused(
+    conn: &Connection,
+    recitation_code: &str,
+) -> Result<bool, AppError> {
+    let recitation_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM offline_recitations WHERE recitation_code = ?1",
+        params![recitation_code],
+        |row| row.get(0),
+    )?;
+    let surah_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM offline_surahs WHERE recitation_code = ?1",
+        params![recitation_code],
+        |row| row.get(0),
+    )?;
+    if recitation_count != 0 || surah_count != 0 {
+        return Ok(false);
+    }
+    conn.execute(
+        "DELETE FROM timings_cache WHERE recitation_code = ?1",
+        params![recitation_code],
+    )?;
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,6 +533,41 @@ mod tests {
             .expect("timings row");
         assert!(cached.complete);
         assert_eq!(cached.payload_json, "[[1,0,5000]]");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offline_surahs_and_timings_cleanup_when_unused() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("matloo_audio_cache_test_surahs_{nanos}"));
+        let db_path = dir.join("audio_cache.db");
+        let conn = init_audio_cache_db(&db_path).expect("init audio_cache.db");
+
+        let code = "mahmoud-husary/r1";
+        upsert_cached_timings(&conn, code, 1, "ayah", true, "[[1,0,5000]]").unwrap();
+        upsert_offline_recitation(&conn, code, "original", 1, 100, "partial").unwrap();
+        upsert_offline_recitation(&conn, code, "mp3_64", 1, 80, "partial").unwrap();
+        upsert_offline_surah(&conn, code, "original", 1, 100, "mp3").unwrap();
+        upsert_offline_surah(&conn, code, "mp3_64", 1, 80, "mp3").unwrap();
+
+        let rows = list_offline_surahs(&conn, code, "original").unwrap();
+        assert_eq!(rows, vec![(1, 100, "mp3".to_string())]);
+
+        // Removing one tier: other tier still offline -> timings preserved.
+        delete_offline_surah_rows(&conn, code, "original").unwrap();
+        delete_offline_recitation(&conn, code, "original").unwrap();
+        assert!(!delete_recitation_timings_if_unused(&conn, code).unwrap());
+        assert!(get_cached_timings(&conn, code, 1, "ayah").unwrap().is_some());
+
+        // Removing last tier: timings deleted.
+        delete_offline_surah_rows(&conn, code, "mp3_64").unwrap();
+        delete_offline_recitation(&conn, code, "mp3_64").unwrap();
+        assert!(delete_recitation_timings_if_unused(&conn, code).unwrap());
+        assert!(get_cached_timings(&conn, code, 1, "ayah").unwrap().is_none());
 
         let _ = fs::remove_dir_all(&dir);
     }

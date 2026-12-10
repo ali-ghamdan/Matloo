@@ -25,6 +25,7 @@ import {
   mapRiwayahAyahToHafs,
 } from "@/lib/qiraat-map";
 import {
+  audioDownloadSurah,
   audioGetPrefs,
   audioGetRecitationSurahs,
   audioGetSurahTimings,
@@ -220,6 +221,13 @@ export function useAudioPlayer(options: {
   const [trackLevel, setTrackLevel] = useState<TimingLevel>("ayah");
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isCurrentSurahLocal, setIsCurrentSurahLocal] = useState<boolean>(false);
+  const [isDownloadingSurah, setIsDownloadingSurah] = useState<boolean>(false);
+  const [offlineDownloadTarget, setOfflineDownloadTarget] = useState<{
+    recitationCode: string;
+    surah: number;
+    tier: AudioQualityTier;
+  } | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const trackRef = useRef<SurahTimingsTrack | null>(null);
@@ -340,12 +348,15 @@ export function useAudioPlayer(options: {
     async (rec: RecitationItem, surah: number, seekToAyah?: number) => {
       setStatus("loading");
       setErrorMessage(null);
+      setOfflineDownloadTarget(null);
       trackRef.current = null;
       ayahTimingsRef.current = [];
       lastAyahSeenRef.current = 0;
       setActiveMatch(null);
 
       const localUrl = await audioResolveLocalSurahUrl(rec.code, surah);
+      setIsCurrentSurahLocal(localUrl !== null);
+      isLocalSourceRef.current = localUrl !== null;
 
       const surahFilesPromise = surahCacheRef.current.has(rec.code)
         ? Promise.resolve(surahCacheRef.current.get(rec.code)!)
@@ -358,8 +369,24 @@ export function useAudioPlayer(options: {
 
       const [surahFiles, ayahDto] = await Promise.all([
         surahFilesPromise.catch(() => [] as CachedSurahFileDto[]),
-        ayahDtoPromise,
+        ayahDtoPromise.catch(() => null),
       ]);
+
+      if (!ayahDto && localUrl === null) {
+        const preferredTier: AudioQualityTier = rec.audio.files.opus_48
+          ? "opus_48"
+          : rec.audio.files.mp3_64
+            ? "mp3_64"
+            : "original";
+        setOfflineDownloadTarget({
+          recitationCode: rec.code,
+          surah,
+          tier: preferredTier,
+        });
+        throw new Error(
+          "تعذر الاتصال لجلب بيانات السورة. يمكنك تنزيلها للاستماع دون إنترنت.",
+        );
+      }
 
       setCurrentSurah(surah);
 
@@ -390,14 +417,16 @@ export function useAudioPlayer(options: {
         preferredTimingLevelRef.current,
       );
 
-      const ayahTimings = parseAyahTimingsPayload(ayahDto.payloadJson);
+      const ayahTimings = ayahDto
+        ? parseAyahTimingsPayload(ayahDto.payloadJson)
+        : [];
       ayahTimingsRef.current = ayahTimings;
 
       let chosenLevel: TimingLevel = "ayah";
       let detailEntries = ayahTimings as SurahTimingsTrack["detailEntries"];
-      let complete = ayahDto.complete;
+      let complete = ayahDto?.complete ?? false;
 
-      if (bestLevel !== "ayah") {
+      if (bestLevel !== "ayah" && ayahDto !== null) {
         try {
           const detailDto = await audioGetSurahTimings(
             rec.code,
@@ -556,6 +585,20 @@ export function useAudioPlayer(options: {
           setStatus("playing");
         }
       } catch (err) {
+        if (!isLocalSourceRef.current) {
+          const preferredTier: AudioQualityTier = rec.audio.files.opus_48
+            ? "opus_48"
+            : rec.audio.files.mp3_64
+              ? "mp3_64"
+              : "original";
+          setOfflineDownloadTarget((prev) =>
+            prev ?? {
+              recitationCode: rec.code,
+              surah: activeRange.startSurah,
+              tier: preferredTier,
+            },
+          );
+        }
         setErrorMessage(
           err instanceof Error ? err.message : "تعذر تشغيل التلاوة.",
         );
@@ -563,6 +606,49 @@ export function useAudioPlayer(options: {
       }
     },
     [ensureAudioElement, loadCatalogueAndPrefs, loadSurahMediaAndTimings],
+  );
+
+  const downloadCurrentSurah = useCallback(
+    async (target?: {
+      recitationCode: string;
+      surah: number;
+      tier: AudioQualityTier;
+    }) => {
+      const rec = recitationRef.current;
+      const resolved =
+        target ??
+        offlineDownloadTarget ??
+        (rec
+          ? {
+              recitationCode: rec.code,
+              surah: currentSurah,
+              tier: (rec.audio.files.opus_48
+                ? "opus_48"
+                : rec.audio.files.mp3_64
+                  ? "mp3_64"
+                  : "original") as AudioQualityTier,
+            }
+          : null);
+      if (!resolved || !isTauri()) return;
+      setIsDownloadingSurah(true);
+      try {
+        await audioDownloadSurah(
+          resolved.recitationCode,
+          resolved.surah,
+          resolved.tier,
+        );
+        setOfflineDownloadTarget(null);
+        setErrorMessage(null);
+        setIsCurrentSurahLocal(true);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "تعذر تنزيل السورة حالياً.",
+        );
+      } finally {
+        setIsDownloadingSurah(false);
+      }
+    },
+    [currentSurah, offlineDownloadTarget],
   );
 
   const setRange = useCallback((nextRange: AudioPlaybackRange) => {
@@ -1323,6 +1409,10 @@ export function useAudioPlayer(options: {
     isBuffering,
     mushafHighlight,
     errorMessage,
+    isCurrentSurahLocal,
+    isDownloadingSurah,
+    offlineDownloadTarget,
+    downloadCurrentSurah,
     clearError,
     openConfigurator,
     startPlayback,

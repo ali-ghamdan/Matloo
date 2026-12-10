@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   AlertCircleIcon,
+  ArrowDownToLineIcon,
   ArrowLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -51,6 +52,10 @@ export interface AudioPlayerHudProps {
   currentSurah: number;
   currentAyah: number;
   errorMessage: string | null;
+  isCurrentSurahLocal?: boolean;
+  isDownloadingSurah?: boolean;
+  hasOfflineDownloadTarget?: boolean;
+  onDownloadCurrentSurah?: () => void;
   onStartPlayback: (range: AudioPlaybackRange) => void;
   onPause: () => void;
   onResume: () => void;
@@ -109,6 +114,10 @@ export function AudioPlayerHud({
   currentSurah,
   currentAyah,
   errorMessage,
+  isCurrentSurahLocal,
+  isDownloadingSurah,
+  hasOfflineDownloadTarget,
+  onDownloadCurrentSurah,
   onStartPlayback,
   onPause,
   onResume,
@@ -226,6 +235,23 @@ export function AudioPlayerHud({
         >
           <AlertCircleIcon className="size-3.5 shrink-0" />
           <span>{errorMessage}</span>
+          {hasOfflineDownloadTarget && onDownloadCurrentSurah && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={isDownloadingSurah}
+              onClick={onDownloadCurrentSurah}
+              className="shrink-0 gap-1"
+            >
+              {isDownloadingSurah ? (
+                <Loader2Icon className="animate-spin" />
+              ) : (
+                <ArrowDownToLineIcon />
+              )}
+              تنزيل السورة
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -343,6 +369,32 @@ export function AudioPlayerHud({
           </TooltipTrigger>
           <TooltipContent side="bottom">الآية التالية</TooltipContent>
         </Tooltip>
+
+        {recitation && !isCurrentSurahLocal && onDownloadCurrentSurah && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={isDownloadingSurah}
+                  onClick={onDownloadCurrentSurah}
+                  aria-label="تنزيل السورة الحالية للاستماع دون إنترنت"
+                />
+              }
+            >
+              {isDownloadingSurah ? (
+                <Loader2Icon className="animate-spin" />
+              ) : (
+                <ArrowDownToLineIcon />
+              )}
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              تنزيل السورة الحالية للاستماع دون إنترنت
+            </TooltipContent>
+          </Tooltip>
+        )}
 
         <div className="h-4 w-px bg-border" />
 

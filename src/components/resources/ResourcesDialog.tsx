@@ -62,6 +62,7 @@ const DEFAULT_MANIFEST_URL =
 export interface ResourcesDialogProps {
   open: boolean;
   initialTab?: ResourceTab;
+  currentSurah?: number;
   activeMushafId: string;
   tasmeeModelStatus: ModelStatus;
   tasmeeDownloadProgress: TajweedDownloadProgress | null;
@@ -114,6 +115,7 @@ function resourceKey(type: string, id: string): string {
 export function ResourcesDialog({
   open,
   initialTab = "mushaf",
+  currentSurah = 1,
   activeMushafId,
   tasmeeModelStatus,
   tasmeeDownloadProgress,
@@ -856,6 +858,7 @@ export function ResourcesDialog({
               active={open && activeTab === "recitations"}
               searchQuery={searchQuery}
               isOffline={isOffline}
+              currentSurah={currentSurah}
             />
           </TabsContent>
         </Tabs>

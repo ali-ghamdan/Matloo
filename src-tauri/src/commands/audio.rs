@@ -13,10 +13,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::audio_cache::{
     AudioCacheDb, AudioPrefsDto, CachedRecitationDto, CachedSurahFileDto, CachedTimingsDto,
-    OfflineRecitationDto, delete_offline_recitation, get_audio_prefs, get_cached_timings,
-    get_sync_meta, list_cached_recitations, list_cached_surah_files, list_offline_recitations,
-    set_audio_pref, set_sync_meta, toggle_favorite_recitation, upsert_cached_timings,
-    upsert_offline_recitation,
+    OfflineRecitationDto, OfflineSurahStatusDto, delete_offline_recitation,
+    delete_offline_surah_rows, delete_recitation_timings_if_unused, get_audio_prefs,
+    get_cached_timings, get_sync_meta, list_cached_recitations, list_cached_surah_files,
+    list_offline_recitations, set_audio_pref, set_sync_meta, toggle_favorite_recitation,
+    upsert_cached_timings, upsert_offline_recitation, upsert_offline_surah,
 };
 use crate::commands::resources::{DownloadRegistry, compute_file_sha256};
 use crate::db::unix_timestamp_secs;
@@ -471,6 +472,7 @@ fn persist_surah_files(
 pub struct AudioDownloadProgress {
     pub recitation_code: String,
     pub tier: String,
+    pub surah: Option<u16>,
     pub completed_surahs: usize,
     pub total_surahs: usize,
     pub bytes_downloaded: u64,
@@ -528,6 +530,59 @@ fn download_key(recitation_code: &str, tier: &str) -> Result<String, AppError> {
         "audio/{}/{tier}",
         sanitize_recitation_dir(recitation_code)?
     ))
+}
+
+fn surah_download_key(recitation_code: &str, tier: &str, surah: u16) -> Result<String, AppError> {
+    Ok(format!(
+        "audio-surah/{}/{tier}/{surah:03}",
+        sanitize_recitation_dir(recitation_code)?
+    ))
+}
+
+fn scan_downloaded_surahs_on_disk(target_dir: &Path, tier: &str) -> Vec<(u16, u64, String)> {
+    let extensions: [&str; 2] = if tier == "opus_48" {
+        ["opus", "mp3"]
+    } else {
+        ["mp3", "opus"]
+    };
+    let mut out = Vec::new();
+    for surah in 1..=114u16 {
+        for ext in extensions {
+            let path = target_dir.join(format!("{surah:03}.{ext}"));
+            if path.is_file() {
+                let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                out.push((surah, bytes, ext.to_string()));
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn has_partial_surah_on_disk(target_dir: &Path, surah: u16, tier: &str) -> bool {
+    let extensions: [&str; 2] = if tier == "opus_48" {
+        ["opus", "mp3"]
+    } else {
+        ["mp3", "opus"]
+    };
+    extensions
+        .iter()
+        .any(|ext| target_dir.join(format!("{surah:03}.{ext}{AUDIO_PART_SUFFIX}")).is_file())
+}
+
+fn partial_surah_bytes_on_disk(target_dir: &Path, surah: u16, tier: &str) -> u64 {
+    let extensions: [&str; 2] = if tier == "opus_48" {
+        ["opus", "mp3"]
+    } else {
+        ["mp3", "opus"]
+    };
+    for ext in extensions {
+        let path = target_dir.join(format!("{surah:03}.{ext}{AUDIO_PART_SUFFIX}"));
+        if path.is_file() {
+            return fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    0
 }
 
 pub(crate) fn parse_byte_range(header: &str, total_len: u64) -> Option<(u64, u64)> {
@@ -727,6 +782,7 @@ fn emit_audio_progress(
     app: &AppHandle,
     recitation_code: &str,
     tier: &str,
+    surah: Option<u16>,
     completed_surahs: usize,
     total_surahs: usize,
     bytes_downloaded: u64,
@@ -743,6 +799,7 @@ fn emit_audio_progress(
         AudioDownloadProgress {
             recitation_code: recitation_code.to_string(),
             tier: tier.to_string(),
+            surah,
             completed_surahs,
             total_surahs,
             bytes_downloaded,
@@ -790,6 +847,7 @@ fn pause_download(
     state: &AudioCacheDb,
     recitation_code: &str,
     tier: &str,
+    surah: Option<u16>,
     completed_surahs: usize,
     total_surahs: usize,
     bytes_downloaded: u64,
@@ -806,6 +864,7 @@ fn pause_download(
         app,
         recitation_code,
         tier,
+        surah,
         completed_surahs,
         total_surahs,
         bytes_downloaded,
@@ -983,6 +1042,243 @@ pub fn audio_list_offline_recitations(
 }
 
 #[tauri::command]
+pub fn audio_list_downloaded_surahs(
+    recitation_code: String,
+    tier: String,
+    app: AppHandle,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<Vec<OfflineSurahStatusDto>, AppError> {
+    validate_tier(&tier)?;
+    let target_dir = recitation_tier_dir(&app, &recitation_code, &tier)?;
+    let full_active = registry.is_active(&download_key(&recitation_code, &tier)?);
+    let downloaded = scan_downloaded_surahs_on_disk(&target_dir, &tier);
+
+    let mut out = Vec::new();
+    for surah in 1..=114u16 {
+        if let Some((_, bytes, _)) = downloaded.iter().find(|(s, _, _)| *s == surah) {
+            out.push(OfflineSurahStatusDto {
+                surah,
+                status: "downloaded".to_string(),
+                bytes: *bytes,
+            });
+            continue;
+        }
+        let surah_active = surah_download_key(&recitation_code, &tier, surah)
+            .map(|key| registry.is_active(&key))
+            .unwrap_or(false);
+        if surah_active || full_active || has_partial_surah_on_disk(&target_dir, surah, &tier) {
+            out.push(OfflineSurahStatusDto {
+                surah,
+                status: "downloading".to_string(),
+                bytes: partial_surah_bytes_on_disk(&target_dir, surah, &tier),
+            });
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn audio_download_surah(
+    recitation_code: String,
+    surah: u16,
+    tier: String,
+    app: AppHandle,
+    state: State<'_, AudioCacheDb>,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<OfflineRecitationDto, AppError> {
+    if !(1..=114).contains(&surah) {
+        return Err(AppError::Validation(
+            "surah must be between 1 and 114".into(),
+        ));
+    }
+    validate_tier(&tier)?;
+    let key = surah_download_key(&recitation_code, &tier, surah)?;
+    let token = registry.register(&key)?;
+    let result =
+        run_single_surah_download(&app, &state, &token, &recitation_code, &tier, surah).await;
+    registry.clear(&key);
+    result
+}
+
+async fn run_single_surah_download(
+    app: &AppHandle,
+    state: &AudioCacheDb,
+    token: &CancellationToken,
+    recitation_code: &str,
+    tier: &str,
+    surah: u16,
+) -> Result<OfflineRecitationDto, AppError> {
+    let client = build_http_client()?;
+    let target_dir = recitation_tier_dir(app, recitation_code, tier)?;
+    tokio::fs::create_dir_all(&target_dir).await?;
+
+    let (audio_json, has_ayah_timings, mut entry) = {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        let recitation: Option<(String, bool)> = conn
+            .query_row(
+                "SELECT audio_json, has_ayah_timings FROM recitations WHERE code = ?1",
+                params![recitation_code],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0)),
+            )
+            .optional()?;
+        let (audio_json, has_ayah_timings) = recitation.ok_or_else(|| {
+            AppError::NotFound(format!("recitation '{recitation_code}' not found"))
+        })?;
+        let entries = list_cached_surah_files(&conn, recitation_code)?;
+        let entry = entries.into_iter().find(|e| e.surah == surah);
+        (audio_json, has_ayah_timings, entry)
+    };
+
+    if entry.is_none() {
+        let fetched = fetch_surah_files(&client, recitation_code).await?;
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        persist_surah_files(&conn, recitation_code, &fetched)?;
+        entry = list_cached_surah_files(&conn, recitation_code)?
+            .into_iter()
+            .find(|e| e.surah == surah);
+    }
+    let entry = entry.ok_or_else(|| {
+        AppError::NotFound(format!(
+            "no surah file for '{recitation_code}' surah {surah}"
+        ))
+    })?;
+
+    let file = tier_file_ref(&entry.files_json, &audio_json, surah, tier).ok_or_else(|| {
+        AppError::NotFound(format!(
+            "no audio file for '{recitation_code}' surah {surah} tier '{tier}'"
+        ))
+    })?;
+
+    let ext = audio_file_extension(&file.url, tier);
+    let final_path = target_dir.join(format!("{surah:03}.{ext}"));
+
+    let before = scan_downloaded_surahs_on_disk(&target_dir, tier);
+    let base_completed = before.len();
+    let base_bytes: u64 = before.iter().map(|(_, bytes, _)| *bytes).sum();
+    let expected_total = base_bytes.saturating_add(file.bytes.unwrap_or(0));
+
+    let mut already_downloaded = false;
+    if final_path.is_file() {
+        let hash_ok = match &file.sha256 {
+            Some(expected) => compute_file_sha256(&final_path)
+                .map(|actual| actual.eq_ignore_ascii_case(expected))
+                .unwrap_or(false),
+            None => true,
+        };
+        if hash_ok {
+            already_downloaded = true;
+        } else {
+            fs::remove_file(&final_path)?;
+        }
+    }
+
+    if !already_downloaded {
+        let part_path = target_dir.join(format!("{surah:03}.{ext}{AUDIO_PART_SUFFIX}"));
+        let download = download_audio_file_with_resume(
+            &client,
+            &file.url,
+            &part_path,
+            file.sha256.as_deref(),
+            token,
+            |file_downloaded| {
+                let current = base_bytes.saturating_add(file_downloaded);
+                emit_audio_progress(
+                    app,
+                    recitation_code,
+                    tier,
+                    Some(surah),
+                    base_completed,
+                    114,
+                    current,
+                    expected_total.max(current),
+                    "downloading",
+                );
+            },
+        )
+        .await;
+
+        if let Err(err) = download {
+            let part_size = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+            let current = base_bytes.saturating_add(part_size);
+            let _ = pause_download(
+                app,
+                state,
+                recitation_code,
+                tier,
+                Some(surah),
+                base_completed,
+                114,
+                current,
+                expected_total.max(current),
+            );
+            return Err(err);
+        }
+
+        fs::rename(&part_path, &final_path)?;
+    }
+
+    let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+    {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        upsert_offline_surah(&conn, recitation_code, tier, surah, size, &ext)?;
+    }
+
+    let available = available_timing_levels(&entry.timings_json);
+    let mut levels: Vec<&str> = Vec::new();
+    if has_ayah_timings {
+        levels.push("ayah");
+    }
+    for level in ["word", "letter", "phoneme"] {
+        if available.iter().any(|item| item == level) {
+            levels.push(level);
+        }
+    }
+    for level in levels {
+        ensure_surah_timings(&client, state, token, recitation_code, surah, level).await?;
+    }
+
+    let scanned = scan_downloaded_surahs_on_disk(&target_dir, tier);
+    let surah_count = scanned.len() as u16;
+    let total_bytes: u64 = scanned.iter().map(|(_, bytes, _)| *bytes).sum();
+    let status = if surah_count == 114 {
+        "completed"
+    } else {
+        "partial"
+    };
+
+    {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        upsert_offline_recitation(
+            &conn,
+            recitation_code,
+            tier,
+            surah_count,
+            total_bytes,
+            status,
+        )?;
+    }
+    emit_audio_progress(
+        app,
+        recitation_code,
+        tier,
+        Some(surah),
+        surah_count as usize,
+        114,
+        total_bytes,
+        expected_total.max(total_bytes),
+        "completed",
+    );
+
+    Ok(OfflineRecitationDto {
+        recitation_code: recitation_code.to_string(),
+        tier: tier.to_string(),
+        surah_count,
+        total_bytes,
+        status: status.to_string(),
+    })
+}
+
+#[tauri::command]
 pub async fn audio_download_recitation(
     recitation_code: String,
     tier: String,
@@ -1053,18 +1349,30 @@ async fn run_recitation_download(
     let total_surahs = plan.len();
     let estimated_total: u64 = plan.iter().filter_map(|(_, file)| file.bytes).sum();
 
+    let initial_surahs = scan_downloaded_surahs_on_disk(&target_dir, tier);
+    let initial_count = initial_surahs.len() as u16;
+    let initial_bytes: u64 = initial_surahs.iter().map(|(_, bytes, _)| *bytes).sum();
+
     {
         let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
-        upsert_offline_recitation(&conn, recitation_code, tier, 0, 0, "downloading")?;
+        upsert_offline_recitation(
+            &conn,
+            recitation_code,
+            tier,
+            initial_count,
+            initial_bytes,
+            "downloading",
+        )?;
     }
     emit_audio_progress(
         app,
         recitation_code,
         tier,
-        0,
+        None,
+        initial_count as usize,
         total_surahs,
-        0,
-        estimated_total,
+        initial_bytes,
+        estimated_total.max(initial_bytes),
         "downloading",
     );
 
@@ -1078,6 +1386,7 @@ async fn run_recitation_download(
                 state,
                 recitation_code,
                 tier,
+                None,
                 completed_surahs,
                 total_surahs,
                 bytes_downloaded,
@@ -1099,10 +1408,22 @@ async fn run_recitation_download(
             if hash_ok {
                 completed_surahs += 1;
                 bytes_downloaded = bytes_downloaded.saturating_add(existing);
+                {
+                    let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+                    upsert_offline_surah(
+                        &conn,
+                        recitation_code,
+                        tier,
+                        *surah,
+                        existing,
+                        &ext,
+                    )?;
+                }
                 emit_audio_progress(
                     app,
                     recitation_code,
                     tier,
+                    Some(*surah),
                     completed_surahs,
                     total_surahs,
                     bytes_downloaded,
@@ -1128,6 +1449,7 @@ async fn run_recitation_download(
                     app,
                     recitation_code,
                     tier,
+                    Some(*surah),
                     completed_surahs,
                     total_surahs,
                     current,
@@ -1146,6 +1468,7 @@ async fn run_recitation_download(
                 state,
                 recitation_code,
                 tier,
+                Some(*surah),
                 completed_surahs,
                 total_surahs,
                 current,
@@ -1158,10 +1481,23 @@ async fn run_recitation_download(
         let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
         bytes_downloaded = bytes_downloaded.saturating_add(size);
         completed_surahs += 1;
+        {
+            let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+            upsert_offline_surah(&conn, recitation_code, tier, *surah, size, &ext)?;
+            upsert_offline_recitation(
+                &conn,
+                recitation_code,
+                tier,
+                completed_surahs as u16,
+                bytes_downloaded,
+                "downloading",
+            )?;
+        }
         emit_audio_progress(
             app,
             recitation_code,
             tier,
+            Some(*surah),
             completed_surahs,
             total_surahs,
             bytes_downloaded,
@@ -1177,6 +1513,7 @@ async fn run_recitation_download(
                 state,
                 recitation_code,
                 tier,
+                None,
                 completed_surahs,
                 total_surahs,
                 bytes_downloaded,
@@ -1206,6 +1543,7 @@ async fn run_recitation_download(
                     state,
                     recitation_code,
                     tier,
+                    None,
                     completed_surahs,
                     total_surahs,
                     bytes_downloaded,
@@ -1231,6 +1569,7 @@ async fn run_recitation_download(
         app,
         recitation_code,
         tier,
+        None,
         completed_surahs,
         total_surahs,
         bytes_downloaded,
@@ -1289,6 +1628,11 @@ fn remove_recitation_files(
     validate_tier(tier)?;
     let key = download_key(recitation_code, tier)?;
     registry.cancel(&key)?;
+    for surah in 1..=114u16 {
+        if let Ok(surah_key) = surah_download_key(recitation_code, tier, surah) {
+            let _ = registry.cancel(&surah_key);
+        }
+    }
 
     let dir = recitation_tier_dir(app, recitation_code, tier)?;
     if dir.exists() {
@@ -1302,7 +1646,10 @@ fn remove_recitation_files(
     }
 
     let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
-    delete_offline_recitation(&conn, recitation_code, tier)
+    delete_offline_surah_rows(&conn, recitation_code, tier)?;
+    delete_offline_recitation(&conn, recitation_code, tier)?;
+    delete_recitation_timings_if_unused(&conn, recitation_code)?;
+    Ok(())
 }
 
 #[tauri::command]

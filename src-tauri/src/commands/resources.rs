@@ -58,6 +58,14 @@ impl DownloadRegistry {
         }
     }
 
+    pub(crate) fn is_active(&self, key: &str) -> bool {
+        if let Ok(guard) = self.tokens.lock() {
+            guard.contains_key(key)
+        } else {
+            false
+        }
+    }
+
     pub(crate) fn clear(&self, key: &str) {
         if let Ok(mut guard) = self.tokens.lock() {
             guard.remove(key);

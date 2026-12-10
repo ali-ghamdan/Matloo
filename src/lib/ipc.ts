@@ -768,6 +768,7 @@ export interface OfflineRecitationDto {
 export interface AudioDownloadProgress {
   recitationCode: string;
   tier: string;
+  surah?: number | null;
   completedSurahs: number;
   totalSurahs: number;
   bytesDownloaded: number;
@@ -785,6 +786,34 @@ export function audioDownloadRecitation(
   tier: "original" | "mp3_64" | "opus_48",
 ): Promise<OfflineRecitationDto> {
   return invoke<OfflineRecitationDto>("audio_download_recitation", {
+    recitationCode,
+    tier,
+  });
+}
+
+export interface OfflineSurahStatusDto {
+  surah: number;
+  status: "downloaded" | "downloading" | "none";
+  bytes: number;
+}
+
+export function audioDownloadSurah(
+  recitationCode: string,
+  surah: number,
+  tier: "original" | "mp3_64" | "opus_48",
+): Promise<OfflineRecitationDto> {
+  return invoke<OfflineRecitationDto>("audio_download_surah", {
+    recitationCode,
+    surah,
+    tier,
+  });
+}
+
+export function audioListDownloadedSurahs(
+  recitationCode: string,
+  tier: "original" | "mp3_64" | "opus_48",
+): Promise<OfflineSurahStatusDto[]> {
+  return invoke<OfflineSurahStatusDto[]>("audio_list_downloaded_surahs", {
     recitationCode,
     tier,
   });

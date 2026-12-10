@@ -167,6 +167,8 @@ pub fn run() {
             commands::audio::audio_set_pref,
             commands::audio::audio_list_offline_recitations,
             commands::audio::audio_download_recitation,
+            commands::audio::audio_download_surah,
+            commands::audio::audio_list_downloaded_surahs,
             commands::audio::audio_pause_recitation_download,
             commands::audio::audio_cancel_recitation_download,
             commands::audio::audio_delete_recitation,

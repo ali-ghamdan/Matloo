@@ -344,6 +344,21 @@ function App() {
     },
   });
 
+  const activePageSurah = (() => {
+    if (audioPlayer.status !== "closed" && audioPlayer.currentSurah >= 1) {
+      return audioPlayer.currentSurah;
+    }
+    let surahNum = 1;
+    for (const s of SURAHS) {
+      if (s.startPage <= currentPage) {
+        surahNum = s.number;
+      } else {
+        break;
+      }
+    }
+    return surahNum;
+  })();
+
   const handleOpenTasmee = useCallback(() => {
     if (activeMushafId !== "hafs") {
       return;
@@ -943,6 +958,10 @@ function App() {
           currentSurah={audioPlayer.currentSurah}
           currentAyah={audioPlayer.currentAyah}
           errorMessage={audioPlayer.errorMessage}
+          isCurrentSurahLocal={audioPlayer.isCurrentSurahLocal}
+          isDownloadingSurah={audioPlayer.isDownloadingSurah}
+          hasOfflineDownloadTarget={audioPlayer.offlineDownloadTarget !== null}
+          onDownloadCurrentSurah={() => void audioPlayer.downloadCurrentSurah()}
           onStartPlayback={(nextRange) =>
             void audioPlayer.startPlayback(nextRange)
           }
@@ -1064,6 +1083,7 @@ function App() {
         <ResourcesDialog
           open={isResourcesOpen}
           initialTab={resourcesInitialTab}
+          currentSurah={activePageSurah}
           onTafsirChanged={() => setTafsirRefreshToken((t) => t + 1)}
           activeMushafId={activeMushafId}
           tasmeeModelStatus={tasmee.modelStatus}
