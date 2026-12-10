@@ -1,6 +1,9 @@
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::TcpListener;
 use std::path::{Component, Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use reqwest::StatusCode;
@@ -297,6 +300,187 @@ pub async fn audio_get_recitation_surahs(
     let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
     persist_surah_files(&conn, &recitation_code, &list)?;
     list_cached_surah_files(&conn, &recitation_code)
+}
+
+fn nominal_tier_kbps(tier: &str) -> u64 {
+    match tier {
+        "opus_48" => 48,
+        "mp3_64" => 64,
+        _ => 128,
+    }
+}
+
+async fn probe_content_length_head(client: &reqwest::Client, url: &str) -> Option<u64> {
+    let resp = client
+        .head(url)
+        .header(USER_AGENT, user_agent_header())
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.content_length().filter(|&len| len > 0)
+}
+
+#[tauri::command]
+pub async fn audio_estimate_recitation_size(
+    recitation_code: String,
+    tier: String,
+    state: State<'_, AudioCacheDb>,
+) -> Result<Option<u64>, AppError> {
+    validate_tier(&tier)?;
+    let client = build_http_client()?;
+
+    let (mut rows, audio_json) = {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        let rows = list_cached_surah_files(&conn, &recitation_code)?;
+        let audio_json: Option<String> = conn
+            .query_row(
+                "SELECT audio_json FROM recitations WHERE code = ?1",
+                params![recitation_code],
+                |row| row.get(0),
+            )
+            .optional()?;
+        (rows, audio_json.unwrap_or_default())
+    };
+
+    if rows.is_empty() {
+        let fetched = fetch_surah_files(&client, &recitation_code).await?;
+        {
+            let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+            persist_surah_files(&conn, &recitation_code, &fetched)?;
+        }
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        rows = list_cached_surah_files(&conn, &recitation_code)?;
+    }
+    if rows.is_empty() {
+        return Ok(None);
+    }
+
+    let mut known_bytes_sum: u64 = 0;
+    let mut known_bytes_count: usize = 0;
+    let mut total_duration_ms: u64 = 0;
+    let mut first_bitrate_kbps: Option<u64> = None;
+    let mut surah_urls: Vec<(u16, String, u64)> = Vec::new();
+
+    for row in &rows {
+        let duration_ms = row.duration_ms.unwrap_or(0).max(0) as u64;
+        total_duration_ms += duration_ms;
+
+        let info = serde_json::from_str::<serde_json::Value>(&row.files_json)
+            .ok()
+            .and_then(|files| {
+                files
+                    .get(tier.as_str())
+                    .or_else(|| files.get("original"))
+                    .cloned()
+            });
+
+        if let Some(info) = &info {
+            if let Some(bytes) = info.get("bytes").and_then(|v| v.as_u64())
+                && bytes > 0
+            {
+                known_bytes_sum += bytes;
+                known_bytes_count += 1;
+            }
+            if first_bitrate_kbps.is_none()
+                && let Some(kbps) = info
+                    .get("bitrate_kbps")
+                    .and_then(|v| v.as_u64())
+                    .filter(|&k| k > 0)
+            {
+                first_bitrate_kbps = Some(kbps);
+            }
+        }
+
+        let url = info
+            .as_ref()
+            .and_then(|info| info.get("url"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| build_template_url(&audio_json, row.surah, &tier));
+        if let Some(url) = url {
+            surah_urls.push((row.surah, url, duration_ms));
+        }
+    }
+
+    if known_bytes_count == rows.len() && known_bytes_sum > 0 {
+        return Ok(Some(known_bytes_sum));
+    }
+
+    if total_duration_ms > 0 {
+        if let Some(kbps) = first_bitrate_kbps {
+            return Ok(Some(
+                ((total_duration_ms as u128 * kbps as u128 * 1000) / 8000) as u64,
+            ));
+        }
+        if let Some((_, url, dur_ms)) = surah_urls.iter().find(|(_, _, dur)| *dur > 0) {
+            if let Some(sample_bytes) = probe_content_length_head(&client, url).await {
+                return Ok(Some(
+                    ((sample_bytes as u128 * total_duration_ms as u128) / *dur_ms as u128)
+                        as u64,
+                ));
+            }
+        }
+        return Ok(Some(
+            ((total_duration_ms as u128 * nominal_tier_kbps(&tier) as u128 * 1000) / 8000)
+                as u64,
+        ));
+    }
+
+    let probed: Vec<(u16, Option<u64>)> = futures_util::stream::iter(
+        surah_urls
+            .into_iter()
+            .map(|(surah, url, _)| {
+                let client = client.clone();
+                async move { (surah, probe_content_length_head(&client, &url).await) }
+            }),
+    )
+    .buffer_unordered(16)
+    .collect()
+    .await;
+
+    let total: u64 = probed.iter().filter_map(|(_, len)| *len).sum();
+    if total == 0 {
+        return Ok(None);
+    }
+
+    // Cache discovered byte counts back so subsequent calls are instant (best-effort).
+    {
+        let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+        for (surah, len) in &probed {
+            let Some(len) = len else { continue };
+            let Some(row) = rows.iter().find(|r| r.surah == *surah) else {
+                continue;
+            };
+            let Ok(mut root) =
+                serde_json::from_str::<serde_json::Value>(&row.files_json)
+            else {
+                continue;
+            };
+            let Some(root_obj) = root.as_object_mut() else {
+                continue;
+            };
+            let tier_entry = root_obj
+                .entry(tier.clone())
+                .or_insert_with(|| serde_json::json!({}));
+            if !tier_entry.is_object() {
+                *tier_entry = serde_json::json!({});
+            }
+            tier_entry["bytes"] = serde_json::json!(len);
+            let Ok(new_json) = serde_json::to_string(&root) else {
+                continue;
+            };
+            let _ = conn.execute(
+                "UPDATE surah_files SET files_json = ?1 WHERE recitation_code = ?2 AND surah = ?3",
+                params![new_json, recitation_code, surah],
+            );
+        }
+    }
+
+    Ok(Some(total))
 }
 
 #[tauri::command]
@@ -618,6 +802,156 @@ pub(crate) fn parse_byte_range(header: &str, total_len: u64) -> Option<(u64, u64
         return None;
     }
     Some((start, end))
+}
+
+pub struct LocalAudioServerState {
+    pub port: u16,
+}
+
+pub fn start_local_audio_server(app_data_dir: PathBuf) -> Result<LocalAudioServerState, AppError> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| {
+        AppError::Io(io::Error::other(format!(
+            "failed to bind local audio server: {e}"
+        )))
+    })?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| {
+            AppError::Io(io::Error::other(format!(
+                "failed to read local audio server addr: {e}"
+            )))
+        })?
+        .port();
+
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let root = app_data_dir.clone();
+            thread::spawn(move || {
+                handle_local_audio_tcp(&mut stream, &root);
+            });
+        }
+    });
+
+    Ok(LocalAudioServerState { port })
+}
+
+fn write_http_error(stream: &mut std::net::TcpStream, status: &str, body: &[u8]) {
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+}
+
+fn handle_local_audio_tcp(stream: &mut std::net::TcpStream, app_data_dir: &Path) {
+    let Ok(cloned) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(cloned);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).is_err() || request_line.is_empty() {
+        return;
+    }
+
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or_default();
+    let raw_target = parts.next().unwrap_or_default();
+    if method != "GET" && method != "HEAD" {
+        write_http_error(stream, "405 Method Not Allowed", b"Method Not Allowed");
+        return;
+    }
+
+    let mut range_header: Option<String> = None;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).is_err() {
+            return;
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = trimmed.split_once(':')
+            && name.trim().eq_ignore_ascii_case("range")
+        {
+            range_header = Some(value.trim().to_string());
+        }
+    }
+
+    let uri_path = raw_target.split('?').next().unwrap_or_default();
+    let relative = uri_path.trim_start_matches('/');
+    let rel_path = Path::new(relative);
+    if relative.is_empty()
+        || rel_path
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        write_http_error(stream, "404 Not Found", b"Not Found");
+        return;
+    }
+
+    let file_path = app_data_dir.join("recitations").join(rel_path);
+    let Ok(metadata) = fs::metadata(&file_path) else {
+        write_http_error(stream, "404 Not Found", b"Not Found");
+        return;
+    };
+    if !metadata.is_file() {
+        write_http_error(stream, "404 Not Found", b"Not Found");
+        return;
+    }
+    let Ok(mut file) = fs::File::open(&file_path) else {
+        write_http_error(stream, "404 Not Found", b"Not Found");
+        return;
+    };
+
+    let total_len = metadata.len();
+    let content_type = match file_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "opus" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        _ => "application/octet-stream",
+    };
+
+    if let Some((start, end)) = range_header
+        .as_deref()
+        .and_then(|header| parse_byte_range(header, total_len))
+    {
+        let len = end - start + 1;
+        if file.seek(SeekFrom::Start(start)).is_err() {
+            write_http_error(stream, "500 Internal Server Error", b"Seek Error");
+            return;
+        }
+        let header = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Length: {len}\r\nContent-Range: bytes {start}-{end}/{total_len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(header.as_bytes()).is_err() {
+            return;
+        }
+        if method != "HEAD" {
+            let mut limited = file.take(len);
+            let _ = io::copy(&mut limited, stream);
+        }
+        return;
+    }
+
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Length: {total_len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(header.as_bytes()).is_err() {
+        return;
+    }
+    if method != "HEAD" {
+        let _ = io::copy(&mut file, stream);
+    }
 }
 
 pub fn serve_local_audio_request(
@@ -1657,6 +1991,7 @@ pub fn audio_resolve_local_surah_url(
     recitation_code: String,
     surah: u16,
     app: AppHandle,
+    server: State<'_, LocalAudioServerState>,
 ) -> Result<Option<String>, AppError> {
     if !(1..=114).contains(&surah) {
         return Err(AppError::Validation(
@@ -1675,7 +2010,8 @@ pub fn audio_resolve_local_surah_url(
             let filename = format!("{surah:03}.{ext}");
             if base.join(tier).join(&filename).is_file() {
                 return Ok(Some(format!(
-                    "matloo-audio://localhost/{safe_dir}/{tier}/{filename}"
+                    "http://127.0.0.1:{}/{safe_dir}/{tier}/{filename}",
+                    server.port
                 )));
             }
         }

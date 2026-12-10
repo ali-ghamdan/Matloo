@@ -31,6 +31,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { SURAHS, normalizeArabicFilter } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
@@ -38,18 +43,17 @@ import {
   audioDeleteRecitation,
   audioDownloadRecitation,
   audioDownloadSurah,
-  audioGetRecitationSurahs,
+  audioEstimateRecitationSize,
   audioListDownloadedSurahs,
   audioListOfflineRecitations,
   audioListRecitations,
   audioPauseRecitationDownload,
   type AudioDownloadProgress,
   type CachedRecitationDto,
-  type CachedSurahFileDto,
   type OfflineRecitationDto,
   type OfflineSurahStatusDto,
 } from "@/lib/ipc";
-import type { AudioQualityTier, SurahFilesMap } from "@/lib/mp3quran";
+import { parseCoverageJson, type AudioQualityTier } from "@/lib/mp3quran";
 import { cn } from "@/lib/utils";
 
 export interface RecitationsResourceTabProps {
@@ -91,29 +95,8 @@ function keyFor(recitationCode: string, tier: string): string {
   return `${recitationCode}:${tier}`;
 }
 
-function sumSurahBytes(
-  rows: CachedSurahFileDto[],
-  tier: AudioQualityTier,
-): number | null {
-  let total = 0;
-  let any = false;
-  for (const row of rows) {
-    try {
-      const files = JSON.parse(row.filesJson) as SurahFilesMap;
-      const info = files[tier] ?? files.original;
-      if (info && typeof info.bytes === "number") {
-        total += info.bytes;
-        any = true;
-      }
-    } catch {
-      // Ignore malformed cached rows; other surahs still contribute.
-    }
-  }
-  return any ? total : null;
-}
-
 /**
- * Lazily sums the cached surah file sizes for one recitation once its card
+ * Lazily estimates the total surah file sizes for one recitation once its card
  * scrolls into view, so opening the tab never fetches the whole catalogue.
  */
 function LazyRecitationSize({
@@ -142,10 +125,10 @@ function LazyRecitationSize({
           return;
         }
         observer.disconnect();
-        void audioGetRecitationSurahs(recitationCode)
-          .then((rows) => {
+        void audioEstimateRecitationSize(recitationCode, tier)
+          .then((bytes) => {
             if (!cancelled) {
-              setSize({ key: sizeKey, bytes: sumSurahBytes(rows, tier) });
+              setSize({ key: sizeKey, bytes });
             }
           })
           .catch(() => {
@@ -643,6 +626,9 @@ export function RecitationsResourceTab({
             currentSurahStatus === "downloading" ||
             (itemProgress?.state === "downloading" &&
               itemProgress.surah === currentSurah);
+          const coverage = parseCoverageJson(item.coverageJson);
+          const isCurrentSurahAvailable =
+            coverage.complete || coverage.surahs.includes(currentSurah);
 
           return (
             <div
@@ -694,35 +680,59 @@ export function RecitationsResourceTab({
                     </SelectContent>
                   </Select>
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      isBusy ||
-                      isOffline ||
-                      currentSurahStatus === "downloaded" ||
-                      isDownloadingCurrentSurah
-                    }
-                    onClick={() => void handleDownloadSurah(item, currentSurah)}
-                  >
-                    {currentSurahStatus === "downloaded" ? (
-                      <>
-                        <CheckIcon className="size-3.5" />
-                        السورة الحالية منزّلة
-                      </>
-                    ) : isDownloadingCurrentSurah ? (
-                      <>
-                        <Loader2Icon className="size-3.5 animate-spin" />
-                        جارٍ التنزيل
-                      </>
-                    ) : (
-                      <>
+                  {!isCurrentSurahAvailable ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!isCurrentSurahAvailable}
+                            onClick={() =>
+                              void handleDownloadSurah(item, currentSurah)
+                            }
+                          />
+                        }
+                      >
                         <ArrowDownToLineIcon className="size-3.5" />
                         تنزيل السورة الحالية
-                      </>
-                    )}
-                  </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">
+                        السورة الحالية غير متوفرة في تلاوة هذا القارئ
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        isBusy ||
+                        isOffline ||
+                        currentSurahStatus === "downloaded" ||
+                        isDownloadingCurrentSurah
+                      }
+                      onClick={() => void handleDownloadSurah(item, currentSurah)}
+                    >
+                      {currentSurahStatus === "downloaded" ? (
+                        <>
+                          <CheckIcon className="size-3.5" />
+                          السورة الحالية منزّلة
+                        </>
+                      ) : isDownloadingCurrentSurah ? (
+                        <>
+                          <Loader2Icon className="size-3.5 animate-spin" />
+                          جارٍ التنزيل
+                        </>
+                      ) : (
+                        <>
+                          <ArrowDownToLineIcon className="size-3.5" />
+                          تنزيل السورة الحالية
+                        </>
+                      )}
+                    </Button>
+                  )}
 
                   {isActiveDownload && itemProgress?.surah == null ? (
                     <>
@@ -871,6 +881,8 @@ export function RecitationsResourceTab({
                       const status =
                         statusesForKey?.[s.number]?.status ?? "none";
                       const isCurrent = s.number === currentSurah;
+                      const isSurahCovered =
+                        coverage.complete || coverage.surahs.includes(s.number);
                       return (
                         <button
                           key={s.number}
@@ -878,8 +890,14 @@ export function RecitationsResourceTab({
                           disabled={
                             isOffline ||
                             isBusy ||
+                            !isSurahCovered ||
                             status === "downloaded" ||
                             status === "downloading"
+                          }
+                          title={
+                            !isSurahCovered
+                              ? "هذه السورة غير متوفرة لدى هذا القارئ"
+                              : undefined
                           }
                           onClick={() => {
                             if (status !== "downloaded") {
@@ -895,6 +913,7 @@ export function RecitationsResourceTab({
                               "border-amber-500/45 bg-amber-500/15 text-amber-400",
                             status === "none" &&
                               "border-border bg-background/60 text-muted-foreground hover:border-input hover:text-foreground",
+                            !isSurahCovered && "opacity-35 cursor-not-allowed",
                             isCurrent &&
                               "ring-2 ring-foreground/80 ring-offset-1 ring-offset-card font-semibold",
                           )}

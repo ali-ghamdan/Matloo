@@ -737,6 +737,16 @@ export function audioGetRecitationSurahs(
   });
 }
 
+export function audioEstimateRecitationSize(
+  recitationCode: string,
+  tier: "original" | "mp3_64" | "opus_48",
+): Promise<number | null> {
+  return invoke<number | null>("audio_estimate_recitation_size", {
+    recitationCode,
+    tier,
+  });
+}
+
 export function audioGetSurahTimings(
   recitationCode: string,
   surah: number,

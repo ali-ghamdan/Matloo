@@ -34,7 +34,13 @@ import {
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { normalizeArabicFilter } from "@/data/quran-metadata";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
   resolveRiwayahCompatibility,
   type RiwayahCompatibilityResult,
@@ -54,6 +60,7 @@ export interface ReciterPickerDialogProps {
   onToggleFavorite: (recitationCode: string) => void;
   onSwitchMushaf: (mushafId: string) => Promise<void>;
   onOpenMushafDownloads: () => void;
+  currentSurah?: number;
 }
 
 type FilterMode = "all" | "favorites" | "matching_riwayah";
@@ -78,6 +85,7 @@ export function ReciterPickerDialog({
   onToggleFavorite,
   onSwitchMushaf,
   onOpenMushafDownloads,
+  currentSurah = 1,
 }: ReciterPickerDialogProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
@@ -227,8 +235,11 @@ export function ReciterPickerDialog({
                   const styleLabel = item.style
                     ? (STYLE_LABELS_AR[item.style] ?? item.style)
                     : null;
+                  const isChapterAvailable =
+                    item.coverage.complete ||
+                    item.coverage.surahs.includes(currentSurah);
 
-                  return (
+                  const card = (
                     <div
                       key={item.code}
                       className={cn(
@@ -238,8 +249,13 @@ export function ReciterPickerDialog({
                     >
                       <button
                         type="button"
-                        onClick={() => void handlePick(item)}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        disabled={!isChapterAvailable}
+                        onClick={() => {
+                          if (isChapterAvailable) {
+                            void handlePick(item);
+                          }
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         {item.reciterImageUrl ? (
                           <img
@@ -269,6 +285,11 @@ export function ReciterPickerDialog({
                                 {styleLabel}
                               </span>
                             )}
+                            {!item.coverage.complete && (
+                              <span className="rounded bg-secondary px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground">
+                                {`تغطية جزئية (${toArabicNumbers(item.coverage.surahs.length)} سورة)`}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </button>
@@ -295,6 +316,17 @@ export function ReciterPickerDialog({
                         />
                       </Button>
                     </div>
+                  );
+
+                  return !isChapterAvailable ? (
+                    <Tooltip>
+                      <TooltipTrigger render={card} />
+                      <TooltipContent side="top">
+                        السورة الحالية غير متوفرة في تلاوة هذا القارئ
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    card
                   );
                 })}
               </div>

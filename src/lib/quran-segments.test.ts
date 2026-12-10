@@ -40,9 +40,9 @@ test("resolves Al-Fatihah and Al-Baqarah segments accurately in Hafs", () => {
   assert.equal(fatihah5.start, 5);
   assert.equal(fatihah5.end, 7);
   assert.equal(fatihah1.category, fatihah5.category);
-  assert.notEqual(fatihah1.bandColor, fatihah5.bandColor);
+  assert.equal(fatihah1.bandColor, fatihah5.bandColor);
   assert.ok(fatihah1.theme.length > 0);
-  assert.ok(fatihah1.bandColor.endsWith("26") || fatihah1.bandColor.endsWith("33"));
+  assert.ok(fatihah1.bandColor.endsWith("26"));
 
   const baqarah1 = resolveSegmentForHafsAyah(index, 2, 1);
   const baqarah6 = resolveSegmentForHafsAyah(index, 2, 6);
@@ -51,7 +51,7 @@ test("resolves Al-Fatihah and Al-Baqarah segments accurately in Hafs", () => {
   assert.notEqual(baqarah1.category, baqarah6.category);
 });
 
-test("differentiates adjacent segments that share the same category", () => {
+test("uses uniform band opacity across adjacent segments of the same category", () => {
   const synthetic: RawQuranSegmentsDataset = {
     version: 1,
     total_surahs: 1,
@@ -100,7 +100,7 @@ test("differentiates adjacent segments that share the same category", () => {
   const s3 = resolveSegmentForHafsAyah(syntheticIndex, 1, 12);
 
   assert.ok(s1 && s2 && s3);
-  assert.notEqual(s1.bandColor, s2.bandColor);
+  assert.equal(s1.bandColor, s2.bandColor);
   assert.equal(s1.bandColor, s3.bandColor);
 });
 
@@ -121,5 +121,5 @@ test("getDarkCategoryPalette provides safe fallback for unknown category", () =>
   assert.equal(palette.nameAr, "فئة مخصصة");
   assert.equal(palette.swatchColor, "#7E7A72");
   assert.equal(palette.bandHexEven, "#7E7A7226");
-  assert.equal(palette.bandHexOdd, "#7E7A7233");
+  assert.equal(palette.bandHexOdd, "#7E7A7226");
 });

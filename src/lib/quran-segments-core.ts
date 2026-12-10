@@ -104,8 +104,7 @@ const DARK_CATEGORY_SWATCHES: Record<
 };
 
 const FALLBACK_SWATCH = "#7E7A72";
-const BAND_ALPHA_EVEN = "26";
-const BAND_ALPHA_ODD = "33";
+const BAND_ALPHA_UNIFORM = "26";
 
 function withHexAlpha(hexColor: string, alphaHex: string): string {
   const normalized = hexColor.trim();
@@ -127,8 +126,8 @@ export function getDarkCategoryPalette(
     id: categoryId,
     nameAr,
     swatchColor,
-    bandHexEven: withHexAlpha(swatchColor, BAND_ALPHA_EVEN),
-    bandHexOdd: withHexAlpha(swatchColor, BAND_ALPHA_ODD),
+    bandHexEven: withHexAlpha(swatchColor, BAND_ALPHA_UNIFORM),
+    bandHexOdd: withHexAlpha(swatchColor, BAND_ALPHA_UNIFORM),
   };
 }
 
@@ -152,17 +151,9 @@ export function buildSurahSegmentsIndex(
 
   for (const surahBlock of dataset.surahs) {
     const resolvedList: ResolvedAyahSegment[] = [];
-    let prevCategory = "";
-    let oddInRun = false;
 
     for (let i = 0; i < surahBlock.segments.length; i += 1) {
       const seg = surahBlock.segments[i];
-      if (seg.category === prevCategory) {
-        oddInRun = !oddInRun;
-      } else {
-        oddInRun = false;
-        prevCategory = seg.category;
-      }
 
       const palette = getDarkCategoryPalette(
         seg.category,
@@ -179,7 +170,7 @@ export function buildSurahSegmentsIndex(
         categoryNameAr: palette.nameAr,
         description: seg.description,
         swatchColor: palette.swatchColor,
-        bandColor: oddInRun ? palette.bandHexOdd : palette.bandHexEven,
+        bandColor: palette.bandHexEven,
       });
     }
 

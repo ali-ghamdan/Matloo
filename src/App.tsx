@@ -1067,6 +1067,7 @@ function App() {
         />
 
         <ReciterPickerDialog
+          currentSurah={activePageSurah}
           open={isReciterPickerOpen}
           recitations={audioPlayer.recitations}
           selectedCode={audioPlayer.recitation?.code ?? null}

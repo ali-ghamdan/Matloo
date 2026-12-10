@@ -50,6 +50,9 @@ pub fn run() {
             app.manage(commands::resources::DownloadRegistry::default());
             app.manage(media_controls::MediaControlsState::default());
             app.manage(audio_stream::AudioStreamState::default());
+            let local_audio_server =
+                commands::audio::start_local_audio_server(app_data_dir.clone())?;
+            app.manage(local_audio_server);
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
             )));
@@ -163,6 +166,7 @@ pub fn run() {
             commands::tasmee_native::native_tajweed_report_recited,
             commands::audio::audio_list_recitations,
             commands::audio::audio_get_recitation_surahs,
+            commands::audio::audio_estimate_recitation_size,
             commands::audio::audio_get_surah_timings,
             commands::audio::audio_toggle_favorite_recitation,
             commands::audio::audio_get_prefs,
