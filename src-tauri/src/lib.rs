@@ -114,6 +114,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::state::get_last_page,
             commands::state::set_last_page,
+            commands::state::get_segments_enabled,
+            commands::state::set_segments_enabled,
             commands::bookmarks::list_bookmarks,
             commands::bookmarks::create_bookmark,
             commands::bookmarks::update_bookmark,

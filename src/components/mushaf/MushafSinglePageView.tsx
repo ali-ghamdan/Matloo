@@ -38,6 +38,8 @@ export interface MushafSinglePageViewProps {
   isTajweedEnabled: boolean;
   disabledTajweedFamilies: ReadonlySet<string>;
   onToggleTajweedFamily: (familyId: string) => void;
+  isSegmentsEnabled?: boolean;
+  disabledSegmentCategories?: ReadonlySet<string>;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
@@ -87,6 +89,8 @@ export function MushafSinglePageView({
   isTajweedEnabled,
   disabledTajweedFamilies,
   onToggleTajweedFamily,
+  isSegmentsEnabled = false,
+  disabledSegmentCategories,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
@@ -364,6 +368,8 @@ export function MushafSinglePageView({
               isTajweedEnabled={isTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={onToggleTajweedFamily}
+              isSegmentsEnabled={isSegmentsEnabled}
+              disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               audioOverlay={audioOverlay}

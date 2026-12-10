@@ -54,6 +54,14 @@ export function setLastPage(page: number): Promise<void> {
   return invoke<void>("set_last_page", { page });
 }
 
+export function getSegmentsEnabled(): Promise<boolean> {
+  return invoke<boolean>("get_segments_enabled");
+}
+
+export function setSegmentsEnabled(enabled: boolean): Promise<void> {
+  return invoke<void>("set_segments_enabled", { enabled });
+}
+
 export function listBookmarks(
   resourceId?: string,
 ): Promise<BookmarkWithItems[]> {

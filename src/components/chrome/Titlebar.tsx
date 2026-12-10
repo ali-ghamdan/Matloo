@@ -8,6 +8,7 @@ import {
   FolderDownIcon,
   HeadphonesIcon,
   InfoIcon,
+  LayersIcon,
   MicIcon,
   MinusIcon,
   PanelRightIcon,
@@ -50,6 +51,7 @@ export interface TitlebarProps {
   isTajweedEnabled?: boolean;
   isTajweedDisabled?: boolean;
   isTasmeeDisabled?: boolean;
+  isSegmentsEnabled?: boolean;
   activeMushafId: string;
   installedMushafs: readonly InstalledMushafOption[];
   hasAvailableUpdate?: boolean;
@@ -58,6 +60,7 @@ export interface TitlebarProps {
   onOpenTasmee: () => void;
   onOpenAudio: () => void;
   onToggleTajweed: () => void;
+  onToggleSegments?: () => void;
   onSelectMushaf: (mushafId: string) => void;
   onOpenResources: () => void;
   onOpenAbout: () => void;
@@ -75,6 +78,7 @@ export function Titlebar({
   isTajweedEnabled = false,
   isTajweedDisabled = false,
   isTasmeeDisabled = false,
+  isSegmentsEnabled = false,
   activeMushafId,
   installedMushafs,
   hasAvailableUpdate = false,
@@ -83,6 +87,7 @@ export function Titlebar({
   onOpenTasmee,
   onOpenAudio,
   onToggleTajweed,
+  onToggleSegments,
   onSelectMushaf,
   onOpenResources,
   onOpenAbout,
@@ -374,6 +379,32 @@ export function Titlebar({
           </TooltipContent>
         </Tooltip>
 
+
+        {onToggleSegments && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onToggleSegments}
+                  aria-label="التظليل الموضوعي للآيات"
+                  aria-pressed={isSegmentsEnabled}
+                  className={cn(
+                    "h-7 gap-1 px-2 text-xs font-medium text-muted-foreground hover:text-foreground",
+                    isSegmentsEnabled &&
+                      "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary",
+                  )}
+                />
+              }
+            >
+              <LayersIcon aria-hidden="true" className="size-3.5" />
+              <span>الموضوعات</span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">إظهار أو إخفاء التظليل الموضوعي للآيات</TooltipContent>
+          </Tooltip>
+        )}
 
         <Tooltip>
           <TooltipTrigger

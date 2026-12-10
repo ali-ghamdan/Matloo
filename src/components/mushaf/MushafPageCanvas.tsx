@@ -46,6 +46,10 @@ import {
   type AppliedTajweedSpan,
   type TajweedFamilyDef,
 } from "@/lib/quran-tajweed";
+import {
+  getAyahSegment,
+  type ResolvedAyahSegment,
+} from "@/lib/quran-segments";
 import { cn } from "@/lib/utils";
 
 export interface MushafPageCanvasProps {
@@ -72,6 +76,8 @@ export interface MushafPageCanvasProps {
   isTajweedEnabled?: boolean;
   disabledTajweedFamilies?: ReadonlySet<string>;
   onToggleTajweedFamily?: (familyId: string) => void;
+  isSegmentsEnabled?: boolean;
+  disabledSegmentCategories?: ReadonlySet<string>;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
@@ -100,6 +106,12 @@ export interface MushafPageCanvasProps {
 
 interface TajweedHoverTooltipState {
   family: TajweedFamilyDef;
+  x: number;
+  y: number;
+}
+
+interface SegmentHoverTooltipState {
+  segment: ResolvedAyahSegment;
   x: number;
   y: number;
 }
@@ -221,6 +233,8 @@ export function MushafPageCanvas({
   isTajweedEnabled = false,
   disabledTajweedFamilies,
   onToggleTajweedFamily,
+  isSegmentsEnabled = false,
+  disabledSegmentCategories,
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
@@ -258,10 +272,14 @@ export function MushafPageCanvas({
   const qiraatWordTooltipsRef = useRef<Map<number, TajweedFamilyDef>>(new Map());
   const hoverTimerRef = useRef<number | null>(null);
   const hoverTargetKeyRef = useRef<string | null>(null);
+  const segmentHoverTimerRef = useRef<number | null>(null);
+  const segmentHoverKeyRef = useRef<string | null>(null);
   const [status, setStatus] = useState<RenderStatus | null>(null);
   const [tajweedRevision, setTajweedRevision] = useState(0);
   const [tajweedTooltip, setTajweedTooltip] =
     useState<TajweedHoverTooltipState | null>(null);
+  const [segmentTooltip, setSegmentTooltip] =
+    useState<SegmentHoverTooltipState | null>(null);
 
   const pageBookmarkHighlights = useMemo(
     () => getPageBookmarkHighlights(bookmarks, safePage),
@@ -528,6 +546,24 @@ export function MushafPageCanvas({
         }
       }
       audioStyleHandlesRef.current = [];
+    }
+
+    // Layer 0 (base): Thematic ayah segment bands when enabled and not in Tasmee'.
+    if (isSegmentsEnabled && !tasmeeOverlay?.active) {
+      for (const frag of page.ayahs) {
+        const ayahKey = `${frag.surah}:${frag.ayah}`;
+        if (bookmarkColorsByAyah.has(ayahKey)) {
+          continue;
+        }
+        const segment = getAyahSegment(activeMushafId, frag.surah, frag.ayah);
+        if (segment && !disabledSegmentCategories?.has(segment.category)) {
+          page.highlight(ayahKey, {
+            mode: "band",
+            band: segment.bandColor,
+            layer: 0,
+          });
+        }
+      }
     }
 
     // Layer 0: Subtle translucent tint (16.9% alpha) for bookmarked ayahs.
@@ -854,6 +890,8 @@ export function MushafPageCanvas({
     activeMushafId,
     isTajweedEnabled,
     disabledTajweedFamilies,
+    isSegmentsEnabled,
+    disabledSegmentCategories,
     tasmeeOverlay,
     audioOverlay,
     pageBookmarkHighlights,
@@ -1141,24 +1179,41 @@ export function MushafPageCanvas({
     setTajweedTooltip((prev) => (prev === null ? prev : null));
   }, []);
 
+  const clearSegmentHover = useCallback(() => {
+    if (segmentHoverTimerRef.current !== null) {
+      window.clearTimeout(segmentHoverTimerRef.current);
+      segmentHoverTimerRef.current = null;
+    }
+    segmentHoverKeyRef.current = null;
+    setSegmentTooltip((prev) => (prev === null ? prev : null));
+  }, []);
+
+  const clearAllHovers = useCallback(() => {
+    clearTajweedHover();
+    clearSegmentHover();
+  }, [clearTajweedHover, clearSegmentHover]);
+
   useEffect(() => {
     return () => {
       if (hoverTimerRef.current !== null) {
         window.clearTimeout(hoverTimerRef.current);
+      }
+      if (segmentHoverTimerRef.current !== null) {
+        window.clearTimeout(segmentHoverTimerRef.current);
       }
     };
   }, []);
 
   const handleCanvasMouseMove = useCallback(
     (event: MouseEvent<HTMLCanvasElement>) => {
-      if (!isTajweedEnabled) {
+      if (!isTajweedEnabled && !isSegmentsEnabled) {
         return;
       }
       const page = pageRef.current;
       const canvas = canvasRef.current;
       const view = viewRef.current;
       if (!page || !canvas || !view) {
-        clearTajweedHover();
+        clearAllHovers();
         return;
       }
 
@@ -1167,61 +1222,105 @@ export function MushafPageCanvas({
       const vy = event.clientY - rect.top;
       const { x, y } = page.viewToLayout(view, vx, vy);
 
-      let targetWord = -1;
-      let family: TajweedFamilyDef | null = null;
+      if (isTajweedEnabled) {
+        let targetWord = -1;
+        let family: TajweedFamilyDef | null = null;
 
-      if (page.hasLetters() && tajweedSpansRef.current.size > 0) {
-        const letterHit = page.hitTestLetterView(x, y, { maxDistance: 6 });
-        if (letterHit && letterHit.word >= 0 && letterHit.at >= 0) {
-          family = findTajweedFamilyAtLetter(
-            tajweedSpansRef.current,
-            letterHit.word,
-            letterHit.at,
-            activeMushafId,
-          );
-          targetWord = letterHit.word;
+        if (page.hasLetters() && tajweedSpansRef.current.size > 0) {
+          const letterHit = page.hitTestLetterView(x, y, { maxDistance: 6 });
+          if (letterHit && letterHit.word >= 0 && letterHit.at >= 0) {
+            family = findTajweedFamilyAtLetter(
+              tajweedSpansRef.current,
+              letterHit.word,
+              letterHit.at,
+              activeMushafId,
+            );
+            targetWord = letterHit.word;
+          }
+        } else if (
+          activeMushafId !== "hafs" &&
+          qiraatWordTooltipsRef.current.size > 0
+        ) {
+          const wordHit = page.hitTestView(x, y, { maxDistance: 6 });
+          if (wordHit && wordHit.word >= 0) {
+            family = qiraatWordTooltipsRef.current.get(wordHit.word) ?? null;
+            targetWord = wordHit.word;
+          }
         }
-      } else if (
-        activeMushafId !== "hafs" &&
-        qiraatWordTooltipsRef.current.size > 0
-      ) {
-        const wordHit = page.hitTestView(x, y, { maxDistance: 6 });
-        if (wordHit && wordHit.word >= 0) {
-          family = qiraatWordTooltipsRef.current.get(wordHit.word) ?? null;
-          targetWord = wordHit.word;
+
+        if (!family || targetWord < 0) {
+          clearTajweedHover();
+        } else {
+          const tooltipFamily = family;
+          const targetKey = `${targetWord}:${tooltipFamily.id}`;
+          if (hoverTargetKeyRef.current !== targetKey) {
+            if (hoverTimerRef.current !== null) {
+              window.clearTimeout(hoverTimerRef.current);
+              hoverTimerRef.current = null;
+            }
+            hoverTargetKeyRef.current = targetKey;
+            setTajweedTooltip(null);
+
+            hoverTimerRef.current = window.setTimeout(() => {
+              hoverTimerRef.current = null;
+              setTajweedTooltip({ family: tooltipFamily, x: vx, y: vy });
+            }, 250);
+          }
         }
       }
 
-      if (!family || targetWord < 0) {
-        clearTajweedHover();
-        return;
-      }
+      if (isSegmentsEnabled && !tasmeeOverlay?.active) {
+        const hit = page.hitTestView(x, y, { maxDistance: 6 });
+        const parsedHit =
+          hit && hit.word >= 0 && hit.ayahKey
+            ? parseAyahKey(hit.ayahKey)
+            : null;
+        const matchedSegment =
+          parsedHit
+            ? getAyahSegment(activeMushafId, parsedHit.surah, parsedHit.ayah)
+            : null;
+        const visibleSegment =
+          matchedSegment &&
+          !disabledSegmentCategories?.has(matchedSegment.category)
+            ? matchedSegment
+            : null;
 
-      const tooltipFamily = family;
-      const targetKey = `${targetWord}:${tooltipFamily.id}`;
-      if (hoverTargetKeyRef.current === targetKey) {
-        return;
-      }
+        if (!visibleSegment) {
+          clearSegmentHover();
+        } else {
+          const segKey = `${visibleSegment.surah}:${visibleSegment.segmentIndex}`;
+          if (segmentHoverKeyRef.current !== segKey) {
+            if (segmentHoverTimerRef.current !== null) {
+              window.clearTimeout(segmentHoverTimerRef.current);
+              segmentHoverTimerRef.current = null;
+            }
+            segmentHoverKeyRef.current = segKey;
+            setSegmentTooltip(null);
 
-      if (hoverTimerRef.current !== null) {
-        window.clearTimeout(hoverTimerRef.current);
-        hoverTimerRef.current = null;
+            segmentHoverTimerRef.current = window.setTimeout(() => {
+              segmentHoverTimerRef.current = null;
+              setSegmentTooltip({ segment: visibleSegment, x: vx, y: vy });
+            }, 250);
+          }
+        }
       }
-      hoverTargetKeyRef.current = targetKey;
-      setTajweedTooltip(null);
-
-      hoverTimerRef.current = window.setTimeout(() => {
-        hoverTimerRef.current = null;
-        setTajweedTooltip({ family: tooltipFamily, x: vx, y: vy });
-      }, 250);
     },
-    [isTajweedEnabled, activeMushafId, clearTajweedHover],
+    [
+      isTajweedEnabled,
+      isSegmentsEnabled,
+      tasmeeOverlay?.active,
+      disabledSegmentCategories,
+      activeMushafId,
+      clearAllHovers,
+      clearTajweedHover,
+      clearSegmentHover,
+    ],
   );
 
   const handleCanvasClick = useCallback(
     (event: MouseEvent<HTMLCanvasElement>) => {
       event.stopPropagation();
-      clearTajweedHover();
+      clearAllHovers();
       if (tasmeeOverlay?.active && onInspectTasmeeFlag) {
         const canvas = canvasRef.current;
         const page = pageRef.current;
@@ -1268,7 +1367,7 @@ export function MushafPageCanvas({
       }
     },
     [
-      clearTajweedHover,
+      clearAllHovers,
       tasmeeOverlay,
       onInspectTasmeeFlag,
       resolveAyahAtClientPoint,
@@ -1281,6 +1380,12 @@ export function MushafPageCanvas({
   const isLoading = status?.page !== safePage;
   const hasError = status?.kind === "error" && status.page === safePage;
   const visibleTajweedTooltip = isTajweedEnabled ? tajweedTooltip : null;
+  const visibleSegmentTooltip =
+    isSegmentsEnabled &&
+    !tasmeeOverlay?.active &&
+    !visibleTajweedTooltip
+      ? segmentTooltip
+      : null;
 
   return (
     <div
@@ -1313,7 +1418,7 @@ export function MushafPageCanvas({
           ref={canvasRef}
           onClick={handleCanvasClick}
           onMouseMove={handleCanvasMouseMove}
-          onMouseLeave={clearTajweedHover}
+          onMouseLeave={clearAllHovers}
           className="block size-full"
           style={{ width, height }}
           aria-label={`صفحة المصحف رقم ${safePage}`}
@@ -1341,6 +1446,42 @@ export function MushafPageCanvas({
           </div>
           <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
             {visibleTajweedTooltip.family.descriptionAr}
+          </p>
+        </div>
+      )}
+
+      {visibleSegmentTooltip && (
+        <div
+          dir="rtl"
+          role="tooltip"
+          className="pointer-events-none absolute z-20 max-w-68 rounded-md border border-border bg-popover/95 px-2.5 py-2 text-xs text-popover-foreground shadow-md"
+          style={{
+            left: Math.min(Math.max(visibleSegmentTooltip.x, 64), width - 64),
+            top: Math.max(8, visibleSegmentTooltip.y - 68),
+            transform: "translateX(-50%)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-medium">
+              <span
+                aria-hidden="true"
+                className="size-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: visibleSegmentTooltip.segment.swatchColor,
+                }}
+              />
+              <span>{visibleSegmentTooltip.segment.categoryNameAr}</span>
+            </div>
+            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+              الآيات {toArabicNumbers(visibleSegmentTooltip.segment.start)}–
+              {toArabicNumbers(visibleSegmentTooltip.segment.end)}
+            </span>
+          </div>
+          <p className="mt-1 font-medium text-foreground">
+            {visibleSegmentTooltip.segment.theme}
+          </p>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+            {visibleSegmentTooltip.segment.description}
           </p>
         </div>
       )}

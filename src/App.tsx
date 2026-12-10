@@ -13,6 +13,7 @@ import {
   type HighlightedAyahTarget,
 } from "@/components/mushaf/MushafSinglePageView";
 import { MushafSpreadView } from "@/components/mushaf/MushafSpreadView";
+import { SegmentsLegendBar } from "@/components/mushaf/SegmentsLegendBar";
 import {
   QiraatInspectorDialog,
   type QiraatInspectorAyahTarget,
@@ -59,9 +60,11 @@ import {
 import {
   getActiveMushaf,
   getLastPage,
+  getSegmentsEnabled,
   inspectLocalResources,
   setActiveMushaf,
   setLastPage,
+  setSegmentsEnabled,
   audioToggleFavoriteRecitation,
 } from "@/lib/ipc";
 import {
@@ -166,6 +169,10 @@ function App() {
   const [disabledTajweedFamilies, setDisabledTajweedFamilies] = useState<
     Set<string>
   >(() => new Set());
+  const [isSegmentsEnabled, setIsSegmentsEnabled] = useState<boolean>(false);
+  const [disabledSegmentCategories, setDisabledSegmentCategories] = useState<
+    Set<string>
+  >(() => new Set());
   const {
     bookmarks,
     isLoading: isLoadingBookmarks,
@@ -194,13 +201,15 @@ function App() {
     Promise.all([
       getLastPage().catch(() => MUSHAF_MIN_PAGE),
       getActiveMushaf().catch(() => "hafs"),
+      getSegmentsEnabled().catch(() => false),
     ])
-      .then(([savedPage, savedMushaf]) => {
+      .then(([savedPage, savedMushaf, savedSegmentsEnabled]) => {
         if (cancelled) {
           return;
         }
         setEngineActiveMushaf(savedMushaf);
         setActiveMushafId(savedMushaf);
+        setIsSegmentsEnabled(savedSegmentsEnabled);
         const safePage = clampMushafPage(savedPage);
         lastPersistedPageRef.current = safePage;
         setCurrentPage(safePage);
@@ -535,6 +544,28 @@ function App() {
     });
   }, []);
 
+  const handleToggleSegments = useCallback(() => {
+    setIsSegmentsEnabled((prev) => {
+      const next = !prev;
+      setSegmentsEnabled(next).catch(() => {
+        // Ignore persistence errors outside Tauri runtime.
+      });
+      return next;
+    });
+  }, []);
+
+  const handleToggleSegmentCategory = useCallback((categoryId: string) => {
+    setDisabledSegmentCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(categoryId)) {
+        next.delete(categoryId);
+      } else {
+        next.add(categoryId);
+      }
+      return next;
+    });
+  }, []);
+
   const handleCopyAyahs = useCallback(async (ayahs: readonly SelectedAyah[]) => {
     if (ayahs.length === 0) {
       return;
@@ -631,6 +662,7 @@ function App() {
           isTajweedEnabled={effectiveTajweedEnabled}
           isTajweedDisabled={!isTajweedSupported}
           isTasmeeDisabled={!isHafsActive}
+          isSegmentsEnabled={isSegmentsEnabled}
           activeMushafId={activeMushafId}
           installedMushafs={installedMushafs}
           hasAvailableUpdate={Boolean(updater.availableUpdate)}
@@ -639,6 +671,7 @@ function App() {
           onOpenTasmee={handleOpenTasmee}
           onOpenAudio={() => requestAudioAction({ openConfiguratorOnly: true })}
           onToggleTajweed={handleToggleTajweed}
+          onToggleSegments={handleToggleSegments}
           onOpenResources={() => {
             setResourcesInitialTab("mushaf");
             setIsResourcesOpen(true);
@@ -752,6 +785,8 @@ function App() {
               isTajweedEnabled={effectiveTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
+              isSegmentsEnabled={isSegmentsEnabled}
+              disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={audioPlayer.mushafHighlight}
@@ -822,6 +857,8 @@ function App() {
               isTajweedEnabled={effectiveTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
+              isSegmentsEnabled={isSegmentsEnabled}
+              disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={audioPlayer.mushafHighlight}
@@ -882,6 +919,14 @@ function App() {
               onOpenTafsir={handleOpenTafsirForAyahs}
               activeMushafId={activeMushafId}
               onOpenQiraatInspector={handleOpenQiraatInspectorForAyahs}
+            />
+          )}
+
+          {isSegmentsEnabled && !tasmee.isActive && (
+            <SegmentsLegendBar
+              disabledCategories={disabledSegmentCategories}
+              onToggleCategory={handleToggleSegmentCategory}
+              onClose={handleToggleSegments}
             />
           )}
 

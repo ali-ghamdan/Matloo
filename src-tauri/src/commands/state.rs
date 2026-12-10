@@ -9,6 +9,7 @@ use crate::error::AppError;
 const LAST_PAGE_KEY: &str = "last_page";
 pub const ACTIVE_MUSHAF_KEY: &str = "active_mushaf_id";
 pub const ACTIVE_TAFSIR_KEY: &str = "active_tafsir_id";
+const SEGMENTS_ENABLED_KEY: &str = "segments_enabled";
 pub const DEFAULT_MUSHAF_ID: &str = "hafs";
 const MIN_PAGE: u16 = 1;
 const MAX_PAGE: u16 = 604;
@@ -25,6 +26,23 @@ pub fn get_last_page(db: State<'_, Mutex<Connection>>) -> Result<u16, AppError> 
 pub fn set_last_page(page: u16, db: State<'_, Mutex<Connection>>) -> Result<(), AppError> {
     let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
     set_last_page_impl(&conn, page)
+}
+
+/// Returns whether thematic ayah segments highlighting is enabled (`false` by default).
+#[tauri::command]
+pub fn get_segments_enabled(db: State<'_, Mutex<Connection>>) -> Result<bool, AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    get_segments_enabled_impl(&conn)
+}
+
+/// Persists whether thematic ayah segments highlighting is enabled into `app_state`.
+#[tauri::command]
+pub fn set_segments_enabled(
+    enabled: bool,
+    db: State<'_, Mutex<Connection>>,
+) -> Result<(), AppError> {
+    let conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    set_segments_enabled_impl(&conn, enabled)
 }
 
 pub fn get_last_page_impl(conn: &Connection) -> Result<u16, AppError> {
@@ -61,6 +79,32 @@ pub fn set_last_page_impl(conn: &Connection, page: u16) -> Result<(), AppError> 
         params![LAST_PAGE_KEY, page.to_string(), now],
     )?;
 
+    Ok(())
+}
+
+pub fn get_segments_enabled_impl(conn: &Connection) -> Result<bool, AppError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_state WHERE key = ?1",
+            params![SEGMENTS_ENABLED_KEY],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    Ok(matches!(raw.as_deref(), Some("true")))
+}
+
+pub fn set_segments_enabled_impl(conn: &Connection, enabled: bool) -> Result<(), AppError> {
+    let now = unix_timestamp_secs();
+    let value = if enabled { "true" } else { "false" };
+    conn.execute(
+        "INSERT INTO app_state (key, value, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET
+           value = excluded.value,
+           updated_at = excluded.updated_at",
+        params![SEGMENTS_ENABLED_KEY, value, now],
+    )?;
     Ok(())
 }
 
@@ -173,5 +217,15 @@ mod tests {
         assert_eq!(get_active_mushaf_impl(&conn).expect("default"), "hafs");
         set_active_mushaf_impl(&conn, "warsh_madani").expect("set warsh");
         assert_eq!(get_active_mushaf_impl(&conn).expect("get warsh"), "warsh_madani");
+    }
+
+    #[test]
+    fn segments_enabled_defaults_to_false_and_round_trips() {
+        let conn = setup_db();
+        assert!(!get_segments_enabled_impl(&conn).expect("default false"));
+        set_segments_enabled_impl(&conn, true).expect("enable segments");
+        assert!(get_segments_enabled_impl(&conn).expect("get true"));
+        set_segments_enabled_impl(&conn, false).expect("disable segments");
+        assert!(!get_segments_enabled_impl(&conn).expect("get false"));
     }
 }
