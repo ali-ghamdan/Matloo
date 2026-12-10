@@ -428,6 +428,17 @@ fn user_agent_header() -> String {
     format!("Matloo/{}", env!("CARGO_PKG_VERSION"))
 }
 
+fn format_network_error(err: &reqwest::Error) -> String {
+    if err.is_timeout() {
+        "انتهت مهلة الاتصال بخادم التلاوة. يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى."
+            .to_string()
+    } else if err.is_connect() {
+        "تعذر الاتصال بخادم التلاوة. يرجى التحقق من اتصال الإنترنت.".to_string()
+    } else {
+        "انقطع اتصال بث التلاوة أثناء التحميل. يرجى المحاولة مرة أخرى.".to_string()
+    }
+}
+
 fn resolve_cache_path(app: &AppHandle) -> Result<PathBuf, AppError> {
     let dir = app
         .path()
@@ -577,14 +588,17 @@ fn run_decode_and_playback(
         &MetadataOptions::default(),
     ) {
         Ok(p) => p,
-        Err(err) => {
+        Err(_) => {
             if !token.is_cancelled() {
                 emit_stream_state(
                     &app,
                     "error",
                     start_ms,
                     duration_ms,
-                    Some(format!("تعذر فك ترميز البث الصوتي: {err}")),
+                    Some(
+                        "تعذر قراءة صيغة البث الصوتي. يرجى المحاولة مرة أخرى أو اختيار قارئ آخر."
+                            .to_string(),
+                    ),
                 );
             }
             return;
@@ -614,14 +628,14 @@ fn run_decode_and_playback(
         .make(&track.codec_params, &DecoderOptions::default())
     {
         Ok(d) => d,
-        Err(err) => {
+        Err(_) => {
             if !token.is_cancelled() {
                 emit_stream_state(
                     &app,
                     "error",
                     start_ms,
                     duration_ms,
-                    Some(format!("تعذر تهيئة مفكك الترميز: {err}")),
+                    Some("تعذر تهيئة مشغّل الصوت لهذه التلاوة.".to_string()),
                 );
             }
             return;
@@ -695,25 +709,25 @@ fn run_decode_and_playback(
         None,
     ) {
         Ok(s) => s,
-        Err(err) => {
+        Err(_) => {
             emit_stream_state(
                 &app,
                 "error",
                 start_ms,
                 duration_ms,
-                Some(format!("تعذر تشغيل مخرج الصوت: {err}")),
+                Some("تعذر فتح مخرج الصوت في الجهاز.".to_string()),
             );
             return;
         }
     };
 
-    if let Err(err) = stream.play() {
+    if stream.play().is_err() {
         emit_stream_state(
             &app,
             "error",
             start_ms,
             duration_ms,
-            Some(format!("تعذر بدء البث الصوتي: {err}")),
+            Some("تعذر بدء التشغيل على جهاز الصوت.".to_string()),
         );
         return;
     }
@@ -956,8 +970,9 @@ pub async fn audio_stream_play(
     emit_stream_state(&app, "loading", start_ms, est_duration_ms, None);
 
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
         .build()
-        .map_err(|e| AppError::Network(e.to_string()))?;
+        .map_err(|_| AppError::Network("تعذر تهيئة اتصال الشبكة لتشغيل التلاوة.".to_string()))?;
 
     let (seek_index, resolved_plan) = if let Some((plan, _, _, _)) = cached_hit {
         (existing_index, plan)
@@ -1050,19 +1065,24 @@ pub async fn audio_stream_play(
             Ok(r) if r.status().is_success() => r,
             Ok(r) => {
                 if !token.is_cancelled() {
+                    token.cancel();
                     emit_stream_state(
                         &app_net,
                         "error",
                         start_ms,
                         effective_duration_ms,
-                        Some(format!("تعذر بث التلاوة (HTTP {})", r.status())),
+                        Some(format!(
+                            "تعذر تحميل التلاوة من الخادم (رمز {}).",
+                            r.status().as_u16()
+                        )),
                     );
                 }
                 return;
             }
             Err(err) => {
                 if !token.is_cancelled() {
-                    emit_stream_state(&app_net, "error", start_ms, effective_duration_ms, Some(err.to_string()));
+                    token.cancel();
+                    emit_stream_state(&app_net, "error", start_ms, effective_duration_ms, Some(format_network_error(&err)));
                 }
                 return;
             }
@@ -1134,12 +1154,13 @@ pub async fn audio_stream_play(
                 }
                 Err(err) => {
                     if !token.is_cancelled() {
+                        token.cancel();
                         emit_stream_state(
                             &app_net,
                             "error",
                             start_ms,
                             effective_duration_ms,
-                            Some(err.to_string()),
+                            Some(format_network_error(&err)),
                         );
                     }
                     break;
