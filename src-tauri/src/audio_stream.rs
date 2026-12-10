@@ -27,7 +27,8 @@ use crate::error::AppError;
 pub const AUDIO_STREAM_TIME_EVENT: &str = "audio-stream-time";
 pub const AUDIO_STREAM_STATE_EVENT: &str = "audio-stream-state";
 const STREAM_CACHE_FILENAME: &str = "active_audio_stream.tmp";
-const PRE_SYNC_MARGIN_BYTES: u64 = 16 * 1024;
+const PRE_SYNC_MARGIN_BYTES: u64 = 4 * 1024;
+const HEADER_PROBE_BYTES: u64 = 32 * 1024;
 const STREAM_CHANNEL_CAPACITY: usize = 32;
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,6 +47,21 @@ pub struct AudioStreamStatePayload {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Mp3SeekIndex {
+    pub total_bytes: u64,
+    pub id3_end: u64,
+    pub bitrate_bps: u64,
+    pub duration_ms: u64,
+    pub xing_toc: Option<[u8; 100]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SeekPlan {
+    pub fetch_byte: u64,
+    pub actual_fetch_ms: u64,
+}
+
 #[derive(Default)]
 struct ActiveCacheMeta {
     url: String,
@@ -53,6 +69,7 @@ struct ActiveCacheMeta {
     cached_start_byte: u64,
     cached_end_byte: u64,
     cache_path: Option<PathBuf>,
+    seek_index: Option<Mp3SeekIndex>,
 }
 
 #[derive(Default)]
@@ -146,18 +163,260 @@ impl MediaSource for ChunkedStreamReader {
     }
 }
 
-pub(crate) fn compute_start_byte(
-    start_ms: u64,
-    duration_ms: u64,
-    total_bytes: u64,
-) -> u64 {
-    if start_ms == 0 || duration_ms == 0 || total_bytes == 0 {
+pub(crate) fn parse_id3v2_size(buf: &[u8]) -> u64 {
+    if buf.len() < 10 || &buf[..3] != b"ID3" {
         return 0;
     }
-    let ratio = (start_ms as f64 / duration_ms as f64).clamp(0.0, 0.995);
-    let raw = (ratio * total_bytes as f64) as u64;
-    raw.saturating_sub(PRE_SYNC_MARGIN_BYTES)
-        .min(total_bytes.saturating_sub(1))
+    let flags = buf[5];
+    let footer = if (flags & 0x10) != 0 { 10u64 } else { 0u64 };
+    let b0 = u64::from(buf[6] & 0x7f);
+    let b1 = u64::from(buf[7] & 0x7f);
+    let b2 = u64::from(buf[8] & 0x7f);
+    let b3 = u64::from(buf[9] & 0x7f);
+    let size = (b0 << 21) | (b1 << 14) | (b2 << 7) | b3;
+    10 + size + footer
+}
+
+fn mpeg_bitrate_kbps(version_bits: u8, bitrate_idx: usize) -> u64 {
+    const V1_L3: [u64; 16] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
+    ];
+    const V2_L3: [u64; 16] = [
+        0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0,
+    ];
+    if bitrate_idx >= 16 {
+        return 0;
+    }
+    if version_bits == 3 {
+        V1_L3[bitrate_idx]
+    } else {
+        V2_L3[bitrate_idx]
+    }
+}
+
+fn mpeg_sample_rate(version_bits: u8, sr_idx: usize) -> u64 {
+    const V1: [u64; 4] = [44_100, 48_000, 32_000, 0];
+    const V2: [u64; 4] = [22_050, 24_000, 16_000, 0];
+    const V25: [u64; 4] = [11_025, 12_000, 8_000, 0];
+    if sr_idx >= 4 {
+        return 0;
+    }
+    match version_bits {
+        3 => V1[sr_idx],
+        2 => V2[sr_idx],
+        0 => V25[sr_idx],
+        _ => 0,
+    }
+}
+
+fn parse_xing_header(frame: &[u8], version_bits: u8, channel_mode: u8) -> (Option<[u8; 100]>, Option<u64>) {
+    let side_info_len = match (version_bits, channel_mode) {
+        (3, 3) => 17usize,
+        (3, _) => 32usize,
+        (_, 3) => 9usize,
+        _ => 17usize,
+    };
+    let xing_off = 4 + side_info_len;
+    if frame.len() < xing_off + 8 {
+        return (None, None);
+    }
+    let tag = &frame[xing_off..xing_off + 4];
+    if tag != b"Xing" {
+        return (None, None);
+    }
+    let flags = u32::from_be_bytes([
+        frame[xing_off + 4],
+        frame[xing_off + 5],
+        frame[xing_off + 6],
+        frame[xing_off + 7],
+    ]);
+    let mut cursor = xing_off + 8;
+    let frames = if (flags & 0x01) != 0 && frame.len() >= cursor + 4 {
+        let f = u32::from_be_bytes([
+            frame[cursor],
+            frame[cursor + 1],
+            frame[cursor + 2],
+            frame[cursor + 3],
+        ]);
+        cursor += 4;
+        Some(u64::from(f))
+    } else {
+        None
+    };
+    if (flags & 0x02) != 0 {
+        cursor += 4;
+    }
+    let toc = if (flags & 0x04) != 0 && frame.len() >= cursor + 100 {
+        let mut arr = [0u8; 100];
+        arr.copy_from_slice(&frame[cursor..cursor + 100]);
+        Some(arr)
+    } else {
+        None
+    };
+    (toc, frames)
+}
+
+pub(crate) fn parse_mp3_seek_index(
+    audio_probe_bytes: &[u8],
+    id3_end: u64,
+    total_bytes: u64,
+    fallback_duration_ms: u64,
+) -> Mp3SeekIndex {
+    let mut p = 0usize;
+    let mut bitrates: Vec<u64> = Vec::with_capacity(12);
+    let mut first_sr = 0u64;
+    let mut first_ver = 3u8;
+    let mut xing_toc: Option<[u8; 100]> = None;
+    let mut xing_frames: Option<u64> = None;
+
+    for _ in 0..12 {
+        while p + 4 <= audio_probe_bytes.len()
+            && !(audio_probe_bytes[p] == 0xff && (audio_probe_bytes[p + 1] & 0xe0) == 0xe0)
+        {
+            p += 1;
+        }
+        if p + 4 > audio_probe_bytes.len() {
+            break;
+        }
+        let hdr = u32::from_be_bytes([
+            audio_probe_bytes[p],
+            audio_probe_bytes[p + 1],
+            audio_probe_bytes[p + 2],
+            audio_probe_bytes[p + 3],
+        ]);
+        let ver = ((hdr >> 19) & 3) as u8;
+        let layer = (hdr >> 17) & 3;
+        let br_idx = ((hdr >> 12) & 0xf) as usize;
+        let sr_idx = ((hdr >> 10) & 3) as usize;
+        let pad = ((hdr >> 9) & 1) as usize;
+        let ch_mode = ((hdr >> 6) & 3) as u8;
+        let br_kbps = mpeg_bitrate_kbps(ver, br_idx);
+        let sr = mpeg_sample_rate(ver, sr_idx);
+        if layer != 1 || br_kbps == 0 || sr == 0 {
+            p += 1;
+            continue;
+        }
+        let flen = if ver == 3 {
+            144 * (br_kbps as usize) * 1000 / (sr as usize) + pad
+        } else {
+            72 * (br_kbps as usize) * 1000 / (sr as usize) + pad
+        };
+        if flen < 4 {
+            p += 1;
+            continue;
+        }
+        if bitrates.is_empty() {
+            first_sr = sr;
+            first_ver = ver;
+            if p + flen <= audio_probe_bytes.len() {
+                let (toc, frames) = parse_xing_header(&audio_probe_bytes[p..p + flen], ver, ch_mode);
+                xing_toc = toc;
+                xing_frames = frames;
+            }
+        }
+        bitrates.push(br_kbps);
+        p += flen;
+    }
+
+    let audio_bytes = total_bytes.saturating_sub(id3_end);
+    let is_cbr = xing_toc.is_none()
+        && !bitrates.is_empty()
+        && bitrates.iter().all(|&b| b == bitrates[0]);
+    let bitrate_bps = if is_cbr { bitrates[0] * 1000 } else { 0 };
+
+    let duration_ms = if bitrate_bps > 0 && audio_bytes > 0 {
+        audio_bytes.saturating_mul(8_000) / bitrate_bps
+    } else if let Some(frames) = xing_frames
+        && first_sr > 0
+    {
+        let samples_per_frame = if first_ver == 3 { 1152u64 } else { 576u64 };
+        frames.saturating_mul(samples_per_frame).saturating_mul(1000) / first_sr
+    } else {
+        fallback_duration_ms
+    };
+
+    Mp3SeekIndex {
+        total_bytes,
+        id3_end,
+        bitrate_bps,
+        duration_ms,
+        xing_toc,
+    }
+}
+
+pub(crate) fn compute_seek_plan(
+    index: &Mp3SeekIndex,
+    start_ms: u64,
+    fallback_duration_ms: u64,
+) -> SeekPlan {
+    if start_ms == 0 || index.total_bytes == 0 {
+        return SeekPlan {
+            fetch_byte: 0,
+            actual_fetch_ms: 0,
+        };
+    }
+
+    let audio_bytes = index.total_bytes.saturating_sub(index.id3_end);
+    let effective_dur = if index.duration_ms > 0 {
+        index.duration_ms
+    } else {
+        fallback_duration_ms
+    };
+
+    if index.bitrate_bps > 0 && index.xing_toc.is_none() {
+        let exact_offset = ((start_ms as f64 / 1000.0) * (index.bitrate_bps as f64 / 8.0)) as u64;
+        let exact_byte = index
+            .id3_end
+            .saturating_add(exact_offset)
+            .min(index.total_bytes.saturating_sub(1));
+        let fetch_byte = exact_byte
+            .saturating_sub(PRE_SYNC_MARGIN_BYTES)
+            .max(index.id3_end);
+        let actual_fetch_ms = fetch_byte
+            .saturating_sub(index.id3_end)
+            .saturating_mul(8_000)
+            / index.bitrate_bps;
+        return SeekPlan {
+            fetch_byte,
+            actual_fetch_ms,
+        };
+    }
+
+    if effective_dur == 0 || audio_bytes == 0 {
+        return SeekPlan {
+            fetch_byte: 0,
+            actual_fetch_ms: 0,
+        };
+    }
+
+    let exact_byte = if let Some(ref toc) = index.xing_toc {
+        let pct = (start_ms as f64 / effective_dur as f64 * 100.0).clamp(0.0, 99.999);
+        let idx = pct.floor() as usize;
+        let frac = pct - (idx as f64);
+        let a = f64::from(toc[idx]);
+        let b = if idx + 1 < 100 {
+            f64::from(toc[idx + 1])
+        } else {
+            256.0
+        };
+        let toc_pos = a + (b - a) * frac;
+        index.id3_end + ((toc_pos / 256.0) * (audio_bytes as f64)) as u64
+    } else {
+        let ratio = (start_ms as f64 / effective_dur as f64).clamp(0.0, 0.995);
+        index.id3_end + ((ratio * audio_bytes as f64) as u64)
+    }
+    .min(index.total_bytes.saturating_sub(1));
+
+    let fetch_byte = exact_byte
+        .saturating_sub(PRE_SYNC_MARGIN_BYTES)
+        .max(index.id3_end);
+    let actual_fetch_ms = ((fetch_byte.saturating_sub(index.id3_end) as f64 / audio_bytes as f64)
+        * (effective_dur as f64)) as u64;
+
+    SeekPlan {
+        fetch_byte,
+        actual_fetch_ms,
+    }
 }
 
 fn parse_content_range_total(header_val: &str) -> Option<u64> {
@@ -187,6 +446,7 @@ fn remove_cache_file(cache: &mut ActiveCacheMeta) {
     cache.cached_start_byte = 0;
     cache.cached_end_byte = 0;
     cache.cache_path = None;
+    cache.seek_index = None;
 }
 
 fn emit_stream_state(
@@ -298,6 +558,7 @@ fn run_decode_and_playback(
     token: CancellationToken,
     paused: Arc<AtomicBool>,
     start_ms: u64,
+    actual_fetch_ms: u64,
     duration_ms: u64,
 ) {
     let reader = ChunkedStreamReader::new(rx);
@@ -392,6 +653,10 @@ fn run_decode_and_playback(
     let dst_channels = supported_config.channels() as usize;
     let dst_rate = supported_config.sample_rate().0;
     let config: cpal::StreamConfig = supported_config.into();
+    let preroll_ms = start_ms.saturating_sub(actual_fetch_ms);
+    let mut skip_samples_remaining = ((preroll_ms as f64 / 1000.0)
+        * f64::from(dst_rate)
+        * (dst_channels as f64)) as usize;
 
     let ring_buf: Arc<Mutex<VecDeque<f32>>> = Arc::new(Mutex::new(VecDeque::new()));
     let played_frames = Arc::new(AtomicU64::new(0));
@@ -514,13 +779,23 @@ fn run_decode_and_playback(
                     dst_channels,
                     dst_rate,
                 );
-                if !resampled.is_empty()
+                let slice_to_push = if skip_samples_remaining >= resampled.len() {
+                    skip_samples_remaining -= resampled.len();
+                    &[][..]
+                } else if skip_samples_remaining > 0 {
+                    let s = &resampled[skip_samples_remaining..];
+                    skip_samples_remaining = 0;
+                    s
+                } else {
+                    &resampled[..]
+                };
+                if !slice_to_push.is_empty()
                     && let Ok(mut q) = ring_buf.lock()
                 {
-                    q.extend(resampled);
+                    q.extend(slice_to_push.iter().copied());
                 }
 
-                if !started_playing_emitted {
+                if !started_playing_emitted && !slice_to_push.is_empty() {
                     started_playing_emitted = true;
                     emit_stream_state(&app, "playing", start_ms, duration_ms, None);
                 }
@@ -570,6 +845,64 @@ fn run_decode_and_playback(
     }
 }
 
+async fn probe_mp3_seek_index(
+    client: &reqwest::Client,
+    url: &str,
+    fallback_duration_ms: u64,
+) -> Option<Mp3SeekIndex> {
+    let resp = client
+        .get(url)
+        .header(USER_AGENT, user_agent_header())
+        .header(RANGE, format!("bytes=0-{}", HEADER_PROBE_BYTES - 1))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let total_bytes = resp
+        .headers()
+        .get(CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_content_range_total)
+        .or_else(|| {
+            resp.headers()
+                .get(CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+        })
+        .unwrap_or(0);
+    let head_bytes = resp.bytes().await.ok()?;
+    let id3_end = parse_id3v2_size(&head_bytes);
+    if (id3_end as usize) < head_bytes.len() {
+        let slice = &head_bytes[(id3_end as usize)..];
+        return Some(parse_mp3_seek_index(slice, id3_end, total_bytes, fallback_duration_ms));
+    }
+    let resp2 = client
+        .get(url)
+        .header(USER_AGENT, user_agent_header())
+        .header(RANGE, format!("bytes={id3_end}-{}", id3_end + 8191))
+        .send()
+        .await
+        .ok()?;
+    if !resp2.status().is_success() {
+        return Some(Mp3SeekIndex {
+            total_bytes,
+            id3_end,
+            bitrate_bps: 0,
+            duration_ms: fallback_duration_ms,
+            xing_toc: None,
+        });
+    }
+    let audio_bytes = resp2.bytes().await.ok()?;
+    Some(parse_mp3_seek_index(
+        &audio_bytes,
+        id3_end,
+        total_bytes,
+        fallback_duration_ms,
+    ))
+}
+
 #[tauri::command]
 pub async fn audio_stream_play(
     url: String,
@@ -582,7 +915,7 @@ pub async fn audio_stream_play(
     let cache_path = resolve_cache_path(&app)?;
     let token = CancellationToken::new();
 
-    let (generation, paused, cached_hit) = {
+    let (generation, paused, existing_index, cached_hit) = {
         let mut guard = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
         if let Some(prev) = guard.cancel.take() {
             prev.cancel();
@@ -593,14 +926,19 @@ pub async fn audio_stream_play(
         guard.cancel = Some(token.clone());
 
         let same_url = guard.cache.url == url && guard.cache.total_bytes > 0;
-        let hit = if same_url {
-            let target_byte =
-                compute_start_byte(start_ms, est_duration_ms, guard.cache.total_bytes);
-            if target_byte >= guard.cache.cached_start_byte
-                && target_byte < guard.cache.cached_end_byte
+        let idx = if same_url {
+            guard.cache.seek_index.clone()
+        } else {
+            remove_cache_file(&mut guard.cache);
+            None
+        };
+        let hit = if let Some(ref seek_idx) = idx {
+            let plan = compute_seek_plan(seek_idx, start_ms, est_duration_ms);
+            if plan.fetch_byte >= guard.cache.cached_start_byte
+                && plan.fetch_byte < guard.cache.cached_end_byte
             {
                 Some((
-                    target_byte,
+                    plan,
                     guard.cache.cached_start_byte,
                     guard.cache.cached_end_byte,
                     guard.cache.total_bytes,
@@ -609,18 +947,50 @@ pub async fn audio_stream_play(
                 None
             }
         } else {
-            remove_cache_file(&mut guard.cache);
             None
         };
 
-        (guard.generation, Arc::clone(&guard.paused), hit)
+        (guard.generation, Arc::clone(&guard.paused), idx, hit)
     };
 
     emit_stream_state(&app, "loading", start_ms, est_duration_ms, None);
 
+    let client = reqwest::Client::builder()
+        .build()
+        .map_err(|e| AppError::Network(e.to_string()))?;
+
+    let (seek_index, resolved_plan) = if let Some((plan, _, _, _)) = cached_hit {
+        (existing_index, plan)
+    } else if let Some(idx) = existing_index {
+        let plan = compute_seek_plan(&idx, start_ms, est_duration_ms);
+        (Some(idx), plan)
+    } else if let Some(idx) = probe_mp3_seek_index(&client, &url, est_duration_ms).await {
+        let plan = compute_seek_plan(&idx, start_ms, est_duration_ms);
+        (Some(idx), plan)
+    } else {
+        (
+            None,
+            SeekPlan {
+                fetch_byte: 0,
+                actual_fetch_ms: start_ms,
+            },
+        )
+    };
+
+    if token.is_cancelled() {
+        return Ok(());
+    }
+
+    let effective_duration_ms = seek_index
+        .as_ref()
+        .map(|i| i.duration_ms)
+        .filter(|&d| d > 0)
+        .unwrap_or(est_duration_ms);
+
     let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(STREAM_CHANNEL_CAPACITY);
     let app_decode = app.clone();
     let token_decode = token.clone();
+    let actual_fetch_ms = resolved_plan.actual_fetch_ms;
     thread::spawn(move || {
         run_decode_and_playback(
             app_decode,
@@ -628,33 +998,24 @@ pub async fn audio_stream_play(
             token_decode,
             paused,
             start_ms,
-            est_duration_ms,
+            actual_fetch_ms,
+            effective_duration_ms,
         );
     });
 
     let app_net = app.clone();
     tauri::async_runtime::spawn(async move {
-        let client = match reqwest::Client::builder().build() {
-            Ok(c) => c,
-            Err(err) => {
-                if !token.is_cancelled() {
-                    emit_stream_state(&app_net, "error", start_ms, est_duration_ms, Some(err.to_string()));
-                }
-                return;
-            }
-        };
-
         // 1. If the requested byte offset is already cached on disk for the active surah, feed from disk first.
-        let mut next_remote_byte = 0u64;
-        let mut known_total_bytes = 0u64;
+        let mut known_total_bytes = seek_index.as_ref().map(|i| i.total_bytes).unwrap_or(0);
+        let mut next_remote_byte = resolved_plan.fetch_byte;
         let writing_from_start;
 
-        if let Some((target_byte, c_start, c_end, total)) = cached_hit {
+        if let Some((plan, c_start, c_end, total)) = cached_hit {
             known_total_bytes = total;
             next_remote_byte = c_end;
             writing_from_start = c_start;
             if let Ok(mut f) = File::open(&cache_path)
-                && f.seek(SeekFrom::Start(target_byte - c_start)).is_ok()
+                && f.seek(SeekFrom::Start(plan.fetch_byte - c_start)).is_ok()
             {
                 let mut buf = vec![0u8; 32 * 1024];
                 loop {
@@ -676,22 +1037,6 @@ pub async fn audio_stream_play(
                 return;
             }
         } else {
-            if start_ms > 0
-                && est_duration_ms > 0
-                && let Ok(head_resp) = client
-                    .head(&url)
-                    .header(USER_AGENT, user_agent_header())
-                    .send()
-                    .await
-                && let Some(len) = head_resp
-                    .headers()
-                    .get(CONTENT_LENGTH)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|s| s.parse::<u64>().ok())
-            {
-                known_total_bytes = len;
-                next_remote_byte = compute_start_byte(start_ms, est_duration_ms, len);
-            }
             writing_from_start = next_remote_byte;
             let _ = fs::remove_file(&cache_path);
         }
@@ -709,7 +1054,7 @@ pub async fn audio_stream_play(
                         &app_net,
                         "error",
                         start_ms,
-                        est_duration_ms,
+                        effective_duration_ms,
                         Some(format!("تعذر بث التلاوة (HTTP {})", r.status())),
                     );
                 }
@@ -717,7 +1062,7 @@ pub async fn audio_stream_play(
             }
             Err(err) => {
                 if !token.is_cancelled() {
-                    emit_stream_state(&app_net, "error", start_ms, est_duration_ms, Some(err.to_string()));
+                    emit_stream_state(&app_net, "error", start_ms, effective_duration_ms, Some(err.to_string()));
                 }
                 return;
             }
@@ -762,6 +1107,7 @@ pub async fn audio_stream_play(
                 guard.cache.cached_start_byte = writing_from_start;
                 guard.cache.cached_end_byte = next_remote_byte;
                 guard.cache.cache_path = Some(cache_path.clone());
+                guard.cache.seek_index = seek_index;
             }
         }
 
@@ -792,7 +1138,7 @@ pub async fn audio_stream_play(
                             &app_net,
                             "error",
                             start_ms,
-                            est_duration_ms,
+                            effective_duration_ms,
                             Some(err.to_string()),
                         );
                     }
@@ -837,9 +1183,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compute_start_byte_estimates_offset_with_margin() {
-        assert_eq!(compute_start_byte(0, 100_000, 1_000_000), 0);
-        let offset = compute_start_byte(50_000, 100_000, 1_000_000);
-        assert_eq!(offset, 500_000 - PRE_SYNC_MARGIN_BYTES);
+    fn parse_id3v2_size_reads_syncsafe_header() {
+        let mut buf = [0u8; 16];
+        buf[..3].copy_from_slice(b"ID3");
+        buf[6..10].copy_from_slice(&[0x00, 0x01, 0x10, 0x05]);
+        assert_eq!(parse_id3v2_size(&buf), 10 + ((1 << 14) | (0x10 << 7) | 5));
+    }
+
+    #[test]
+    fn parse_mp3_seek_index_detects_cbr_128kbps_and_exact_seek() {
+        // Build 4 valid MPEG1 Layer3 128kbps 44100Hz frames (417 bytes each, header 0xFFFB9000)
+        let mut data = vec![0u8; 417 * 4];
+        for i in 0..4 {
+            let off = i * 417;
+            data[off] = 0xff;
+            data[off + 1] = 0xfb;
+            data[off + 2] = 0x90;
+            data[off + 3] = 0x00;
+        }
+        let total_bytes = 9_003 + 108_498_024;
+        let idx = parse_mp3_seek_index(&data, 9_003, total_bytes, 6_976_000);
+        assert_eq!(idx.bitrate_bps, 128_000);
+        assert_eq!(idx.duration_ms, 6_781_126);
+
+        let plan = compute_seek_plan(&idx, 5_729_140, 6_976_000);
+        let expected_exact = 9_003 + (5_729_140u64 * 16);
+        assert_eq!(plan.fetch_byte, expected_exact - PRE_SYNC_MARGIN_BYTES);
+        assert!(plan.actual_fetch_ms <= 5_729_140);
+        assert!(5_729_140 - plan.actual_fetch_ms <= 300);
     }
 }

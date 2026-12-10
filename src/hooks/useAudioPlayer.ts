@@ -494,8 +494,8 @@ export function useAudioPlayer(options: {
           throw new Error("تعذر تحديد رابط الصوت لهذه السورة.");
         }
         const estDurationMs =
-          surahMeta?.durationMs ??
           ayahTimings[ayahTimings.length - 1]?.[2] ??
+          surahMeta?.durationMs ??
           0;
         activeStreamUrlRef.current = streamUrl;
         activeStreamDurationRef.current = estDurationMs;
