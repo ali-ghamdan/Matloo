@@ -6,12 +6,13 @@ import {
   BookmarkIcon,
   CopyIcon,
   FolderDownIcon,
-  HeadphonesIcon,
   InfoIcon,
   LayersIcon,
+  Loader2Icon,
   MicIcon,
   MinusIcon,
   PanelRightIcon,
+  RadioIcon,
   SquareIcon,
   XIcon,
 } from "lucide-react";
@@ -47,7 +48,9 @@ export interface TitlebarProps {
   isSidebarOpen: boolean;
   isBookmarksActive: boolean;
   isTasmeeActive?: boolean;
-  isAudioActive?: boolean;
+  isRadioActive?: boolean;
+  isRadioLoading?: boolean;
+  radioReciterName?: string | null;
   isTajweedEnabled?: boolean;
   isTajweedDisabled?: boolean;
   isTasmeeDisabled?: boolean;
@@ -58,7 +61,7 @@ export interface TitlebarProps {
   onToggleSidebar: () => void;
   onOpenBookmarks: () => void;
   onOpenTasmee: () => void;
-  onOpenAudio: () => void;
+  onToggleRadio: () => void;
   onToggleTajweed: () => void;
   onToggleSegments?: () => void;
   onSelectMushaf: (mushafId: string) => void;
@@ -74,7 +77,9 @@ export function Titlebar({
   isSidebarOpen,
   isBookmarksActive,
   isTasmeeActive = false,
-  isAudioActive = false,
+  isRadioActive = false,
+  isRadioLoading = false,
+  radioReciterName = null,
   isTajweedEnabled = false,
   isTajweedDisabled = false,
   isTasmeeDisabled = false,
@@ -85,7 +90,7 @@ export function Titlebar({
   onToggleSidebar,
   onOpenBookmarks,
   onOpenTasmee,
-  onOpenAudio,
+  onToggleRadio,
   onToggleTajweed,
   onToggleSegments,
   onSelectMushaf,
@@ -412,20 +417,41 @@ export function Titlebar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
-                onClick={onOpenAudio}
-                aria-label="مشغل التلاوة"
-                aria-pressed={isAudioActive}
+                size="sm"
+                onClick={onToggleRadio}
+                disabled={isRadioLoading}
+                aria-label={
+                  isRadioLoading
+                    ? "جارٍ تشغيل إذاعة ٢٤/٧"
+                    : isRadioActive && radioReciterName
+                      ? `إيقاف إذاعة ٢٤/٧ — ${radioReciterName}`
+                      : "تشغيل إذاعة ٢٤/٧"
+                }
+                aria-pressed={isRadioActive}
                 className={cn(
-                  "text-muted-foreground hover:text-foreground",
-                  isAudioActive && "bg-primary/20 text-primary",
+                  "h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground",
+                  isRadioActive &&
+                    "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary",
                 )}
               />
             }
           >
-            <HeadphonesIcon />
+            {isRadioLoading ? (
+              <Loader2Icon aria-hidden="true" className="size-3.5 animate-spin" />
+            ) : (
+              <RadioIcon aria-hidden="true" className="size-3.5" />
+            )}
+            {isRadioActive && radioReciterName ? (
+              <span>{radioReciterName}</span>
+            ) : null}
           </TooltipTrigger>
-          <TooltipContent side="bottom">مشغل التلاوة</TooltipContent>
+          <TooltipContent side="bottom">
+            {isRadioLoading
+              ? "جارٍ تحضير التلاوة..."
+              : isRadioActive && radioReciterName
+                ? `إيقاف إذاعة ٢٤/٧ — ${radioReciterName}`
+                : "إذاعة ٢٤/٧ — تلاوات عشوائية متواصلة"}
+          </TooltipContent>
         </Tooltip>
 
         <Tooltip>

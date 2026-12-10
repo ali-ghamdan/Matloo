@@ -51,6 +51,7 @@ import {
 import { useAppUpdater } from "@/hooks/useAppUpdater";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useAudioPlayer, type AudioPlaybackRange } from "@/hooks/useAudioPlayer";
+import { useRadioPlayer } from "@/hooks/useRadioPlayer";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { useTasmeeSession } from "@/hooks/useTasmeeSession";
 import {
@@ -353,6 +354,37 @@ function App() {
     },
   });
 
+  const radioPlayer = useRadioPlayer({
+    activeMushafId,
+    onJumpToAyah: (target) => {
+      if (activeMushafId === "hafs") {
+        void getAyahPage(target.surah, target.ayah)
+          .then((page) => {
+            if (page !== null) {
+              handlePageJump(page);
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+      void findAyahPageInActiveMushaf(
+        target.surah,
+        target.ayah,
+        currentPage,
+      )
+        .then((page) => handlePageJump(page))
+        .catch(() => {});
+    },
+    onBeforeStart: () => {
+      if (audioPlayer.status !== "closed") {
+        audioPlayer.stop();
+      }
+      if (tasmee.isActive) {
+        void tasmee.stopSession();
+      }
+    },
+  });
+
   const activePageSurah = (() => {
     if (audioPlayer.status !== "closed" && audioPlayer.currentSurah >= 1) {
       return audioPlayer.currentSurah;
@@ -372,6 +404,9 @@ function App() {
     if (activeMushafId !== "hafs") {
       return;
     }
+    if (radioPlayer.isActive) {
+      radioPlayer.stop();
+    }
     if (audioPlayer.status !== "closed") {
       setMutualExclusionPrompt({ kind: "stop_audio_for_tasmee" });
       return;
@@ -381,13 +416,16 @@ function App() {
     if (tasmee.modelStatus === "idle") {
       void tasmee.checkModelStatus();
     }
-  }, [activeMushafId, audioPlayer.status, tasmee]);
+  }, [activeMushafId, audioPlayer.status, radioPlayer, tasmee]);
 
   const requestAudioAction = useCallback(
     (options: {
       range?: AudioPlaybackRange;
       openConfiguratorOnly?: boolean;
     }) => {
+      if (radioPlayer.isActive) {
+        radioPlayer.stop();
+      }
       if (tasmee.isActive) {
         setMutualExclusionPrompt({
           kind: "stop_tasmee_for_audio",
@@ -398,7 +436,7 @@ function App() {
       }
       void audioPlayer.openConfigurator(options.range);
     },
-    [audioPlayer, tasmee.isActive],
+    [audioPlayer, radioPlayer, tasmee.isActive],
   );
 
   const handleMutualExclusionConfirm = useCallback(async () => {
@@ -658,7 +696,9 @@ function App() {
           isSidebarOpen={isSidebarOpen}
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
-          isAudioActive={audioPlayer.status !== "closed"}
+          isRadioActive={radioPlayer.isActive}
+          isRadioLoading={radioPlayer.isLoading}
+          radioReciterName={radioPlayer.currentReciterName}
           isTajweedEnabled={effectiveTajweedEnabled}
           isTajweedDisabled={!isTajweedSupported}
           isTasmeeDisabled={!isHafsActive}
@@ -669,7 +709,7 @@ function App() {
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
-          onOpenAudio={() => requestAudioAction({ openConfiguratorOnly: true })}
+          onToggleRadio={radioPlayer.toggle}
           onToggleTajweed={handleToggleTajweed}
           onToggleSegments={handleToggleSegments}
           onOpenResources={() => {
@@ -789,7 +829,11 @@ function App() {
               disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
-              audioOverlay={audioPlayer.mushafHighlight}
+              audioOverlay={
+                radioPlayer.isActive
+                  ? radioPlayer.mushafHighlight
+                  : audioPlayer.mushafHighlight
+              }
               onPlaySingleAyah={(ayah) =>
                 requestAudioAction({
                   range: {
@@ -861,7 +905,11 @@ function App() {
               disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
-              audioOverlay={audioPlayer.mushafHighlight}
+              audioOverlay={
+                radioPlayer.isActive
+                  ? radioPlayer.mushafHighlight
+                  : audioPlayer.mushafHighlight
+              }
               onPlaySingleAyah={(ayah) =>
                 requestAudioAction({
                   range: {
@@ -981,6 +1029,27 @@ function App() {
                 <button
                   type="button"
                   onClick={tasmee.clearSessionError}
+                  className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          )}
+
+          {radioPlayer.errorMessage && (
+            <div
+              dir="rtl"
+              role="alert"
+              className="pointer-events-none fixed inset-x-0 top-14 z-30 flex justify-center px-4"
+            >
+              <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-lg border border-destructive/40 bg-card px-4 py-2.5 text-sm shadow-lg">
+                <p className="flex-1 text-xs text-destructive">
+                  {radioPlayer.errorMessage}
+                </p>
+                <button
+                  type="button"
+                  onClick={radioPlayer.clearError}
                   className="rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   إغلاق
