@@ -372,11 +372,7 @@ function App() {
         });
         return;
       }
-      if (options.range) {
-        void audioPlayer.startPlayback(options.range);
-      } else {
-        void audioPlayer.openConfigurator();
-      }
+      void audioPlayer.openConfigurator(options.range);
     },
     [audioPlayer, tasmee.isActive],
   );
@@ -397,11 +393,7 @@ function App() {
       return;
     }
     await tasmee.stopSession();
-    if (prompt.pendingRange) {
-      await audioPlayer.startPlayback(prompt.pendingRange);
-    } else {
-      await audioPlayer.openConfigurator();
-    }
+    await audioPlayer.openConfigurator(prompt.pendingRange);
   }, [audioPlayer, mutualExclusionPrompt, tasmee]);
 
   const handleActivateMushaf = useCallback(

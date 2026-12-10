@@ -109,6 +109,56 @@ function getMediaSession(): MediaSession | null {
   return navigator.mediaSession ?? null;
 }
 
+function waitForAudioMetadata(
+  audio: HTMLAudioElement,
+  timeoutMs = 8000,
+): Promise<void> {
+  if (audio.readyState >= 1) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      audio.removeEventListener("loadedmetadata", finish);
+      audio.removeEventListener("error", finish);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    audio.addEventListener("loadedmetadata", finish, { once: true });
+    audio.addEventListener("error", finish, { once: true });
+  });
+}
+
+function seekAudioToSeconds(
+  audio: HTMLAudioElement,
+  targetSeconds: number,
+  timeoutMs = 5000,
+): Promise<void> {
+  if (targetSeconds <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      audio.removeEventListener("seeked", finish);
+      audio.removeEventListener("canplay", finish);
+      audio.removeEventListener("error", finish);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    audio.addEventListener("seeked", finish, { once: true });
+    audio.addEventListener("canplay", finish, { once: true });
+    audio.addEventListener("error", finish, { once: true });
+    audio.currentTime = targetSeconds;
+  });
+}
+
 function toRecitationItem(dto: CachedRecitationDto): RecitationItem {
   return {
     code: dto.code,
@@ -241,7 +291,7 @@ export function useAudioPlayer(options: {
   const ensureAudioElement = useCallback((): HTMLAudioElement => {
     if (!audioRef.current) {
       const audio = new Audio();
-      audio.preload = "auto";
+      audio.preload = "metadata";
       audioRef.current = audio;
     }
     return audioRef.current;
@@ -316,7 +366,8 @@ export function useAudioPlayer(options: {
 
       const ayahDtoPromise = audioGetSurahTimings(rec.code, surah, "ayah");
 
-      const [surahFiles, ayahDto] = await Promise.all([
+      const [, surahFiles, ayahDto] = await Promise.all([
+        waitForAudioMetadata(audio),
         surahFilesPromise.catch(() => [] as CachedSurahFileDto[]),
         ayahDtoPromise,
       ]);
@@ -394,7 +445,7 @@ export function useAudioPlayer(options: {
           )[0] ?? seekToAyah;
         const rangeMs = findAyahTimeRange(ayahTimings, recSeekAyah);
         if (rangeMs) {
-          audio.currentTime = rangeMs.startMs / 1000;
+          await seekAudioToSeconds(audio, rangeMs.startMs / 1000);
           setCurrentTimeMs(rangeMs.startMs);
           setCurrentAyah(recSeekAyah);
           lastAyahSeenRef.current = recSeekAyah;
@@ -449,23 +500,6 @@ export function useAudioPlayer(options: {
     [ensureAudioElement, loadCatalogueAndPrefs, loadSurahMediaAndTimings],
   );
 
-  const openConfigurator = useCallback(
-    async (initialRange?: AudioPlaybackRange) => {
-      if (initialRange) {
-        setRangeState(initialRange);
-      }
-      setStatus((prev) => (prev === "closed" ? "configuring" : prev));
-      try {
-        await loadCatalogueAndPrefs();
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : "تعذر تحميل قائمة القراء.",
-        );
-      }
-    },
-    [loadCatalogueAndPrefs],
-  );
-
   const setRange = useCallback((nextRange: AudioPlaybackRange) => {
     setRangeState(nextRange);
     rangeMushafIdRef.current = activeMushafIdRef.current;
@@ -476,6 +510,29 @@ export function useAudioPlayer(options: {
     void audioSetPref("last_end_surah", String(nextRange.endSurah));
     void audioSetPref("last_end_ayah", String(nextRange.endAyah));
   }, []);
+
+  const openConfigurator = useCallback(
+    async (initialRange?: AudioPlaybackRange) => {
+      if (initialRange) {
+        audioRef.current?.pause();
+        setRange(initialRange);
+        rangeRef.current = initialRange;
+        setCurrentSurah(initialRange.startSurah);
+        setCurrentAyah(initialRange.startAyah);
+        setStatus("configuring");
+      } else {
+        setStatus((prev) => (prev === "closed" ? "configuring" : prev));
+      }
+      try {
+        await loadCatalogueAndPrefs();
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "تعذر تحميل قائمة القراء.",
+        );
+      }
+    },
+    [loadCatalogueAndPrefs, setRange],
+  );
 
   const pause = useCallback(() => {
     audioRef.current?.pause();
