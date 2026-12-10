@@ -1,4 +1,5 @@
 mod audio_cache;
+mod audio_stream;
 mod commands;
 mod db;
 mod error;
@@ -48,6 +49,7 @@ pub fn run() {
             app.manage(audio_cache::AudioCacheDb::new(audio_conn));
             app.manage(commands::resources::DownloadRegistry::default());
             app.manage(media_controls::MediaControlsState::default());
+            app.manage(audio_stream::AudioStreamState::default());
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
             )));
@@ -171,6 +173,10 @@ pub fn run() {
             commands::audio::audio_resolve_local_surah_url,
             commands::audio::audio_update_media_metadata,
             commands::audio::audio_update_media_playback,
+            audio_stream::audio_stream_play,
+            audio_stream::audio_stream_pause,
+            audio_stream::audio_stream_resume,
+            audio_stream::audio_stream_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
