@@ -31,6 +31,10 @@ import {
   audioListRecitations,
   audioResolveLocalSurahUrl,
   audioSetPref,
+  audioStreamPause,
+  audioStreamPlay,
+  audioStreamResume,
+  audioStreamStop,
   audioUpdateMediaMetadata,
   audioUpdateMediaPlayback,
   type CachedRecitationDto,
@@ -159,6 +163,16 @@ function seekAudioToSeconds(
   });
 }
 
+function buildOnlineStreamMp3Url(
+  rec: RecitationItem,
+  surah: number,
+): string | null {
+  return (
+    buildSurahAudioUrl(rec.audio, surah, "mp3_64") ??
+    buildSurahAudioUrl(rec.audio, surah, "original")
+  );
+}
+
 function toRecitationItem(dto: CachedRecitationDto): RecitationItem {
   return {
     code: dto.code,
@@ -219,6 +233,9 @@ export function useAudioPlayer(options: {
   const rangeMushafIdRef = useRef<string>(activeMushafId);
   const remoteTierIndexRef = useRef<number>(0);
   const isLocalSourceRef = useRef<boolean>(false);
+  const isStreamModeRef = useRef<boolean>(false);
+  const activeStreamUrlRef = useRef<string | null>(null);
+  const activeStreamDurationRef = useRef<number>(0);
 
   const statusRef = useRef(status);
   const rangeRef = useRef(range);
@@ -328,34 +345,7 @@ export function useAudioPlayer(options: {
       lastAyahSeenRef.current = 0;
       setActiveMatch(null);
 
-      // Resolve audio source immediately (local or opus_48 first) without waiting on surah catalogue network fetch.
       const localUrl = await audioResolveLocalSurahUrl(rec.code, surah);
-      let srcUrl = localUrl;
-      if (localUrl) {
-        isLocalSourceRef.current = true;
-        remoteTierIndexRef.current = 0;
-      } else {
-        isLocalSourceRef.current = false;
-        let tierIdx = REMOTE_TIER_FALLBACK_ORDER.findIndex((t) =>
-          Boolean(rec.audio.files[t]),
-        );
-        if (tierIdx < 0) tierIdx = REMOTE_TIER_FALLBACK_ORDER.length - 1;
-        remoteTierIndexRef.current = tierIdx;
-        srcUrl = buildSurahAudioUrl(
-          rec.audio,
-          surah,
-          REMOTE_TIER_FALLBACK_ORDER[tierIdx],
-        );
-      }
-      if (!srcUrl) {
-        throw new Error("تعذر تحديد رابط الصوت لهذه السورة.");
-      }
-
-      const audio = ensureAudioElement();
-      if (audio.src !== srcUrl) {
-        audio.src = srcUrl;
-      }
-      setCurrentSurah(surah);
 
       const surahFilesPromise = surahCacheRef.current.has(rec.code)
         ? Promise.resolve(surahCacheRef.current.get(rec.code)!)
@@ -366,11 +356,12 @@ export function useAudioPlayer(options: {
 
       const ayahDtoPromise = audioGetSurahTimings(rec.code, surah, "ayah");
 
-      const [, surahFiles, ayahDto] = await Promise.all([
-        waitForAudioMetadata(audio),
+      const [surahFiles, ayahDto] = await Promise.all([
         surahFilesPromise.catch(() => [] as CachedSurahFileDto[]),
         ayahDtoPromise,
       ]);
+
+      setCurrentSurah(surah);
 
       const surahMeta = surahFiles.find((s) => s.surah === surah);
       let availableLevels: TimingLevel[] = ["phoneme", "letter", "word", "ayah"];
@@ -435,21 +426,93 @@ export function useAudioPlayer(options: {
       };
       setTrackLevel(chosenLevel);
 
-      if (seekToAyah !== undefined) {
-        const recSeekAyah =
-          mapDisplayAyahToRecitationAyahs(
-            activeMushafIdRef.current,
-            rec.riwayahCode,
+      const recSeekAyah =
+        seekToAyah !== undefined
+          ? (mapDisplayAyahToRecitationAyahs(
+              activeMushafIdRef.current,
+              rec.riwayahCode,
+              surah,
+              seekToAyah,
+            )[0] ?? seekToAyah)
+          : undefined;
+      const seekRangeMs =
+        recSeekAyah !== undefined
+          ? findAyahTimeRange(ayahTimings, recSeekAyah)
+          : null;
+
+      if (localUrl !== null || !isTauri()) {
+        isStreamModeRef.current = false;
+        activeStreamUrlRef.current = null;
+        activeStreamDurationRef.current = 0;
+        if (isTauri()) {
+          void audioStreamStop().catch(() => {});
+        }
+
+        let srcUrl = localUrl;
+        if (localUrl) {
+          isLocalSourceRef.current = true;
+          remoteTierIndexRef.current = 0;
+        } else {
+          isLocalSourceRef.current = false;
+          let tierIdx = REMOTE_TIER_FALLBACK_ORDER.findIndex((t) =>
+            Boolean(rec.audio.files[t]),
+          );
+          if (tierIdx < 0) tierIdx = REMOTE_TIER_FALLBACK_ORDER.length - 1;
+          remoteTierIndexRef.current = tierIdx;
+          srcUrl = buildSurahAudioUrl(
+            rec.audio,
             surah,
-            seekToAyah,
-          )[0] ?? seekToAyah;
-        const rangeMs = findAyahTimeRange(ayahTimings, recSeekAyah);
-        if (rangeMs) {
-          await seekAudioToSeconds(audio, rangeMs.startMs / 1000);
-          setCurrentTimeMs(rangeMs.startMs);
+            REMOTE_TIER_FALLBACK_ORDER[tierIdx],
+          );
+        }
+        if (!srcUrl) {
+          throw new Error("تعذر تحديد رابط الصوت لهذه السورة.");
+        }
+
+        const audio = ensureAudioElement();
+        if (audio.src !== srcUrl) {
+          audio.src = srcUrl;
+        }
+        await waitForAudioMetadata(audio);
+        if (seekRangeMs && recSeekAyah !== undefined) {
+          await seekAudioToSeconds(audio, seekRangeMs.startMs / 1000);
+          setCurrentTimeMs(seekRangeMs.startMs);
+          setCurrentAyah(recSeekAyah);
+          lastAyahSeenRef.current = recSeekAyah;
+        } else {
+          audio.currentTime = 0;
+        }
+      } else {
+        isStreamModeRef.current = true;
+        isLocalSourceRef.current = false;
+        const audio = ensureAudioElement();
+        audio.pause();
+        audio.removeAttribute("src");
+
+        const streamUrl = buildOnlineStreamMp3Url(rec, surah);
+        if (!streamUrl) {
+          throw new Error("تعذر تحديد رابط الصوت لهذه السورة.");
+        }
+        const estDurationMs =
+          surahMeta?.durationMs ??
+          ayahTimings[ayahTimings.length - 1]?.[2] ??
+          0;
+        activeStreamUrlRef.current = streamUrl;
+        activeStreamDurationRef.current = estDurationMs;
+        if (estDurationMs > 0) {
+          setDurationMs(estDurationMs);
+        }
+        const startMs = seekRangeMs?.startMs ?? 0;
+        if (seekRangeMs && recSeekAyah !== undefined) {
+          setCurrentTimeMs(startMs);
           setCurrentAyah(recSeekAyah);
           lastAyahSeenRef.current = recSeekAyah;
         }
+        await audioStreamPlay({
+          url: streamUrl,
+          startMs,
+          durationMs: estDurationMs,
+        });
       }
     },
     [ensureAudioElement],
@@ -487,9 +550,11 @@ export function useAudioPlayer(options: {
           activeRange.startSurah,
           activeRange.startAyah,
         );
-        const audio = ensureAudioElement();
-        await audio.play();
-        setStatus("playing");
+        if (!isStreamModeRef.current) {
+          const audio = ensureAudioElement();
+          await audio.play();
+          setStatus("playing");
+        }
       } catch (err) {
         setErrorMessage(
           err instanceof Error ? err.message : "تعذر تشغيل التلاوة.",
@@ -515,6 +580,12 @@ export function useAudioPlayer(options: {
     async (initialRange?: AudioPlaybackRange) => {
       if (initialRange) {
         audioRef.current?.pause();
+        if (isStreamModeRef.current) {
+          void audioStreamStop().catch(() => {});
+          isStreamModeRef.current = false;
+          activeStreamUrlRef.current = null;
+          activeStreamDurationRef.current = 0;
+        }
         setRange(initialRange);
         rangeRef.current = initialRange;
         setCurrentSurah(initialRange.startSurah);
@@ -535,7 +606,12 @@ export function useAudioPlayer(options: {
   );
 
   const pause = useCallback(() => {
-    audioRef.current?.pause();
+    if (isStreamModeRef.current) {
+      void audioStreamPause().catch(() => {});
+      setIsBuffering(false);
+    } else {
+      audioRef.current?.pause();
+    }
     if (statusRef.current === "playing") {
       setStatus("paused");
     }
@@ -544,6 +620,18 @@ export function useAudioPlayer(options: {
   const resume = useCallback(async () => {
     if (!rangeRef.current) {
       setStatus("configuring");
+      return;
+    }
+    if (isStreamModeRef.current) {
+      try {
+        await audioStreamResume();
+        setStatus("playing");
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "تعذر استئناف التلاوة.",
+        );
+        setStatus("error");
+      }
       return;
     }
     const audio = audioRef.current;
@@ -567,6 +655,12 @@ export function useAudioPlayer(options: {
   }, []);
 
   const stop = useCallback(() => {
+    if (isTauri()) {
+      void audioStreamStop().catch(() => {});
+    }
+    isStreamModeRef.current = false;
+    activeStreamUrlRef.current = null;
+    activeStreamDurationRef.current = 0;
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
@@ -595,8 +689,10 @@ export function useAudioPlayer(options: {
       if (!rec) return;
       if (targetSurah !== currentSurahRef.current) {
         await loadSurahMediaAndTimings(rec, targetSurah, targetAyah);
-        await ensureAudioElement().play();
-        setStatus("playing");
+        if (!isStreamModeRef.current) {
+          await ensureAudioElement().play();
+          setStatus("playing");
+        }
         return;
       }
       const recAyah =
@@ -607,9 +703,18 @@ export function useAudioPlayer(options: {
           targetAyah,
         )[0] ?? targetAyah;
       const rangeMs = findAyahTimeRange(ayahTimingsRef.current, recAyah);
-      const audio = ensureAudioElement();
       if (rangeMs) {
-        audio.currentTime = rangeMs.startMs / 1000;
+        const streamUrl = activeStreamUrlRef.current;
+        if (isStreamModeRef.current && streamUrl) {
+          await audioStreamPlay({
+            url: streamUrl,
+            startMs: rangeMs.startMs,
+            durationMs: activeStreamDurationRef.current,
+          });
+        } else {
+          const audio = ensureAudioElement();
+          audio.currentTime = rangeMs.startMs / 1000;
+        }
         setCurrentTimeMs(rangeMs.startMs);
         setCurrentAyah(recAyah);
         lastAyahSeenRef.current = recAyah;
@@ -720,7 +825,7 @@ export function useAudioPlayer(options: {
           currentSurahRef.current,
           currentAyah,
         );
-        if (wasPlaying) {
+        if (wasPlaying && !isStreamModeRef.current) {
           await ensureAudioElement().play();
           setStatus("playing");
         }
@@ -729,15 +834,9 @@ export function useAudioPlayer(options: {
     [currentAyah, ensureAudioElement, loadSurahMediaAndTimings],
   );
 
-  useEffect(() => {
-    const audio = ensureAudioElement();
-
-    const handleTimeUpdate = () => {
-      const timeMs = Math.round(audio.currentTime * 1000);
+  const processPlaybackPositionMs = useCallback(
+    (timeMs: number) => {
       setCurrentTimeMs(timeMs);
-      if (Number.isFinite(audio.duration)) {
-        setDurationMs(Math.round(audio.duration * 1000));
-      }
 
       const track = trackRef.current;
       if (!track) return;
@@ -763,7 +862,16 @@ export function useAudioPlayer(options: {
           );
           if (prevRange) {
             ayahRepeatDoneRef.current += 1;
-            audio.currentTime = prevRange.startMs / 1000;
+            const streamUrl = activeStreamUrlRef.current;
+            if (isStreamModeRef.current && streamUrl) {
+              void audioStreamPlay({
+                url: streamUrl,
+                startMs: prevRange.startMs,
+                durationMs: activeStreamDurationRef.current,
+              });
+            } else if (audioRef.current) {
+              audioRef.current.currentTime = prevRange.startMs / 1000;
+            }
             return;
           }
         } else {
@@ -804,7 +912,11 @@ export function useAudioPlayer(options: {
             );
             return;
           }
-          audio.pause();
+          if (isStreamModeRef.current) {
+            void audioStreamStop().catch(() => {});
+          } else {
+            audioRef.current?.pause();
+          }
           setStatus("ended");
           return;
         }
@@ -833,31 +945,48 @@ export function useAudioPlayer(options: {
 
       const match = findActiveTimingAtMs(track, timeMs);
       setActiveMatch(match);
+    },
+    [jumpToAyahInCurrentOrAdjacentSurah, onJumpToAyah],
+  );
+
+  const handleTrackEnded = useCallback(() => {
+    const activeRange = rangeRef.current;
+    if (activeRange && currentSurahRef.current < activeRange.endSurah) {
+      void jumpToAyahInCurrentOrAdjacentSurah(
+        currentSurahRef.current + 1,
+        1,
+      );
+      return;
+    }
+    const repeat = hifzRepeatRef.current;
+    if (
+      activeRange &&
+      (repeat.rangeRepeat === -1 ||
+        rangeRepeatDoneRef.current < repeat.rangeRepeat)
+    ) {
+      rangeRepeatDoneRef.current += 1;
+      void jumpToAyahInCurrentOrAdjacentSurah(
+        activeRange.startSurah,
+        activeRange.startAyah,
+      );
+      return;
+    }
+    setStatus("ended");
+  }, [jumpToAyahInCurrentOrAdjacentSurah]);
+
+  useEffect(() => {
+    const audio = ensureAudioElement();
+
+    const handleTimeUpdate = () => {
+      const timeMs = Math.round(audio.currentTime * 1000);
+      if (Number.isFinite(audio.duration)) {
+        setDurationMs(Math.round(audio.duration * 1000));
+      }
+      processPlaybackPositionMs(timeMs);
     };
 
     const handleEnded = () => {
-      const activeRange = rangeRef.current;
-      if (activeRange && currentSurahRef.current < activeRange.endSurah) {
-        void jumpToAyahInCurrentOrAdjacentSurah(
-          currentSurahRef.current + 1,
-          1,
-        );
-        return;
-      }
-      const repeat = hifzRepeatRef.current;
-      if (
-        activeRange &&
-        (repeat.rangeRepeat === -1 ||
-          rangeRepeatDoneRef.current < repeat.rangeRepeat)
-      ) {
-        rangeRepeatDoneRef.current += 1;
-        void jumpToAyahInCurrentOrAdjacentSurah(
-          activeRange.startSurah,
-          activeRange.startAyah,
-        );
-        return;
-      }
-      setStatus("ended");
+      handleTrackEnded();
     };
 
     const handleWaiting = () => setIsBuffering(true);
@@ -906,7 +1035,83 @@ export function useAudioPlayer(options: {
       audio.removeEventListener("pause", handleReady);
       audio.removeEventListener("error", handleError);
     };
-  }, [ensureAudioElement, jumpToAyahInCurrentOrAdjacentSurah, onJumpToAyah]);
+  }, [ensureAudioElement, handleTrackEnded, processPlaybackPositionMs]);
+
+  useEffect(() => {
+    if (!isTauri()) {
+      return;
+    }
+    let unlistenTime: (() => void) | null = null;
+    let unlistenState: (() => void) | null = null;
+    let disposed = false;
+
+    listen<{ positionMs: number; durationMs: number }>(
+      "audio-stream-time",
+      (event) => {
+        if (!isStreamModeRef.current) {
+          return;
+        }
+        if (event.payload.durationMs > 0) {
+          setDurationMs(event.payload.durationMs);
+        }
+        processPlaybackPositionMs(event.payload.positionMs);
+      },
+    )
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenTime = fn;
+        }
+      })
+      .catch(() => {});
+
+    listen<{
+      state: string;
+      positionMs: number;
+      durationMs: number;
+      error: string | null;
+    }>("audio-stream-state", (event) => {
+      if (!isStreamModeRef.current) {
+        return;
+      }
+      switch (event.payload.state) {
+        case "loading":
+          setIsBuffering(true);
+          setStatus("loading");
+          break;
+        case "playing":
+          setIsBuffering(false);
+          setStatus("playing");
+          break;
+        case "ended":
+          setIsBuffering(false);
+          handleTrackEnded();
+          break;
+        case "error":
+          setIsBuffering(false);
+          setErrorMessage(event.payload.error ?? "تعذر بث التلاوة.");
+          setStatus("error");
+          break;
+        default:
+          break;
+      }
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenState = fn;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlistenTime?.();
+      unlistenState?.();
+    };
+  }, [handleTrackEnded, processPlaybackPositionMs]);
 
   useEffect(() => {
     if ((status !== "playing" && status !== "paused") || !recitation) {
@@ -1046,6 +1251,9 @@ export function useAudioPlayer(options: {
 
   useEffect(() => {
     return () => {
+      if (isTauri()) {
+        void audioStreamStop().catch(() => {});
+      }
       const audio = audioRef.current;
       if (audio) {
         audio.pause();

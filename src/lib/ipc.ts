@@ -855,3 +855,30 @@ export function audioUpdateMediaPlayback(
     positionMs: positionMs ?? null,
   });
 }
+
+export function audioStreamPlay(input: {
+  url: string;
+  startMs: number;
+  durationMs?: number | null;
+}): Promise<void> {
+  return invoke<void>("audio_stream_play", {
+    url: input.url,
+    startMs: Math.max(0, Math.round(input.startMs)),
+    durationMs:
+      typeof input.durationMs === "number" && input.durationMs > 0
+        ? Math.round(input.durationMs)
+        : null,
+  });
+}
+
+export function audioStreamPause(): Promise<void> {
+  return invoke<void>("audio_stream_pause");
+}
+
+export function audioStreamResume(): Promise<void> {
+  return invoke<void>("audio_stream_resume");
+}
+
+export function audioStreamStop(): Promise<void> {
+  return invoke<void>("audio_stream_stop");
+}
