@@ -11,8 +11,8 @@ import { getHighlightRanges } from "quran-search-engine";
 import {
   findAyahPageInActiveMushaf,
   getEngineActiveMushaf,
+  getCurrentMushafInkHex,
   getQuranEngine,
-  MUSHAF_INK_HEX,
   MUSHAF_MAX_PAGE,
 } from "@/lib/quran-engine";
 import { loadIsolatedQvpPage } from "@/lib/quran-image-export";
@@ -167,7 +167,7 @@ export function QvpSearchVerseCanvas({
         const firstPage = await loadIsolatedQvpPage(
           engine,
           targetPage,
-          MUSHAF_INK_HEX,
+          getCurrentMushafInkHex(),
           true,
           false,
         );
@@ -185,7 +185,7 @@ export function QvpSearchVerseCanvas({
           const nextPage = await loadIsolatedQvpPage(
             engine,
             targetPage + 1,
-            MUSHAF_INK_HEX,
+            getCurrentMushafInkHex(),
             true,
             false,
           );

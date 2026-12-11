@@ -53,6 +53,7 @@ import { useBookmarks } from "@/hooks/useBookmarks";
 import { useAudioPlayer, type AudioPlaybackRange } from "@/hooks/useAudioPlayer";
 import { useRadioPlayer } from "@/hooks/useRadioPlayer";
 import { useReadingMode } from "@/hooks/useReadingMode";
+import { useDisplaySettings } from "@/hooks/useDisplaySettings";
 import { useTasmeeSession } from "@/hooks/useTasmeeSession";
 import {
   formatCopiedAyahsText,
@@ -113,7 +114,12 @@ async function writeTextToClipboard(text: string): Promise<void> {
 }
 
 function App() {
-  const { mode, spreadPageWidth, spreadPageHeight } = useReadingMode();
+  const display = useDisplaySettings();
+  const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
+  const [isFocusChromeVisible, setIsFocusChromeVisible] =
+    useState<boolean>(false);
+  const { mode, spreadPageWidth, spreadPageHeight } =
+    useReadingMode(isFocusMode);
   const [currentPage, setCurrentPage] = useState<number>(MUSHAF_MIN_PAGE);
   const [activeMushafId, setActiveMushafId] = useState<string>("hafs");
   const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
@@ -145,6 +151,125 @@ function App() {
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const { stepUiZoom, resetUiZoom } = display;
+
+  const toggleFocusMode = useCallback(() => {
+    setIsFocusMode((prev) => !prev);
+    setIsFocusChromeVisible(false);
+  }, []);
+
+  const exitFocusMode = useCallback(() => {
+    setIsFocusMode(false);
+    setIsFocusChromeVisible(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isFocusMode) {
+      return;
+    }
+    const handleMouseMove = (event: MouseEvent) => {
+      if (event.clientY <= 48) {
+        setIsFocusChromeVisible(true);
+        return;
+      }
+      if (event.clientY > 96) {
+        const target = event.target as HTMLElement | null;
+        if (
+          target?.closest(
+            '[data-radix-popper-content-wrapper], [role="dialog"], [role="listbox"], [role="menu"]',
+          )
+        ) {
+          return;
+        }
+        setIsFocusChromeVisible(false);
+      }
+    };
+    window.addEventListener("mousemove", handleMouseMove);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+    };
+  }, [isFocusMode]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      const isEditable =
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      const isDialogOpen =
+        document.querySelector('[role="dialog"]') !== null;
+
+      if ((event.ctrlKey || event.metaKey) && !isEditable) {
+        if (
+          event.key === "+" ||
+          event.key === "=" ||
+          event.code === "NumpadAdd"
+        ) {
+          event.preventDefault();
+          stepUiZoom(1);
+          return;
+        }
+        if (
+          event.key === "-" ||
+          event.key === "_" ||
+          event.code === "NumpadSubtract"
+        ) {
+          event.preventDefault();
+          stepUiZoom(-1);
+          return;
+        }
+        if (event.key === "0" || event.code === "Numpad0") {
+          event.preventDefault();
+          resetUiZoom();
+          return;
+        }
+      }
+
+      if (event.key === "F11") {
+        event.preventDefault();
+        toggleFocusMode();
+        return;
+      }
+
+      if (
+        event.key === "Escape" &&
+        isFocusMode &&
+        !isSidebarOpen &&
+        !isDialogOpen
+      ) {
+        exitFocusMode();
+        return;
+      }
+
+      if (
+        event.key === "f" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !isEditable &&
+        !isDialogOpen
+      ) {
+        event.preventDefault();
+        toggleFocusMode();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [
+    exitFocusMode,
+    isFocusMode,
+    isSidebarOpen,
+    resetUiZoom,
+    stepUiZoom,
+    toggleFocusMode,
+  ]);
   const [isTafsirOpen, setIsTafsirOpen] = useState<boolean>(false);
   const [tafsirTargetAyahs, setTafsirTargetAyahs] = useState<TafsirAyahTarget[]>([]);
   const [tafsirRefreshToken, setTafsirRefreshToken] = useState<number>(0);
@@ -709,6 +834,22 @@ function App() {
           onToggleSidebar={handleToggleSidebar}
           onOpenBookmarks={handleOpenBookmarks}
           onOpenTasmee={handleOpenTasmee}
+          themePreference={display.themePreference}
+          uiZoom={display.uiZoom}
+          isFocusMode={isFocusMode}
+          onSelectTheme={display.setThemePreference}
+          onChangeUiZoom={display.setUiZoom}
+          onResetUiZoom={display.resetUiZoom}
+          onToggleFocusMode={toggleFocusMode}
+          className={
+            isFocusMode
+              ? `fixed inset-x-0 top-0 z-40 transition-transform duration-200 ${
+                  isFocusChromeVisible
+                    ? "translate-y-0"
+                    : "pointer-events-none -translate-y-full"
+                }`
+              : undefined
+          }
           onToggleRadio={radioPlayer.toggle}
           onToggleTajweed={handleToggleTajweed}
           onToggleSegments={handleToggleSegments}
@@ -760,7 +901,7 @@ function App() {
           )}
 
           <FloatingSidebar
-            open={isSidebarOpen}
+            open={isSidebarOpen && (!isFocusMode || isFocusChromeVisible)}
             activeTab={sidebarTab}
             readingMode={mode}
             currentPage={currentPage}
@@ -827,6 +968,7 @@ function App() {
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
+              resolvedTheme={display.resolvedTheme}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={
@@ -903,6 +1045,7 @@ function App() {
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
+              resolvedTheme={display.resolvedTheme}
               tasmeeOverlay={tasmee.canvasOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={
@@ -1059,8 +1202,9 @@ function App() {
           )}
         </main>
 
-        <AudioPlayerHud
-          status={audioPlayer.status}
+        {!(isFocusMode && !isFocusChromeVisible) && (
+          <AudioPlayerHud
+            status={audioPlayer.status}
           isBuffering={audioPlayer.isBuffering}
           activeMushafId={activeMushafId}
           recitation={audioPlayer.recitation}
@@ -1088,8 +1232,9 @@ function App() {
           onSetHifzRepeat={audioPlayer.setHifzRepeat}
           onSetTimingLevel={(level) => void audioPlayer.setPreferredTimingLevel(level)}
           onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
-          onDismissError={audioPlayer.clearError}
-        />
+            onDismissError={audioPlayer.clearError}
+          />
+        )}
 
         <TasmeeSetupDialog
           open={isTasmeeSetupOpen}

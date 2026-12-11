@@ -50,6 +50,15 @@ import {
   getAyahSegment,
   type ResolvedAyahSegment,
 } from "@/lib/quran-segments";
+import {
+  getAudioActiveColorForTheme,
+  getMushafInkHexForTheme,
+  getSelectionHighlightBandForTheme,
+  getShineBaseHexForTheme,
+  getTasmeeMaskBlockColorForTheme,
+  isDarkResolvedTheme,
+  type ResolvedTheme,
+} from "@/lib/display-settings";
 import { cn } from "@/lib/utils";
 
 export interface MushafPageCanvasProps {
@@ -78,6 +87,7 @@ export interface MushafPageCanvasProps {
   onToggleTajweedFamily?: (familyId: string) => void;
   isSegmentsEnabled?: boolean;
   disabledSegmentCategories?: ReadonlySet<string>;
+  resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
@@ -123,17 +133,13 @@ type RenderStatus =
 const PAGE_PAD_TOP = 12;
 const PAGE_PAD_BOTTOM = 12;
 const PAGE_PAD_INLINE = 16;
-const SHINE_BASE_HEX = "#4BB58E";
 const SHINE_PEAK_ALPHA = 0.42;
 const SHINE_DURATION_MS = 1800;
 const SHINE_REDUCED_DURATION_MS = 1200;
-const SELECTION_HIGHLIGHT_BAND = "#3D997840";
 const QIRAAT_KHILAF_RING = "#38BDF8";
 const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
-const TASMEE_MASK_BLOCK_COLOR = "#2A2622";
-const AUDIO_ACTIVE_COLOR = "#00C8FF";
 
 function toAlphaHex(alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha));
@@ -170,6 +176,7 @@ function drawAyahMarkHighlights(
   dpr: number,
   bookmarkColorsByAyah: ReadonlyMap<string, string>,
   selectedAyahKeySet: ReadonlySet<string>,
+  selectionBandColor: string,
   shineOverlay?: { ayahKey: string; color: string } | null,
   qiraatAyahKeySet?: ReadonlySet<string>,
 ): void {
@@ -196,7 +203,7 @@ function drawAyahMarkHighlights(
   for (const mark of marks) {
     const key = `${mark.surah}:${mark.ayah}`;
     if (selectedAyahKeySet.has(key)) {
-      drawPill(mark.cx, mark.cy, mark.r, SELECTION_HIGHLIGHT_BAND);
+      drawPill(mark.cx, mark.cy, mark.r, selectionBandColor);
     }
     if (shineOverlay && shineOverlay.ayahKey === key) {
       drawPill(mark.cx, mark.cy, mark.r, shineOverlay.color);
@@ -454,6 +461,7 @@ export function MushafPageCanvas({
   onToggleTajweedFamily,
   isSegmentsEnabled = false,
   disabledSegmentCategories,
+  resolvedTheme = "dark",
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
@@ -477,6 +485,9 @@ export function MushafPageCanvas({
   className,
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
+  const isDarkTheme = isDarkResolvedTheme(resolvedTheme);
+  const selectionBandColor = getSelectionHighlightBandForTheme(resolvedTheme);
+  const shineBaseHex = getShineBaseHexForTheme(resolvedTheme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<CanvasRenderer | null>(null);
   const pageRef = useRef<QvpPage | null>(null);
@@ -623,11 +634,11 @@ export function MushafPageCanvas({
 
     const applyPromise =
       activeMushafId === "hafs"
-        ? applyTajweedToPage(page, safePage, true, {
+        ? applyTajweedToPage(page, safePage, isDarkTheme, {
             disabledFamilies: disabledTajweedFamilies,
           })
         : getQiraatRiwayahForMushaf(activeMushafId) !== null
-          ? applyQiraatTajweedToPage(page, safePage, activeMushafId, true, {
+          ? applyQiraatTajweedToPage(page, safePage, activeMushafId, isDarkTheme, {
               disabledFamilies: disabledTajweedFamilies,
             })
           : null;
@@ -680,7 +691,7 @@ export function MushafPageCanvas({
         tajweedSpansRef.current = new Map();
       }
     };
-  }, [status, safePage, activeMushafId, isTajweedEnabled, disabledTajweedFamilies]);
+  }, [status, safePage, activeMushafId, isTajweedEnabled, disabledTajweedFamilies, isDarkTheme]);
 
   // Ensure letter data is attached during audio playback even when Tajweed is off.
   useEffect(() => {
@@ -853,7 +864,7 @@ export function MushafPageCanvas({
         if (selectedAyahKeySet.has(key)) {
           page.highlight(key, {
             mode: "band",
-            band: SELECTION_HIGHLIGHT_BAND,
+            band: selectionBandColor,
             layer: 2,
           });
         }
@@ -881,7 +892,7 @@ export function MushafPageCanvas({
         }
         if (maskedWordIndices.length > 0) {
           page.maskOptions({
-            blockColor: TASMEE_MASK_BLOCK_COLOR,
+            blockColor: getTasmeeMaskBlockColorForTheme(resolvedTheme),
             radius: 4,
           });
           page.mask(maskedWordIndices, tasmeeOverlay.maskStyle);
@@ -991,7 +1002,7 @@ export function MushafPageCanvas({
               const from = cpRange ? cpRange.from : 0;
               const to = cpRange ? cpRange.to : 999;
               pushStyleHandle(
-                page.style(Sel.wordChars(wordIdx, from, to), AUDIO_ACTIVE_COLOR, {
+                page.style(Sel.wordChars(wordIdx, from, to), getAudioActiveColorForTheme(resolvedTheme), {
                   ms: 0,
                   layer: LAYER.HIGHLIGHT,
                 }),
@@ -1001,7 +1012,7 @@ export function MushafPageCanvas({
             }
           } else {
             pushStyleHandle(
-              page.style(Sel.wordChars(wordIdx, 0, 999), AUDIO_ACTIVE_COLOR, {
+              page.style(Sel.wordChars(wordIdx, 0, 999), getAudioActiveColorForTheme(resolvedTheme), {
                 ms: 0,
                 layer: LAYER.HIGHLIGHT,
               }),
@@ -1013,7 +1024,7 @@ export function MushafPageCanvas({
         for (const w of page.words) {
           if (w.surah === audioOverlay.surah && targetAyahSet.has(w.ayah)) {
             pushStyleHandle(
-              page.style(Sel.wordChars(w.index, 0, 999), AUDIO_ACTIVE_COLOR, {
+              page.style(Sel.wordChars(w.index, 0, 999), getAudioActiveColorForTheme(resolvedTheme), {
                 ms: 0,
                 layer: LAYER.HIGHLIGHT,
               }),
@@ -1023,6 +1034,7 @@ export function MushafPageCanvas({
       }
     }
 
+    page.setDefaultColor(getMushafInkHexForTheme(resolvedTheme));
     rendererRef.current.draw(page, view, dpr);
 
     if (
@@ -1058,6 +1070,7 @@ export function MushafPageCanvas({
       dpr,
       bookmarkColorsByAyah,
       selectedAyahKeySet,
+      selectionBandColor,
       null,
       !qiraatInlineAppliedRef.current && !isWordSegmented && qiraatAyahKeys.size > 0
         ? qiraatAyahKeys
@@ -1105,6 +1118,8 @@ export function MushafPageCanvas({
     disabledTajweedFamilies,
     isSegmentsEnabled,
     disabledSegmentCategories,
+    resolvedTheme,
+    selectionBandColor,
     tasmeeOverlay,
     audioOverlay,
     pageBookmarkHighlights,
@@ -1197,7 +1212,7 @@ export function MushafPageCanvas({
 
     if (prefersReducedMotion) {
       clearShineHandle();
-      const reducedBand = withHexAlpha(SHINE_BASE_HEX, toAlphaHex(0.28));
+      const reducedBand = withHexAlpha(shineBaseHex, toAlphaHex(0.28));
       shineHandleRef.current = page.highlight(highlightTarget, {
         mode: "band",
         band: reducedBand,
@@ -1211,6 +1226,7 @@ export function MushafPageCanvas({
         dpr,
         bookmarkColorsByAyah,
         selectedAyahKeySet,
+        selectionBandColor,
         showAyahMarkShine
           ? { ayahKey: highlightedAyahKey, color: reducedBand }
           : null,
@@ -1226,6 +1242,7 @@ export function MushafPageCanvas({
           dpr,
           bookmarkColorsByAyah,
           selectedAyahKeySet,
+        selectionBandColor,
         );
         onHighlightComplete?.(highlightedAyahToken);
       }, SHINE_REDUCED_DURATION_MS);
@@ -1242,6 +1259,7 @@ export function MushafPageCanvas({
             dpr,
             bookmarkColorsByAyah,
             selectedAyahKeySet,
+          selectionBandColor,
           );
         }
       };
@@ -1260,7 +1278,7 @@ export function MushafPageCanvas({
       clearShineHandle();
       let shineOverlay: { ayahKey: string; color: string } | null = null;
       if (alpha > 0.005) {
-        const bandColor = withHexAlpha(SHINE_BASE_HEX, toAlphaHex(alpha));
+        const bandColor = withHexAlpha(shineBaseHex, toAlphaHex(alpha));
         shineHandleRef.current = page.highlight(highlightTarget, {
           mode: "band",
           band: bandColor,
@@ -1278,6 +1296,7 @@ export function MushafPageCanvas({
         dpr,
         bookmarkColorsByAyah,
         selectedAyahKeySet,
+        selectionBandColor,
         shineOverlay,
       );
 
@@ -1293,6 +1312,7 @@ export function MushafPageCanvas({
           dpr,
           bookmarkColorsByAyah,
           selectedAyahKeySet,
+        selectionBandColor,
         );
         onHighlightComplete?.(highlightedAyahToken);
       }
@@ -1312,6 +1332,7 @@ export function MushafPageCanvas({
           dpr,
           bookmarkColorsByAyah,
           selectedAyahKeySet,
+        selectionBandColor,
         );
       }
     };
@@ -1332,6 +1353,9 @@ export function MushafPageCanvas({
     bookmarkColorsByAyah,
     tajweedRevision,
     onActiveTasmeeWordRect,
+    resolvedTheme,
+    selectionBandColor,
+    shineBaseHex,
   ]);
 
   const resolveAyahAtClientPoint = useCallback(
@@ -1653,7 +1677,11 @@ export function MushafPageCanvas({
             <span
               aria-hidden="true"
               className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: visibleTajweedTooltip.family.darkColor }}
+              style={{
+                backgroundColor: isDarkTheme
+                  ? visibleTajweedTooltip.family.darkColor
+                  : visibleTajweedTooltip.family.lightColor,
+              }}
             />
             <span>{visibleTajweedTooltip.family.labelAr}</span>
           </div>
@@ -1708,6 +1736,7 @@ export function MushafPageCanvas({
             activeMushafId={activeMushafId}
             disabledFamilies={disabledTajweedFamilies}
             onToggleFamily={onToggleTajweedFamily}
+            isDarkTheme={isDarkTheme}
           />
         )}
 

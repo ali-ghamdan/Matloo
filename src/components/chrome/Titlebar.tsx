@@ -9,17 +9,30 @@ import {
   InfoIcon,
   LayersIcon,
   Loader2Icon,
+  Maximize2Icon,
   MicIcon,
+  Minimize2Icon,
   MinusIcon,
+  MonitorIcon,
+  MoonIcon,
+  PaletteIcon,
   PanelRightIcon,
   RadioIcon,
+  RotateCcwIcon,
+  SlidersHorizontalIcon,
   SquareIcon,
+  SunIcon,
   XIcon,
 } from "lucide-react";
 import { CenterSearchPopover } from "@/components/search/CenterSearchPopover";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -34,6 +47,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
+import {
+  UI_ZOOM_MAX,
+  UI_ZOOM_MIN,
+  UI_ZOOM_STEP,
+  type ThemePreference,
+} from "@/lib/display-settings";
 import type { VerseSearchResult } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
@@ -71,6 +91,14 @@ export interface TitlebarProps {
   onSearchQueryChange?: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
+  themePreference: ThemePreference;
+  uiZoom: number;
+  isFocusMode: boolean;
+  onSelectTheme: (theme: ThemePreference) => void;
+  onChangeUiZoom: (zoom: number) => void;
+  onResetUiZoom: () => void;
+  onToggleFocusMode: () => void;
+  className?: string;
 }
 
 export function Titlebar({
@@ -100,6 +128,14 @@ export function Titlebar({
   onSearchQueryChange,
   onSelectSearchVerse,
   onJumpToAyah,
+  themePreference,
+  uiZoom,
+  isFocusMode,
+  onSelectTheme,
+  onChangeUiZoom,
+  onResetUiZoom,
+  onToggleFocusMode,
+  className,
 }: TitlebarProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const activeMushafLabel =
@@ -174,7 +210,10 @@ export function Titlebar({
   return (
     <header
       data-tauri-drag-region
-      className="flex h-10 shrink-0 select-none items-center justify-between gap-4 border-b border-border bg-sidebar px-2 text-foreground"
+      className={cn(
+        "flex h-10 shrink-0 select-none items-center justify-between gap-4 border-b border-border bg-sidebar px-2 text-foreground",
+        className,
+      )}
     >
       {/* Right corner (Start in RTL): OS window controls + sidebar toggle */}
       <div className="flex shrink-0 items-center gap-3">
@@ -343,7 +382,121 @@ export function Titlebar({
 
       {/* Left corner (End in RTL): About, Tajweed, Tasmee' & Quick Bookmark triggers */}
       <div className="flex shrink-0 items-center gap-1">
+        <Popover>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <PopoverTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="المظهر والتكبير ووضع التركيز"
+                      className="text-muted-foreground hover:text-foreground"
+                    />
+                  }
+                />
+              }
+            >
+              <SlidersHorizontalIcon />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">المظهر والتكبير ووضع التركيز</TooltipContent>
+          </Tooltip>
+          <PopoverContent dir="rtl" align="end" side="bottom" className="w-72 p-3">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-foreground">المظهر</span>
+                <div className="grid grid-cols-4 gap-1" role="group" aria-label="المظهر">
+                  {(
+                    [
+                      { value: "system", label: "تلقائي", Icon: MonitorIcon },
+                      { value: "dark", label: "ليلي", Icon: MoonIcon },
+                      { value: "light", label: "نهاري", Icon: SunIcon },
+                      { value: "sepia", label: "سيبيا", Icon: PaletteIcon },
+                    ] as const
+                  ).map(({ value, label, Icon }) => (
+                    <Button
+                      key={value}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onSelectTheme(value)}
+                      aria-pressed={themePreference === value}
+                      className={cn(
+                        "h-8 flex-col gap-0.5 px-1 text-[0.7rem] text-muted-foreground hover:text-foreground",
+                        themePreference === value &&
+                          "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary",
+                      )}
+                    >
+                      <Icon aria-hidden="true" className="size-3.5" />
+                      <span>{label}</span>
+                    </Button>
+                  ))}
+                </div>
+              </div>
 
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-foreground">تكبير الواجهة</span>
+                  <span className="flex items-center gap-1">
+                    <span className="text-[0.75rem] tabular-nums text-muted-foreground">
+                      {toArabicNumbers(Math.round(uiZoom * 100))}%
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={onResetUiZoom}
+                      aria-label="إعادة تكبير الواجهة إلى ١٠٠٪"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <RotateCcwIcon />
+                    </Button>
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={UI_ZOOM_MIN}
+                  max={UI_ZOOM_MAX}
+                  step={UI_ZOOM_STEP}
+                  value={uiZoom}
+                  onChange={(event) => onChangeUiZoom(Number(event.target.value))}
+                  aria-label="تكبير الواجهة"
+                  className="w-full accent-primary"
+                />
+                <span className="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
+                  <Kbd dir="ltr" className="[unicode-bidi:isolate]">Ctrl+0</Kbd>
+                  <span>للمقاس الافتراضي،</span>
+                  <Kbd dir="ltr" className="[unicode-bidi:isolate]">Ctrl+/-</Kbd>
+                  <span>للتكبير والتصغير</span>
+                </span>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onToggleFocusMode}
+                aria-pressed={isFocusMode}
+                className={cn(
+                  "w-full justify-between gap-2 text-xs",
+                  isFocusMode && "border-primary/50 bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary",
+                )}
+              >
+                <span className="flex items-center gap-1.5">
+                  {isFocusMode ? (
+                    <Minimize2Icon aria-hidden="true" className="size-3.5" />
+                  ) : (
+                    <Maximize2Icon aria-hidden="true" className="size-3.5" />
+                  )}
+                  {isFocusMode ? "إنهاء وضع التركيز" : "تفعيل وضع التركيز"}
+                </span>
+                <Kbd dir="ltr" className="[unicode-bidi:isolate]">F11 / F</Kbd>
+              </Button>
+            </div>
+          </PopoverContent>
+        </Popover>
 
         <Tooltip>
           <TooltipTrigger

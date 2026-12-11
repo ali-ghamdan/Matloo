@@ -15,6 +15,7 @@ import {
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import type { BookmarkWithItems } from "@/lib/ipc";
+import type { ResolvedTheme } from "@/lib/display-settings";
 import {
   clampMushafPage,
   MUSHAF_MAX_PAGE,
@@ -40,6 +41,7 @@ export interface MushafSinglePageViewProps {
   onToggleTajweedFamily: (familyId: string) => void;
   isSegmentsEnabled?: boolean;
   disabledSegmentCategories?: ReadonlySet<string>;
+  resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
@@ -91,6 +93,7 @@ export function MushafSinglePageView({
   onToggleTajweedFamily,
   isSegmentsEnabled = false,
   disabledSegmentCategories,
+  resolvedTheme = "dark",
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
@@ -349,6 +352,7 @@ export function MushafSinglePageView({
               pageNumber={page}
               width={SINGLE_PAGE_WIDTH}
               height={SINGLE_PAGE_HEIGHT}
+              resolvedTheme={resolvedTheme}
               highlightedAyahKey={
                 highlightedAyah?.page === page
                   ? `${highlightedAyah.surah}:${highlightedAyah.ayah}`

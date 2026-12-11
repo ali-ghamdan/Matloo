@@ -1,6 +1,7 @@
 import { QvpEngine, type QvpPage } from "@quran.ws/engine";
 import qvpWasmUrl from "@quran.ws/engine/qvp_ffi.wasm?url";
 import { readResourcePage } from "@/lib/ipc";
+import { getMushafInkHexForTheme, type ResolvedTheme } from "@/lib/display-settings";
 
 export const MUSHAF_MIN_PAGE = 1;
 export const MUSHAF_MAX_PAGE = 604;
@@ -10,6 +11,17 @@ export const MUSHAF_ASPECT_RATIO = MUSHAF_VIEWBOX_WIDTH / MUSHAF_VIEWBOX_HEIGHT;
 
 /** Matches `--mushaf-ink` (`oklch(0.9269 0.019 83.1)` / `#EDE6D9`) in `src/index.css`. */
 export const MUSHAF_INK_HEX = "#EDE6D9";
+
+export function getCurrentMushafInkHex(): string {
+  if (typeof document === "undefined") {
+    return MUSHAF_INK_HEX;
+  }
+  const theme = document.documentElement.dataset.theme;
+  if (theme === "light" || theme === "sepia" || theme === "dark") {
+    return getMushafInkHexForTheme(theme as ResolvedTheme);
+  }
+  return MUSHAF_INK_HEX;
+}
 
 const PAGE_CACHE_LIMIT = 12;
 

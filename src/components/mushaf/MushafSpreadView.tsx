@@ -8,6 +8,7 @@ import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import { MUSHAF_MAX_PAGE, MUSHAF_MIN_PAGE } from "@/lib/quran-engine";
+import type { ResolvedTheme } from "@/lib/display-settings";
 
 export interface MushafSpreadViewProps {
   currentPage: number;
@@ -21,6 +22,7 @@ export interface MushafSpreadViewProps {
   onToggleTajweedFamily: (familyId: string) => void;
   isSegmentsEnabled?: boolean;
   disabledSegmentCategories?: ReadonlySet<string>;
+  resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
@@ -72,6 +74,7 @@ export function MushafSpreadView({
   onToggleTajweedFamily,
   isSegmentsEnabled = false,
   disabledSegmentCategories,
+  resolvedTheme = "dark",
   tasmeeOverlay = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
@@ -166,6 +169,7 @@ export function MushafSpreadView({
               onToggleTajweedFamily={onToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
+              resolvedTheme={resolvedTheme}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               audioOverlay={audioOverlay}
@@ -233,6 +237,7 @@ export function MushafSpreadView({
               onToggleTajweedFamily={onToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
+              resolvedTheme={resolvedTheme}
               tasmeeOverlay={tasmeeOverlay}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               audioOverlay={audioOverlay}

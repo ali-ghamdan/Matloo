@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   clampMushafPage,
   MUSHAF_ASPECT_RATIO,
@@ -43,39 +43,43 @@ export function getSpreadPages(page: number): SpreadPages {
 function computeReadingModeState(
   viewportWidth: number,
   viewportHeight: number,
+  isFocusMode = false,
 ): ReadingModeState {
   const mode: ReadingMode =
     viewportWidth >= TWO_PAGE_BREAKPOINT_PX ? "spread" : "single";
 
+  const verticalChromePx = isFocusMode ? 96 : SPREAD_VERTICAL_CHROME_PX;
   const maxHeight = Math.max(
     SPREAD_MIN_HEIGHT_PX,
-    viewportHeight - SPREAD_VERTICAL_CHROME_PX,
+    viewportHeight - verticalChromePx,
   );
   const maxWidthPerPage = Math.max(
     SPREAD_MIN_WIDTH_PX,
     Math.floor((viewportWidth - SPREAD_HORIZONTAL_CHROME_PX) / 2),
   );
   const heightFromWidth = Math.floor(maxWidthPerPage / MUSHAF_ASPECT_RATIO);
-  const spreadPageHeight = Math.min(maxHeight, heightFromWidth);
-  const spreadPageWidth = Math.round(spreadPageHeight * MUSHAF_ASPECT_RATIO);
+  const baseSpreadHeight = Math.min(maxHeight, heightFromWidth);
+  const baseSpreadWidth = Math.round(baseSpreadHeight * MUSHAF_ASPECT_RATIO);
 
   return {
     mode,
     viewportWidth,
     viewportHeight,
-    spreadPageWidth,
-    spreadPageHeight,
+    spreadPageWidth: baseSpreadWidth,
+    spreadPageHeight: baseSpreadHeight,
   };
 }
 
-export function useReadingMode(): ReadingModeState {
-  const [state, setState] = useState<ReadingModeState>(() =>
-    computeReadingModeState(window.innerWidth, window.innerHeight),
-  );
+export function useReadingMode(isFocusMode = false): ReadingModeState {
+
+  const [viewport, setViewport] = useState(() => ({
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  }));
 
   useEffect(() => {
     const handleResize = () => {
-      setState((prev) => {
+      setViewport((prev) => {
         const nextWidth = window.innerWidth;
         const nextHeight = window.innerHeight;
         if (
@@ -84,7 +88,7 @@ export function useReadingMode(): ReadingModeState {
         ) {
           return prev;
         }
-        return computeReadingModeState(nextWidth, nextHeight);
+        return { viewportWidth: nextWidth, viewportHeight: nextHeight };
       });
     };
 
@@ -94,5 +98,13 @@ export function useReadingMode(): ReadingModeState {
     };
   }, []);
 
-  return state;
+  return useMemo(
+    () =>
+      computeReadingModeState(
+        viewport.viewportWidth,
+        viewport.viewportHeight,
+        isFocusMode,
+      ),
+    [viewport.viewportWidth, viewport.viewportHeight, isFocusMode],
+  );
 }

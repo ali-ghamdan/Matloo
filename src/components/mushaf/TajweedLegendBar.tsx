@@ -8,12 +8,14 @@ export interface TajweedPageLegendProps {
   activeMushafId?: string;
   disabledFamilies: ReadonlySet<string>;
   onToggleFamily: (familyId: string) => void;
+  isDarkTheme?: boolean;
 }
 
 interface LegendBarEntry {
   readonly id: string;
   readonly labelAr: string;
   readonly darkColor: string;
+  readonly lightColor: string;
 }
 
 export function TajweedPageLegend({
@@ -21,6 +23,7 @@ export function TajweedPageLegend({
   activeMushafId = "hafs",
   disabledFamilies,
   onToggleFamily,
+  isDarkTheme = true,
 }: TajweedPageLegendProps) {
   if (pageNumber !== 1 && pageNumber !== 2) {
     return null;
@@ -33,6 +36,7 @@ export function TajweedPageLegend({
           id: item.rule,
           labelAr: item.arabic,
           darkColor: item.darkColor,
+          lightColor: item.lightColor,
         }));
 
   if (allEntries.length === 0) {
@@ -70,7 +74,11 @@ export function TajweedPageLegend({
             <span
               aria-hidden="true"
               className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: family.darkColor }}
+              style={{
+                backgroundColor: isDarkTheme
+                  ? family.darkColor
+                  : family.lightColor,
+              }}
             />
             <span>{family.labelAr}</span>
           </button>

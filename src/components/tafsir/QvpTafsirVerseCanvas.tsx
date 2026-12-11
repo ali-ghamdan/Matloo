@@ -7,8 +7,8 @@ import {
 } from "@quran.ws/engine";
 import {
   getEngineActiveMushaf,
+  getCurrentMushafInkHex,
   getQuranEngine,
-  MUSHAF_INK_HEX,
   MUSHAF_MAX_PAGE,
 } from "@/lib/quran-engine";
 import { loadIsolatedQvpPage } from "@/lib/quran-image-export";
@@ -65,7 +65,7 @@ export function QvpTafsirVerseCanvas({
         const firstPage = await loadIsolatedQvpPage(
           engine,
           page,
-          MUSHAF_INK_HEX,
+          getCurrentMushafInkHex(),
           true,
           false,
         );
@@ -83,7 +83,7 @@ export function QvpTafsirVerseCanvas({
           const nextPage = await loadIsolatedQvpPage(
             engine,
             page + 1,
-            MUSHAF_INK_HEX,
+            getCurrentMushafInkHex(),
             true,
             false,
           );
