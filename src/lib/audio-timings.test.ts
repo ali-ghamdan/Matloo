@@ -9,21 +9,25 @@ import {
   resolveBestAvailableTimingLevel,
 } from "./audio-timings.ts";
 
-test("getTimingLevelPriority puts phoneme first only for Hafs", () => {
-  assert.deepEqual(getTimingLevelPriority(true), [
+test("getTimingLevelPriority puts phoneme first for every riwayah", () => {
+  assert.deepEqual(getTimingLevelPriority(), [
     "phoneme",
     "letter",
     "word",
     "ayah",
   ]);
-  assert.deepEqual(getTimingLevelPriority(false), ["ayah"]);
 });
 
 test("resolveBestAvailableTimingLevel falls back cleanly", () => {
-  assert.equal(resolveBestAvailableTimingLevel(["ayah", "word"], true), "word");
+  assert.equal(resolveBestAvailableTimingLevel(["ayah", "word"]), "word");
   assert.equal(
-    resolveBestAvailableTimingLevel(["ayah", "word", "letter", "phoneme"], false),
-    "ayah",
+    resolveBestAvailableTimingLevel(["ayah", "word", "letter", "phoneme"]),
+    "phoneme",
+  );
+  assert.equal(resolveBestAvailableTimingLevel(["ayah"]), "ayah");
+  assert.equal(
+    resolveBestAvailableTimingLevel(["ayah", "word", "letter"], "word"),
+    "word",
   );
 });
 

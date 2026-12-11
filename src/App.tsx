@@ -1210,7 +1210,6 @@ function App() {
           recitation={audioPlayer.recitation}
           range={audioPlayer.range}
           hifzRepeat={audioPlayer.hifzRepeat}
-          isHafsRecitation={audioPlayer.isHafsRecitation}
           effectiveTimingLevel={audioPlayer.effectiveTimingLevel}
           availableTimingLevels={audioPlayer.availableTimingLevels}
           currentSurah={audioPlayer.currentSurah}

@@ -34,6 +34,7 @@ import type {
   AudioPlaybackRange,
   AudioPlayerStatus,
 } from "@/hooks/useAudioPlayer";
+import { mapRiwayahCodeToMushafId } from "@/lib/audio-riwayah-core";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { RecitationItem, TimingLevel } from "@/lib/mp3quran";
 import { getRiwayahSurahAyahCount } from "@/lib/qiraat-map";
@@ -46,7 +47,6 @@ export interface AudioPlayerHudProps {
   recitation: RecitationItem | null;
   range: AudioPlaybackRange | null;
   hifzRepeat: AudioHifzRepeat;
-  isHafsRecitation: boolean;
   effectiveTimingLevel: TimingLevel;
   availableTimingLevels: readonly TimingLevel[];
   currentSurah: number;
@@ -108,7 +108,6 @@ export function AudioPlayerHud({
   recitation,
   range,
   hifzRepeat,
-  isHafsRecitation,
   effectiveTimingLevel,
   availableTimingLevels,
   currentSurah,
@@ -212,10 +211,12 @@ export function AudioPlayerHud({
 
   const verseRepeatMeta = getRepeatMeta(hifzRepeat.ayahRepeat);
   const rangeRepeatMeta = getRepeatMeta(hifzRepeat.rangeRepeat);
-  const selectableLevels = TIMING_LEVEL_OPTIONS.filter(
-    (opt) =>
-      availableTimingLevels.includes(opt.value) &&
-      (isHafsRecitation || opt.value !== "phoneme"),
+  const selectableLevels = TIMING_LEVEL_OPTIONS.filter((opt) =>
+    availableTimingLevels.includes(opt.value),
+  );
+  const timingExactMatch = Boolean(
+    recitation &&
+      mapRiwayahCodeToMushafId(recitation.riwayahCode) === activeMushafId,
   );
   const activeTimingLabel =
     TIMING_LEVEL_OPTIONS.find((opt) => opt.value === effectiveTimingLevel)
@@ -515,10 +516,8 @@ export function AudioPlayerHud({
 
         <div className="h-4 w-px bg-border" />
 
-        {/* 6. Highlighting Granularity (phoneme / letter / word / ayah for Hafs only) */}
-        {isHafsRecitation &&
-          activeMushafId === "hafs" &&
-          selectableLevels.length > 0 && (
+        {/* 6. Highlighting Granularity (phoneme / letter / word / ayah) */}
+        {timingExactMatch && selectableLevels.length > 0 && (
           <Select
             value={effectiveTimingLevel}
             onValueChange={(val) => {

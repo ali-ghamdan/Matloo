@@ -410,10 +410,8 @@ export function useAudioPlayer(options: {
       }
       setAvailableTimingLevels(availableLevels);
 
-      const isHafs = isHafsRiwayahCode(rec.riwayahCode);
       const bestLevel = resolveBestAvailableTimingLevel(
         availableLevels,
-        isHafs,
         preferredTimingLevelRef.current,
       );
 
@@ -1381,12 +1379,8 @@ export function useAudioPlayer(options: {
         }
       : null;
 
-  const isHafsRecitation = recitation
-    ? isHafsRiwayahCode(recitation.riwayahCode)
-    : activeMushafId === "hafs";
   const effectiveTimingLevel = resolveBestAvailableTimingLevel(
     availableTimingLevels,
-    isHafsRecitation,
     preferredTimingLevel,
   );
 
@@ -1404,7 +1398,6 @@ export function useAudioPlayer(options: {
     activeMatch,
     preferredTimingLevel,
     availableTimingLevels,
-    isHafsRecitation,
     effectiveTimingLevel,
     isBuffering,
     mushafHighlight,

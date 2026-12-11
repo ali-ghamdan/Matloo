@@ -4,7 +4,6 @@ import { listen } from "@tauri-apps/api/event";
 import { SURAHS } from "@/data/quran-metadata";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import {
-  isHafsRiwayahCode,
   mapRecitationAyahToDisplayAyahs,
   mapRiwayahCodeToMushafId,
 } from "@/lib/audio-riwayah";
@@ -396,10 +395,9 @@ export function useRadioPlayer(options: {
       let detailEntries: SurahTimingsTrack["detailEntries"] = ayahTimings;
       let complete = ayahDto.complete;
 
-      if (isHafsRiwayahCode(rec.riwayahCode)) {
+      {
         const bestLevel = resolveBestAvailableTimingLevel(
           ["phoneme", "letter", "word", "ayah"],
-          true,
           "word",
         );
         if (bestLevel !== "ayah") {
