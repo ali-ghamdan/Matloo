@@ -2,6 +2,7 @@ import duriRaw from "@/data/tajweed-qiraat/duri.json";
 import qaloonRaw from "@/data/tajweed-qiraat/qaloon.json";
 import rulesRaw from "@/data/tajweed-qiraat/rules.json";
 import shubahRaw from "@/data/tajweed-qiraat/shubah.json";
+import susiRaw from "@/data/tajweed-qiraat/susi.json";
 import warshRaw from "@/data/tajweed-qiraat/warsh.json";
 import {
   buildQiraatLegend,
@@ -49,10 +50,11 @@ const PACKS_BY_RIWAYAH: Readonly<Record<QiraatRiwayahSlug, RawQiraatTajweedPack>
   qaloon: qaloonRaw as unknown as RawQiraatTajweedPack,
   shubah: shubahRaw as unknown as RawQiraatTajweedPack,
   duri: duriRaw as unknown as RawQiraatTajweedPack,
+  susi: susiRaw as unknown as RawQiraatTajweedPack,
 };
 
 export function getAvailableQiraatRiwayat(): readonly QiraatRiwayahSlug[] {
-  return ["warsh", "qaloon", "shubah", "duri"];
+  return ["warsh", "qaloon", "shubah", "duri", "susi"];
 }
 
 export function getQiraatPackForMushaf(

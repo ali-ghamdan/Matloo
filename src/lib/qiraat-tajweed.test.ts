@@ -34,6 +34,9 @@ test("getQiraatRiwayahForMushaf maps Matloo mushaf IDs and returns null for Hafs
   assert.equal(getQiraatRiwayahForMushaf("qalon_madani"), "qaloon");
   assert.equal(getQiraatRiwayahForMushaf("shubah_madani"), "shubah");
   assert.equal(getQiraatRiwayahForMushaf("douri_madani"), "duri");
+  assert.equal(getQiraatRiwayahForMushaf("susi_madani"), "susi");
+  assert.equal(getQiraatRiwayahForMushaf("sousi_madani"), "susi");
+  assert.equal(getQiraatRiwayahForMushaf("susi"), "susi");
   assert.equal(getQiraatRiwayahForMushaf("hafs"), null);
   assert.equal(getQiraatRiwayahForMushaf("unknown"), null);
 });
@@ -56,7 +59,7 @@ test("khilafMarkers and wordRules work for Warsh and handle Shu'bah rules withou
 
   const warsh23 = getWordRulesFromPack(warshPack, 2, 3);
   assert.ok(warsh23.length > 0);
-  assert.equal(warsh23[0]?.word, 1);
+  assert.equal(warsh23[0]?.word, 2);
   assert.equal(warsh23[0]?.rule, "khilaf_harf");
 
   // Shu'bah ships empty khilafMarkers but still carries word rules.
@@ -64,6 +67,33 @@ test("khilafMarkers and wordRules work for Warsh and handle Shu'bah rules withou
   assert.ok(shubahSurah2Keys.length > 0);
   const sampleAyah = Number(shubahSurah2Keys[0]);
   assert.equal(hasAnyQiraatDataInAyah(shubahPack, 2, sampleAyah), true);
+});
+
+test("getWordRulesFromPack normalizes 0-based JSON indices to 1-based (Warsh 91/107/108)", () => {
+  // Raw JSON: 91:1 {"1":[["r",2,2]]} -> word 2 (وَضُحَاهَا), letter 3.
+  const s91 = getWordRulesFromPack(warshPack, 91, 1);
+  assert.deepEqual(
+    s91.map(({ word, firstLetter, lastLetter }) => ({ word, firstLetter, lastLetter })),
+    [{ word: 2, firstLetter: 3, lastLetter: 3 }],
+  );
+
+  // Raw JSON: 107:5 {"3":[["l",1,2]]} -> word 4 (صَلَاتِهِمْ), letters 2-3 (لَ).
+  const s107 = getWordRulesFromPack(warshPack, 107, 5);
+  assert.deepEqual(
+    s107.map(({ word, firstLetter, lastLetter }) => ({ word, firstLetter, lastLetter })),
+    [{ word: 4, firstLetter: 2, lastLetter: 3 }],
+  );
+
+  // Raw JSON: 108:3 {"0":[["m",0,0]],"3":[["m",1,2]]}
+  //   -> word 1 (إِنَّ) letter 1; word 4 (الْأَبْتَرُ) letters 2-3.
+  const s108 = getWordRulesFromPack(warshPack, 108, 3);
+  assert.deepEqual(
+    s108.map(({ word, firstLetter, lastLetter }) => ({ word, firstLetter, lastLetter })),
+    [
+      { word: 1, firstLetter: 1, lastLetter: 1 },
+      { word: 4, firstLetter: 2, lastLetter: 3 },
+    ],
+  );
 });
 
 test("mapBaseLetterRangeToCodePoints skips combining diacritics and handles wholeWord", () => {

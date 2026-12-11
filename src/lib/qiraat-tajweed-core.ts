@@ -1,4 +1,4 @@
-export type QiraatRiwayahSlug = "warsh" | "qaloon" | "shubah" | "duri";
+export type QiraatRiwayahSlug = "warsh" | "qaloon" | "shubah" | "duri" | "susi";
 
 export type QiraatRuleKey =
   | "ghunnah_kha_ghayn"
@@ -35,7 +35,7 @@ export interface RawQiraatLegendEntry {
   readonly english: string;
 }
 
-/** `[code, firstLetter, lastLetter]` (1-based base letters; `-1` for wholeWord). */
+/** `[code, firstLetter, lastLetter]` (0-based base letters; `-1` for wholeWord). */
 export type RawQiraatWordRuleTuple = readonly [string, number, number];
 
 export interface RawQiraatTajweedPack {
@@ -118,6 +118,10 @@ export function getQiraatRiwayahForMushaf(
       return "shubah";
     case "douri_madani":
       return "duri";
+    case "susi_madani":
+    case "sousi_madani":
+    case "susi":
+      return "susi";
     default:
       return null;
   }
@@ -195,13 +199,16 @@ export function getWordRulesFromPack(
     const tuples = ayahBlock[String(wordNum)];
     if (!tuples) continue;
     for (const [code, firstLetter, lastLetter] of tuples) {
+      const isWholeWord = firstLetter === -1 || lastLetter === -1;
+      const oneBasedFirst = isWholeWord ? -1 : firstLetter + 1;
+      const oneBasedLast = isWholeWord ? -1 : lastLetter + 1;
       out.push({
-        word: wordNum,
+        word: wordNum + 1,
         rule: codeToRule.get(code) ?? code,
         code,
-        firstLetter,
-        lastLetter,
-        wholeWord: firstLetter === -1 || lastLetter === -1,
+        firstLetter: oneBasedFirst,
+        lastLetter: oneBasedLast,
+        wholeWord: isWholeWord,
       });
     }
   }

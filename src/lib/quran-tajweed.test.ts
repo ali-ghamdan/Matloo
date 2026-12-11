@@ -160,8 +160,8 @@ type MockPage = Parameters<typeof applyQiraatTajweedToPage>[0];
 
 test("applyQiraatTajweedToPage styles Warsh (madani-last) 2:3 and respects disabledFamilies", async () => {
   const { page } = mockPageForAyah("warsh_madani", 2, 3, {
-    0: "ذَٰلِكَ",
-    8: "ٱلصَّلَوٰةَ",
+    1: "ذَٰلِكَ",
+    9: "ٱلصَّلَوٰةَرَ",
   });
 
   const res = await applyQiraatTajweedToPage(
