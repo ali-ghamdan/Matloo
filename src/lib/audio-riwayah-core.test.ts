@@ -9,6 +9,8 @@ test("mapRiwayahCodeToMushafId maps known riwayat and returns null for unknown",
   assert.equal(mapRiwayahCodeToMushafId("hafs_an_asim"), "hafs");
   assert.equal(mapRiwayahCodeToMushafId("warsh_an_nafi"), "warsh_madani");
   assert.equal(mapRiwayahCodeToMushafId("qaloon_an_nafi"), "qalon_madani");
+  assert.equal(mapRiwayahCodeToMushafId("qalun_an_nafi"), "qalon_madani");
+  assert.equal(mapRiwayahCodeToMushafId("duri_an_abu_amr"), "douri_madani");
   assert.equal(mapRiwayahCodeToMushafId("shubah_an_asim"), "shubah_madani");
   assert.equal(mapRiwayahCodeToMushafId("ad_douri_an_abi_amr"), "douri_madani");
   assert.equal(mapRiwayahCodeToMushafId("khalaf_an_hamzah"), null);

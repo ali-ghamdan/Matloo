@@ -15,12 +15,16 @@ const RIWAYAH_CODE_TO_MUSHAF_ID: Readonly<Record<string, string>> = {
   warsh_an_nafi: "warsh_madani",
   warsh: "warsh_madani",
   qaloon_an_nafi: "qalon_madani",
+  qalun_an_nafi: "qalon_madani",
   qalon_an_nafi: "qalon_madani",
   qaloon: "qalon_madani",
+  qalun: "qalon_madani",
   shubah_an_asim: "shubah_madani",
   shubah: "shubah_madani",
   ad_douri_an_abi_amr: "douri_madani",
   douri_an_abi_amr: "douri_madani",
+  duri_an_abu_amr: "douri_madani",
+  douri_an_abu_amr: "douri_madani",
   douri: "douri_madani",
   duri: "douri_madani",
 };
@@ -32,13 +36,15 @@ export function mapRiwayahCodeToMushafId(riwayahCode: string): string | null {
   }
   if (normalized.startsWith("hafs")) return "hafs";
   if (normalized.startsWith("warsh")) return "warsh_madani";
-  if (normalized.startsWith("qaloon") || normalized.startsWith("qalon")) {
+  if (normalized.startsWith("qaloon") || normalized.startsWith("qalun") || normalized.startsWith("qalon")) {
     return "qalon_madani";
   }
   if (normalized.startsWith("shubah")) return "shubah_madani";
   if (
     normalized.includes("douri_an_abi_amr") ||
-    normalized.includes("duri_an_abi_amr")
+    normalized.includes("duri_an_abi_amr") ||
+    normalized.includes("duri_an_abu_amr") ||
+    normalized.includes("douri_an_abu_amr")
   ) {
     return "douri_madani";
   }
