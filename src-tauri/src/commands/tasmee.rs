@@ -302,11 +302,16 @@ pub struct TasmeeSession {
     pub sensitivity: TasmeeSensitivity,
     pub hold_on_mistake: bool,
     pub detect_tajweed: bool,
+    pub auto_hint_on_silence: bool,
+    pub exempt_letters: Vec<String>,
     pub counts_for_mastery: bool,
     pub last_word_key: Option<String>,
     pub words_recited: u32,
     pub mistakes_count: u32,
     pub peeks_count: u32,
+    pub self_corrected_count: u32,
+    pub skipped_count: u32,
+    pub accuracy_percent: Option<f64>,
     pub status: TasmeeSessionStatus,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -339,6 +344,8 @@ pub struct TasmeeEvent {
     pub expected_text: Option<String>,
     pub predicted_text: Option<String>,
     pub confidence: Option<f64>,
+    pub is_uncertain: bool,
+    pub snr_db: Option<f64>,
     pub dismissed: bool,
     pub created_at: i64,
 }
@@ -375,6 +382,10 @@ pub struct CreateTasmeeSessionInput {
     pub sensitivity: TasmeeSensitivity,
     pub hold_on_mistake: bool,
     pub detect_tajweed: bool,
+    #[serde(default)]
+    pub auto_hint_on_silence: bool,
+    #[serde(default)]
+    pub exempt_letters: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -392,6 +403,9 @@ pub struct RecordTasmeeEventInput {
     pub expected_text: Option<String>,
     pub predicted_text: Option<String>,
     pub confidence: Option<f64>,
+    #[serde(default)]
+    pub is_uncertain: bool,
+    pub snr_db: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -438,6 +452,11 @@ fn row_to_session(row: &rusqlite::Row<'_>) -> Result<TasmeeSession, AppError> {
     let mask_str: String = row.get(9)?;
     let sens_str: String = row.get(10)?;
     let status_str: String = row.get(18)?;
+    let exempt_json: Option<String> = row.get(23)?;
+    let exempt_letters: Vec<String> = exempt_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(raw).ok())
+        .unwrap_or_default();
 
     Ok(TasmeeSession {
         id: row.get(0)?,
@@ -453,11 +472,16 @@ fn row_to_session(row: &rusqlite::Row<'_>) -> Result<TasmeeSession, AppError> {
         sensitivity: TasmeeSensitivity::from_db(&sens_str)?,
         hold_on_mistake: row.get::<_, i64>(11)? != 0,
         detect_tajweed: row.get::<_, i64>(12)? != 0,
+        auto_hint_on_silence: row.get::<_, i64>(24)? != 0,
+        exempt_letters,
         counts_for_mastery: row.get::<_, i64>(13)? != 0,
         last_word_key: row.get(14)?,
         words_recited: row.get(15)?,
         mistakes_count: row.get(16)?,
         peeks_count: row.get(17)?,
+        self_corrected_count: row.get(25)?,
+        skipped_count: row.get(26)?,
+        accuracy_percent: row.get(27)?,
         status: TasmeeSessionStatus::from_db(&status_str)?,
         started_at: row.get(19)?,
         ended_at: row.get(20)?,
@@ -473,7 +497,9 @@ fn fetch_session(conn: &Connection, session_id: i64) -> Result<TasmeeSession, Ap
                 counts_for_mastery, last_word_key, words_recited, mistakes_count, peeks_count,
                 status, started_at, ended_at,
                 (audio_path IS NOT NULL) AS has_audio,
-                (summary_json IS NOT NULL) AS has_summary
+                (summary_json IS NOT NULL) AS has_summary,
+                exempt_letters_json, auto_hint_on_silence,
+                self_corrected_count, skipped_count, accuracy_percent
          FROM tasmee_sessions
          WHERE id = ?1",
     )?;
@@ -599,13 +625,18 @@ pub fn create_tasmee_session_inner(
 
     let now = unix_timestamp_secs();
     let counts_for_mastery: i64 = if input.mode.counts_for_mastery() { 1 } else { 0 };
+    let exempt_letters_json: Option<String> = if input.exempt_letters.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&input.exempt_letters).unwrap_or_else(|_| "[]".to_string()))
+    };
 
     conn.execute(
         "INSERT INTO tasmee_sessions (
             mode, range_type, start_page, end_page, start_surah, start_ayah,
             end_surah, end_ayah, mask_style, sensitivity, hold_on_mistake, detect_tajweed,
-            counts_for_mastery, status, started_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'active', ?14)",
+            counts_for_mastery, status, started_at, exempt_letters_json, auto_hint_on_silence
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'active', ?14, ?15, ?16)",
         params![
             input.mode.as_str(),
             input.range_type.as_str(),
@@ -621,6 +652,8 @@ pub fn create_tasmee_session_inner(
             i64::from(input.detect_tajweed),
             counts_for_mastery,
             now,
+            exempt_letters_json,
+            i64::from(input.auto_hint_on_silence),
         ],
     )?;
 
@@ -659,8 +692,8 @@ pub fn record_tasmee_event_inner(
         "INSERT INTO tasmee_events (
             session_id, word_key, surah, ayah, word_index, page_number,
             event_type, severity, tajweed_rule, expected_text, predicted_text,
-            confidence, dismissed, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13)",
+            confidence, is_uncertain, snr_db, dismissed, created_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15)",
         params![
             input.session_id,
             input.word_key,
@@ -674,10 +707,24 @@ pub fn record_tasmee_event_inner(
             input.expected_text,
             input.predicted_text,
             input.confidence,
+            i64::from(input.is_uncertain),
+            input.snr_db,
             now,
         ],
     )?;
     let event_id = tx.last_insert_rowid();
+
+    if input.event_type == TasmeeEventType::SkippedWord {
+        tx.execute(
+            "UPDATE tasmee_sessions SET skipped_count = skipped_count + 1 WHERE id = ?1",
+            [input.session_id],
+        )?;
+    } else if input.event_type == TasmeeEventType::SelfCorrected {
+        tx.execute(
+            "UPDATE tasmee_sessions SET self_corrected_count = self_corrected_count + 1 WHERE id = ?1",
+            [input.session_id],
+        )?;
+    }
 
     if input.event_type.is_mistake() {
         tx.execute(
@@ -707,6 +754,8 @@ pub fn record_tasmee_event_inner(
         expected_text: input.expected_text,
         predicted_text: input.predicted_text,
         confidence: input.confidence,
+        is_uncertain: input.is_uncertain,
+        snr_db: input.snr_db,
         dismissed: false,
         created_at: now,
     })
@@ -741,6 +790,7 @@ pub fn finish_tasmee_session_inner(
     session_id: i64,
     words_recited: u32,
     last_word_key: Option<String>,
+    accuracy_percent: Option<f64>,
 ) -> Result<TasmeeSession, AppError> {
     let now = unix_timestamp_secs();
     let tx = conn.transaction()?;
@@ -762,9 +812,10 @@ pub fn finish_tasmee_session_inner(
          SET words_recited = ?1,
              last_word_key = COALESCE(?2, last_word_key),
              status = 'completed',
-             ended_at = ?3
-         WHERE id = ?4",
-        params![words_recited, last_word_key, now, session_id],
+             ended_at = ?3,
+             accuracy_percent = COALESCE(?4, accuracy_percent)
+         WHERE id = ?5",
+        params![words_recited, last_word_key, now, accuracy_percent, session_id],
     )?;
 
     if counts_for_mastery != 0 {
@@ -840,7 +891,9 @@ pub fn list_tasmee_sessions_inner(
                 counts_for_mastery, last_word_key, words_recited, mistakes_count, peeks_count,
                 status, started_at, ended_at,
                 (audio_path IS NOT NULL) AS has_audio,
-                (summary_json IS NOT NULL) AS has_summary
+                (summary_json IS NOT NULL) AS has_summary,
+                exempt_letters_json, auto_hint_on_silence,
+                self_corrected_count, skipped_count, accuracy_percent
          FROM tasmee_sessions
          ORDER BY started_at DESC, id DESC
          LIMIT ?1",
@@ -923,9 +976,67 @@ pub fn finish_tasmee_session(
     session_id: i64,
     words_recited: u32,
     last_word_key: Option<String>,
+    accuracy_percent: Option<f64>,
 ) -> Result<TasmeeSession, AppError> {
     let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
-    finish_tasmee_session_inner(&mut conn, session_id, words_recited, last_word_key)
+    finish_tasmee_session_inner(
+        &mut conn,
+        session_id,
+        words_recited,
+        last_word_key,
+        accuracy_percent,
+    )
+}
+
+pub fn cancel_tasmee_session_inner(
+    conn: &mut Connection,
+    session_id: i64,
+) -> Result<Option<String>, AppError> {
+    let now = unix_timestamp_secs();
+    let tx = conn.transaction()?;
+
+    let audio_path: Option<String> = tx
+        .query_row(
+            "SELECT audio_path FROM tasmee_sessions WHERE id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("tasmee session {session_id} not found")))?;
+
+    let mut word_keys = HashSet::new();
+    {
+        let mut stmt =
+            tx.prepare("SELECT DISTINCT word_key FROM tasmee_events WHERE session_id = ?1")?;
+        let rows = stmt.query_map([session_id], |row| row.get::<_, String>(0))?;
+        for key in rows {
+            word_keys.insert(key?);
+        }
+    }
+
+    tx.execute("DELETE FROM tasmee_sessions WHERE id = ?1", [session_id])?;
+
+    for key in word_keys {
+        recompute_weak_spot_for_word(&tx, &key, now)?;
+    }
+
+    tx.commit()?;
+    Ok(audio_path.filter(|p| !p.trim().is_empty()))
+}
+
+#[tauri::command]
+pub fn cancel_tasmee_session(
+    db: State<'_, Mutex<Connection>>,
+    session_id: i64,
+) -> Result<(), AppError> {
+    let audio_path = {
+        let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+        cancel_tasmee_session_inner(&mut conn, session_id)?
+    };
+    if let Some(path) = audio_path {
+        let _ = fs::remove_file(path);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1135,6 +1246,8 @@ mod tests {
             sensitivity: TasmeeSensitivity::Strict,
             hold_on_mistake: false,
             detect_tajweed: false,
+            auto_hint_on_silence: false,
+            exempt_letters: Vec::new(),
         }
     }
 
@@ -1161,6 +1274,8 @@ mod tests {
                 expected_text: None,
                 predicted_text: None,
                 confidence: Some(4.2),
+                is_uncertain: false,
+                snr_db: None,
             },
         )
         .expect("record mistake");
@@ -1180,6 +1295,8 @@ mod tests {
                 expected_text: None,
                 predicted_text: None,
                 confidence: None,
+                is_uncertain: false,
+                snr_db: None,
             },
         )
         .expect("record peek");
@@ -1189,12 +1306,14 @@ mod tests {
             session.id,
             29,
             Some("1:7:9".to_string()),
+            Some(94.5),
         )
         .expect("finish session");
         assert_eq!(finished.status, TasmeeSessionStatus::Completed);
         assert_eq!(finished.words_recited, 29);
         assert_eq!(finished.mistakes_count, 1);
         assert_eq!(finished.peeks_count, 1);
+        assert_eq!(finished.accuracy_percent, Some(94.5));
 
         let weak_spots = list_weak_spots_inner(&conn, None).expect("list weak spots");
         assert_eq!(weak_spots.len(), 1);
@@ -1250,11 +1369,13 @@ mod tests {
                 expected_text: None,
                 predicted_text: None,
                 confidence: Some(2.8),
+                is_uncertain: false,
+                snr_db: None,
             },
         )
         .expect("record event");
 
-        finish_tasmee_session_inner(&mut conn, session.id, 10, Some("1:3:2".to_string()))
+        finish_tasmee_session_inner(&mut conn, session.id, 10, Some("1:3:2".to_string()), None)
             .expect("finish follow_along");
 
         let weak_spots = list_weak_spots_inner(&conn, None).expect("list weak spots");
@@ -1282,11 +1403,13 @@ mod tests {
                 expected_text: None,
                 predicted_text: None,
                 confidence: Some(3.1),
+                is_uncertain: false,
+                snr_db: None,
             },
         )
         .expect("record mistake");
 
-        finish_tasmee_session_inner(&mut conn, session.id, 12, Some("1:4:3".to_string()))
+        finish_tasmee_session_inner(&mut conn, session.id, 12, Some("1:4:3".to_string()), None)
             .expect("finish session");
         assert_eq!(list_weak_spots_inner(&conn, None).expect("list").len(), 1);
 
@@ -1295,5 +1418,46 @@ mod tests {
         let sessions = list_tasmee_sessions_inner(&conn, None).expect("list sessions");
         assert_eq!(sessions[0].mistakes_count, 0);
         assert!(list_weak_spots_inner(&conn, None).expect("list after dismiss").is_empty());
+    }
+
+    #[test]
+    fn cancel_tasmee_session_deletes_session_events_and_weak_spots() {
+        let mut conn = open_test_db();
+        let mut input = sample_session_input(TasmeeMode::StrictHide);
+        input.auto_hint_on_silence = true;
+        input.exempt_letters = vec!["ر".to_string(), "س".to_string()];
+
+        let session = create_tasmee_session_inner(&conn, input).expect("create session");
+        assert!(session.auto_hint_on_silence);
+        assert_eq!(session.exempt_letters, vec!["ر".to_string(), "س".to_string()]);
+
+        record_tasmee_event_inner(
+            &mut conn,
+            RecordTasmeeEventInput {
+                session_id: session.id,
+                word_key: "1:5:1".to_string(),
+                surah: 1,
+                ayah: 5,
+                word_index: 1,
+                page_number: Some(1),
+                event_type: TasmeeEventType::SelfCorrected,
+                severity: TasmeeSeverity::Info,
+                tajweed_rule: None,
+                expected_text: None,
+                predicted_text: None,
+                confidence: None,
+                is_uncertain: true,
+                snr_db: Some(4.5),
+            },
+        )
+        .expect("record self_corrected");
+
+        cancel_tasmee_session_inner(&mut conn, session.id).expect("cancel session");
+        assert!(list_tasmee_sessions_inner(&conn, None)
+            .expect("list sessions")
+            .is_empty());
+        assert!(list_weak_spots_inner(&conn, None)
+            .expect("list weak spots")
+            .is_empty());
     }
 }

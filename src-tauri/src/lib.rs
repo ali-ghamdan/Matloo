@@ -147,6 +147,7 @@ pub fn run() {
             commands::tasmee::record_tasmee_event,
             commands::tasmee::update_tasmee_session_progress,
             commands::tasmee::finish_tasmee_session,
+            commands::tasmee::cancel_tasmee_session,
             commands::tasmee::dismiss_tasmee_mistake,
             commands::tasmee::list_tasmee_sessions,
             commands::tasmee::list_weak_spots,

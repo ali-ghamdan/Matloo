@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 5;
+const LATEST_SCHEMA_VERSION: i32 = 6;
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS app_state (
@@ -140,6 +140,16 @@ CREATE INDEX IF NOT EXISTS idx_bookmark_items_resource_id
   ON bookmark_items (resource_id);
 "#;
 
+const MIGRATION_V6_SQL: &str = r#"
+ALTER TABLE tasmee_sessions ADD COLUMN self_corrected_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasmee_sessions ADD COLUMN skipped_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasmee_sessions ADD COLUMN accuracy_percent REAL;
+ALTER TABLE tasmee_sessions ADD COLUMN exempt_letters_json TEXT;
+ALTER TABLE tasmee_sessions ADD COLUMN auto_hint_on_silence INTEGER NOT NULL DEFAULT 0 CHECK (auto_hint_on_silence IN (0, 1));
+ALTER TABLE tasmee_events ADD COLUMN is_uncertain INTEGER NOT NULL DEFAULT 0 CHECK (is_uncertain IN (0, 1));
+ALTER TABLE tasmee_events ADD COLUMN snr_db REAL;
+"#;
+
 /// Runs all pending SQLite schema migrations idempotently inside transactions.
 pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     let current_version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -175,6 +185,13 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
     if current_version < 5 {
         let tx = conn.transaction()?;
         tx.execute_batch(MIGRATION_V5_SQL)?;
+        tx.pragma_update(None, "user_version", 5)?;
+        tx.commit()?;
+    }
+
+    if current_version < 6 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_V6_SQL)?;
         tx.pragma_update(None, "user_version", LATEST_SCHEMA_VERSION)?;
         tx.commit()?;
     }
@@ -215,6 +232,53 @@ fn ensure_tasmee_schema(conn: &mut Connection) -> Result<(), AppError> {
         let tx = conn.transaction()?;
         for col in missing_columns {
             tx.execute(&format!("ALTER TABLE tasmee_sessions ADD COLUMN {col} TEXT"), [])?;
+        }
+        tx.commit()?;
+    }
+
+    let mut stmt = conn.prepare("PRAGMA table_info(tasmee_sessions)")?;
+    let session_columns: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+
+    let required_v6_session_columns = [
+        ("self_corrected_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("skipped_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("accuracy_percent", "REAL"),
+        ("exempt_letters_json", "TEXT"),
+        ("auto_hint_on_silence", "INTEGER NOT NULL DEFAULT 0"),
+    ];
+    let missing_v6_session_cols: Vec<(&str, &str)> = required_v6_session_columns
+        .into_iter()
+        .filter(|(col, _)| !session_columns.iter().any(|existing| existing == col))
+        .collect();
+    if !missing_v6_session_cols.is_empty() {
+        let tx = conn.transaction()?;
+        for (col, def) in missing_v6_session_cols {
+            tx.execute(&format!("ALTER TABLE tasmee_sessions ADD COLUMN {col} {def}"), [])?;
+        }
+        tx.commit()?;
+    }
+
+    let mut stmt = conn.prepare("PRAGMA table_info(tasmee_events)")?;
+    let event_columns: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+
+    let required_v6_event_columns = [
+        ("is_uncertain", "INTEGER NOT NULL DEFAULT 0"),
+        ("snr_db", "REAL"),
+    ];
+    let missing_v6_event_cols: Vec<(&str, &str)> = required_v6_event_columns
+        .into_iter()
+        .filter(|(col, _)| !event_columns.iter().any(|existing| existing == col))
+        .collect();
+    if !missing_v6_event_cols.is_empty() {
+        let tx = conn.transaction()?;
+        for (col, def) in missing_v6_event_cols {
+            tx.execute(&format!("ALTER TABLE tasmee_events ADD COLUMN {col} {def}"), [])?;
         }
         tx.commit()?;
     }

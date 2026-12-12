@@ -176,11 +176,16 @@ export interface TasmeeSessionRecord {
   sensitivity: TasmeeSensitivity;
   holdOnMistake: boolean;
   detectTajweed: boolean;
+  autoHintOnSilence: boolean;
+  exemptLetters: string[];
   countsForMastery: boolean;
   lastWordKey: string | null;
   wordsRecited: number;
   mistakesCount: number;
   peeksCount: number;
+  selfCorrectedCount: number;
+  skippedCount: number;
+  accuracyPercent: number | null;
   status: TasmeeSessionStatus;
   startedAt: number;
   endedAt: number | null;
@@ -209,6 +214,8 @@ export interface TasmeeEventRecord {
   expectedText: string | null;
   predictedText: string | null;
   confidence: number | null;
+  isUncertain: boolean;
+  snrDb: number | null;
   dismissed: boolean;
   createdAt: number;
 }
@@ -241,6 +248,8 @@ export interface CreateTasmeeSessionInput {
   sensitivity: TasmeeSensitivity;
   holdOnMistake: boolean;
   detectTajweed: boolean;
+  autoHintOnSilence?: boolean;
+  exemptLetters?: string[];
 }
 
 export interface RecordTasmeeEventInput {
@@ -256,6 +265,8 @@ export interface RecordTasmeeEventInput {
   expectedText?: string | null;
   predictedText?: string | null;
   confidence?: number | null;
+  isUncertain?: boolean;
+  snrDb?: number | null;
 }
 
 export interface UpdateTasmeeProgressInput {
@@ -273,6 +284,8 @@ export function createTasmeeSession(
       ...input,
       startPage: input.startPage ?? null,
       endPage: input.endPage ?? null,
+      autoHintOnSilence: input.autoHintOnSilence ?? false,
+      exemptLetters: input.exemptLetters ?? [],
     },
   });
 }
@@ -288,6 +301,8 @@ export function recordTasmeeEvent(
       expectedText: input.expectedText ?? null,
       predictedText: input.predictedText ?? null,
       confidence: input.confidence ?? null,
+      isUncertain: input.isUncertain ?? false,
+      snrDb: input.snrDb ?? null,
     },
   });
 }
@@ -309,12 +324,18 @@ export function finishTasmeeSession(
   sessionId: number,
   wordsRecited: number,
   lastWordKey?: string | null,
+  accuracyPercent?: number | null,
 ): Promise<TasmeeSessionRecord> {
   return invoke<TasmeeSessionRecord>("finish_tasmee_session", {
     sessionId,
     wordsRecited,
     lastWordKey: lastWordKey ?? null,
+    accuracyPercent: accuracyPercent ?? null,
   });
+}
+
+export function cancelTasmeeSession(sessionId: number): Promise<void> {
+  return invoke<void>("cancel_tasmee_session", { sessionId });
 }
 
 export function dismissTasmeeMistake(eventId: number): Promise<void> {
