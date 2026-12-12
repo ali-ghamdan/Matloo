@@ -303,14 +303,6 @@ pub async fn audio_get_recitation_surahs(
     list_cached_surah_files(&conn, &recitation_code)
 }
 
-fn nominal_tier_kbps(tier: &str) -> u64 {
-    match tier {
-        "opus_48" => 48,
-        "mp3_64" => 64,
-        _ => 128,
-    }
-}
-
 async fn probe_content_length_head(client: &reqwest::Client, url: &str) -> Option<u64> {
     let resp = client
         .head(url)
@@ -323,6 +315,47 @@ async fn probe_content_length_head(client: &reqwest::Client, url: &str) -> Optio
         return None;
     }
     resp.content_length().filter(|&len| len > 0)
+}
+
+fn persist_discovered_surh_bytes(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+    surah: u16,
+    bytes: u64,
+) {
+    let files_json: Option<String> = conn
+        .query_row(
+            "SELECT files_json FROM surah_files WHERE recitation_code = ?1 AND surah = ?2",
+            params![recitation_code, surah],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let Some(files_json) = files_json else {
+        return;
+    };
+    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(&files_json) else {
+        return;
+    };
+    let Some(root_obj) = root.as_object_mut() else {
+        return;
+    };
+    let tier_entry = root_obj
+        .entry(tier.to_string())
+        .or_insert_with(|| serde_json::json!({}));
+    if !tier_entry.is_object() {
+        *tier_entry = serde_json::json!({});
+    }
+    tier_entry["bytes"] = serde_json::json!(bytes);
+    let Ok(new_json) = serde_json::to_string(&root) else {
+        return;
+    };
+    let _ = conn.execute(
+        "UPDATE surah_files SET files_json = ?1 WHERE recitation_code = ?2 AND surah = ?3",
+        params![new_json, recitation_code, surah],
+    );
 }
 
 #[tauri::command]
@@ -361,15 +394,9 @@ pub async fn audio_estimate_recitation_size(
     }
 
     let mut known_bytes_sum: u64 = 0;
-    let mut known_bytes_count: usize = 0;
-    let mut total_duration_ms: u64 = 0;
-    let mut first_bitrate_kbps: Option<u64> = None;
-    let mut surah_urls: Vec<(u16, String, u64)> = Vec::new();
+    let mut missing_surah_urls: Vec<(u16, String)> = Vec::new();
 
     for row in &rows {
-        let duration_ms = row.duration_ms.unwrap_or(0).max(0) as u64;
-        total_duration_ms += duration_ms;
-
         let info = serde_json::from_str::<serde_json::Value>(&row.files_json)
             .ok()
             .and_then(|files| {
@@ -379,62 +406,37 @@ pub async fn audio_estimate_recitation_size(
                     .cloned()
             });
 
-        if let Some(info) = &info {
-            if let Some(bytes) = info.get("bytes").and_then(|v| v.as_u64())
-                && bytes > 0
-            {
-                known_bytes_sum += bytes;
-                known_bytes_count += 1;
-            }
-            if first_bitrate_kbps.is_none()
-                && let Some(kbps) = info
-                    .get("bitrate_kbps")
-                    .and_then(|v| v.as_u64())
-                    .filter(|&k| k > 0)
-            {
-                first_bitrate_kbps = Some(kbps);
-            }
+        let known_bytes = info
+            .as_ref()
+            .and_then(|info| info.get("bytes"))
+            .and_then(|v| v.as_u64())
+            .filter(|&bytes| bytes > 0);
+        let has_known_bytes = known_bytes.is_some();
+        if let Some(bytes) = known_bytes {
+            known_bytes_sum += bytes;
         }
 
-        let url = info
-            .as_ref()
-            .and_then(|info| info.get("url"))
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .or_else(|| build_template_url(&audio_json, row.surah, &tier));
-        if let Some(url) = url {
-            surah_urls.push((row.surah, url, duration_ms));
+        if !has_known_bytes {
+            let url = info
+                .as_ref()
+                .and_then(|info| info.get("url"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .or_else(|| build_template_url(&audio_json, row.surah, &tier));
+            if let Some(url) = url {
+                missing_surah_urls.push((row.surah, url));
+            }
         }
     }
 
-    if known_bytes_count == rows.len() && known_bytes_sum > 0 {
+    if missing_surah_urls.is_empty() && known_bytes_sum > 0 {
         return Ok(Some(known_bytes_sum));
     }
 
-    if total_duration_ms > 0 {
-        if let Some(kbps) = first_bitrate_kbps {
-            return Ok(Some(
-                ((total_duration_ms as u128 * kbps as u128 * 1000) / 8000) as u64,
-            ));
-        }
-        if let Some((_, url, dur_ms)) = surah_urls.iter().find(|(_, _, dur)| *dur > 0) {
-            if let Some(sample_bytes) = probe_content_length_head(&client, url).await {
-                return Ok(Some(
-                    ((sample_bytes as u128 * total_duration_ms as u128) / *dur_ms as u128)
-                        as u64,
-                ));
-            }
-        }
-        return Ok(Some(
-            ((total_duration_ms as u128 * nominal_tier_kbps(&tier) as u128 * 1000) / 8000)
-                as u64,
-        ));
-    }
-
     let probed: Vec<(u16, Option<u64>)> = futures_util::stream::iter(
-        surah_urls
+        missing_surah_urls
             .into_iter()
-            .map(|(surah, url, _)| {
+            .map(|(surah, url)| {
                 let client = client.clone();
                 async move { (surah, probe_content_length_head(&client, &url).await) }
             }),
@@ -443,7 +445,8 @@ pub async fn audio_estimate_recitation_size(
     .collect()
     .await;
 
-    let total: u64 = probed.iter().filter_map(|(_, len)| *len).sum();
+    let probed_sum: u64 = probed.iter().filter_map(|(_, len)| *len).sum();
+    let total = known_bytes_sum.saturating_add(probed_sum);
     if total == 0 {
         return Ok(None);
     }
@@ -1127,7 +1130,7 @@ fn emit_audio_progress(
     let percent = if total_bytes > 0 {
         (bytes_downloaded as f64 / total_bytes as f64 * 100.0).clamp(0.0, 100.0)
     } else {
-        0.0
+        (completed_surahs as f64 / total_surahs.max(1) as f64 * 100.0).clamp(0.0, 100.0)
     };
     let _ = app.emit(
         AUDIO_PROGRESS_EVENT,
@@ -1668,7 +1671,7 @@ async fn run_recitation_download(
         )));
     }
 
-    let plan: Vec<(u16, SurahTierFile)> = entries
+    let mut plan: Vec<(u16, SurahTierFile)> = entries
         .iter()
         .filter_map(|entry| {
             tier_file_ref(&entry.files_json, &audio_json, entry.surah, tier)
@@ -1679,6 +1682,44 @@ async fn run_recitation_download(
         return Err(AppError::NotFound(format!(
             "no audio files for '{recitation_code}' tier '{tier}'"
         )));
+    }
+
+    // Probe missing Content-Length sizes via HEAD so progress percentages are
+    // accurate even when the user confirmed before size estimation finished.
+    let missing: Vec<(usize, u16, String)> = plan
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, (surah, file))| {
+            file.bytes
+                .is_none()
+                .then(|| (idx, *surah, file.url.clone()))
+        })
+        .collect();
+    if !missing.is_empty() {
+        let probed: Vec<(usize, Option<u64>)> = tokio::select! {
+            _ = token.cancelled() => return Err(AppError::Cancelled),
+            res = futures_util::stream::iter(missing.into_iter().map(|(idx, _surah, url)| {
+                let client = client.clone();
+                async move { (idx, probe_content_length_head(&client, &url).await) }
+            }))
+            .buffer_unordered(16)
+            .collect::<Vec<_>>() => res,
+        };
+        let discovered: Vec<(u16, u64)> = probed
+            .iter()
+            .filter_map(|(idx, len)| len.map(|bytes| (plan[*idx].0, bytes)))
+            .collect();
+        for (idx, len) in probed {
+            if let Some(bytes) = len {
+                plan[idx].1.bytes = Some(bytes);
+            }
+        }
+        if !discovered.is_empty() {
+            let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+            for (surah, bytes) in discovered {
+                persist_discovered_surh_bytes(&conn, recitation_code, tier, surah, bytes);
+            }
+        }
     }
 
     let total_surahs = plan.len();
