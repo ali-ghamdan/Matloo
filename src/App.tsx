@@ -1125,6 +1125,17 @@ function App() {
             <TasmeeHudBar
               isStarting={tasmee.isStarting}
               isListening={tasmee.isListening}
+              isCalibratingNoise={tasmee.isCalibrating}
+              isBacktracking={tasmee.isBacktracking}
+              isLowSnr={tasmee.isLowSnr}
+              currentAyah={
+                tasmee.cursorSnapshot?.activeWordKey
+                  ? Number(tasmee.cursorSnapshot.activeWordKey.split(":")[1]) ||
+                    null
+                  : null
+              }
+              activeDurationMs={tasmee.activeDurationMs}
+              soundEnabled={tasmee.activeConfig?.soundEnabled ?? true}
               isPaused={tasmee.isPaused}
               speechDetected={tasmee.speechDetected}
               heardText={tasmee.heardText}
@@ -1147,7 +1158,10 @@ function App() {
               onPause={() => void tasmee.pauseSession()}
               onResume={() => void tasmee.resumeSession()}
               onStop={() => void tasmee.stopSession()}
+              onCancel={() => void tasmee.cancelSession()}
               onPeekWord={tasmee.peekNextWord}
+              onPeekNextAyah={tasmee.peekNextAyahFirstWord}
+              onToggleSound={tasmee.toggleSoundEnabled}
               onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
               onCloseFlagInspector={() => tasmee.setInspectedFlagKey(null)}
               onDismissError={tasmee.clearSessionError}
@@ -1241,6 +1255,7 @@ function App() {
           modelStatus={tasmee.modelStatus}
           calibrationSummary={tasmee.calibrationSummary}
           recentSessions={tasmee.recentSessions}
+          weakSpots={tasmee.weakSpots}
           onOpenChange={setIsTasmeeSetupOpen}
           onOpenModelDialog={() => {
             setIsTasmeeModelOpen(true);
@@ -1270,6 +1285,9 @@ function App() {
           }
           onJumpToAyah={handleJumpToAyah}
           onFocusWord={handleJumpToAyah}
+          onRetestMistakes={(payload) =>
+            void tasmee.startFocusedRetest(payload)
+          }
         />
 
         <CopyAsImageDialog
