@@ -1,14 +1,27 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  CheckIcon,
   EyeIcon,
   Loader2Icon,
   MicIcon,
   PauseIcon,
   PlayIcon,
-  SquareIcon,
+  RotateCcwIcon,
+  SkipForwardIcon,
+  Trash2Icon,
+  Volume2Icon,
+  VolumeXIcon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import {
   getRuleLabelAr,
@@ -21,10 +34,16 @@ import type { TajweedUserError } from "@/lib/tajweedformer";
 export interface TasmeeHudBarProps {
   isStarting: boolean;
   isListening: boolean;
+  isCalibratingNoise?: boolean;
   isProcessing?: boolean;
   processingStage?: TasmeeProcessingStage | null;
   isPaused: boolean;
   speechDetected: boolean;
+  isBacktracking?: boolean;
+  isLowSnr?: boolean;
+  currentAyah?: number | null;
+  activeDurationMs?: number;
+  soundEnabled?: boolean;
   heardText: string;
   wordsRecited: number;
   totalWords: number;
@@ -37,19 +56,30 @@ export interface TasmeeHudBarProps {
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
+  onCancel?: () => void;
   onPeekWord: () => void;
+  onPeekNextAyah?: () => void;
+  onToggleSound?: () => void;
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
   onCloseFlagInspector: () => void;
   onDismissError: () => void;
 }
 
+const CANCEL_CONFIRM_THRESHOLD_MS = 30_000;
+
 export function TasmeeHudBar({
   isStarting,
   isListening,
+  isCalibratingNoise = false,
   isProcessing = false,
   processingStage = null,
   isPaused,
   speechDetected,
+  isBacktracking = false,
+  isLowSnr = false,
+  currentAyah = null,
+  activeDurationMs = 0,
+  soundEnabled = true,
   heardText,
   wordsRecited,
   totalWords,
@@ -62,12 +92,16 @@ export function TasmeeHudBar({
   onPause,
   onResume,
   onStop,
+  onCancel,
   onPeekWord,
+  onPeekNextAyah,
+  onToggleSound,
   onDismissFlag,
   onCloseFlagInspector,
   onDismissError,
 }: TasmeeHudBarProps) {
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   useEffect(() => {
     const el = transcriptScrollRef.current;
@@ -102,268 +136,399 @@ export function TasmeeHudBar({
     ? activeProcessing.label
     : isStarting
       ? "جارٍ تشغيل الميكروفون..."
-      : isListening
-        ? speechDetected
-          ? "يسمع التلاوة..."
-          : "يستمع (ابدأ التلاوة)..."
-        : isPaused
-          ? "متوقف مؤقتاً"
-          : "التسميع";
+      : isCalibratingNoise
+        ? "قياس ضجيج الغرفة..."
+        : isListening
+          ? speechDetected
+            ? "يسمع التلاوة"
+            : "في انتظار الصوت"
+          : isPaused
+            ? "متوقف مؤقتاً"
+            : "التسميع";
+
+  const progressPercent =
+    totalWords > 0 ? Math.min(100, Math.round((wordsRecited / totalWords) * 100)) : 0;
+
+  const handleCancelClick = () => {
+    if (!onCancel) {
+      return;
+    }
+    if (activeDurationMs >= CANCEL_CONFIRM_THRESHOLD_MS) {
+      setConfirmCancelOpen(true);
+      return;
+    }
+    onCancel();
+  };
 
   return (
-    <div
-      dir="rtl"
-      className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex flex-col items-center gap-2 px-4"
-    >
-      {error && (
-        <div
-          role="alert"
-          className="pointer-events-auto flex max-w-md items-center gap-3 rounded-lg border border-destructive/40 bg-popover px-3 py-2 text-[0.8125rem] text-popover-foreground shadow-lg"
-        >
-          <span className="flex-1">{error.messageAr}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onDismissError}
-            aria-label="إغلاق التنبيه"
+    <>
+      <div
+        dir="rtl"
+        className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex flex-col items-center gap-2 px-4"
+      >
+        {error && (
+          <div
+            role="alert"
+            className="pointer-events-auto flex max-w-md items-center gap-3 rounded-lg border border-destructive/40 bg-popover px-3 py-2 text-[0.8125rem] text-popover-foreground shadow-lg"
           >
-            <XIcon className="size-3.5" />
-          </Button>
-        </div>
-      )}
-
-      {inspectedFlags.length > 0 && (
-        <div className="pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-[0.8125rem] text-popover-foreground shadow-lg">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-muted-foreground tabular-nums">
-              آية {toArabicNumbers(inspectedFlags[0].ayah)} · كلمة{" "}
-              {toArabicNumbers(inspectedFlags[0].wordNumber)}
-            </p>
+            <span className="flex-1">{error.messageAr}</span>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              onClick={onCloseFlagInspector}
-              aria-label="إغلاق تفاصيل التنبيه"
+              onClick={onDismissError}
+              aria-label="إغلاق التنبيه"
             >
               <XIcon className="size-3.5" />
             </Button>
           </div>
-          <div className="flex flex-col gap-1.5">
-            {inspectedFlags.map((flag) => (
-              <div
-                key={`${flag.wordKey}::${flag.ruleClass}`}
-                className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-secondary/20 px-2.5 py-1.5"
+        )}
+
+        {inspectedFlags.length > 0 && (
+          <div className="pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-[0.8125rem] text-popover-foreground shadow-lg">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-muted-foreground tabular-nums">
+                آية {toArabicNumbers(inspectedFlags[0].ayah)} · كلمة{" "}
+                {toArabicNumbers(inspectedFlags[0].wordNumber)}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onCloseFlagInspector}
+                aria-label="إغلاق تفاصيل التنبيه"
               >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`size-2 shrink-0 rounded-full ${
-                      flag.severity === "red"
-                        ? "bg-destructive"
-                        : "bg-bookmark-multi"
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate font-medium text-foreground">
-                    {getRuleLabelAr(flag.ruleClass)}
-                  </span>
-                  {(flag.status === "unverified" ||
-                    flag.status === "experimental") && (
-                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
-                      غير موثّق بعد
-                    </span>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onDismissFlag(flag.wordKey, flag.ruleClass)}
+                <XIcon className="size-3.5" />
+              </Button>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {inspectedFlags.map((flag) => (
+                <div
+                  key={`${flag.wordKey}::${flag.ruleClass}`}
+                  className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-secondary/20 px-2.5 py-1.5"
                 >
-                  تجاهل
-                </Button>
-              </div>
-            ))}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${
+                        flag.severity === "red"
+                          ? "bg-destructive"
+                          : "bg-bookmark-multi"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-medium text-foreground">
+                      {getRuleLabelAr(flag.ruleClass)}
+                    </span>
+                    {(flag.status === "unverified" ||
+                      flag.status === "experimental") && (
+                      <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
+                        غير موثّق بعد
+                      </span>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onDismissFlag(flag.wordKey, flag.ruleClass)}
+                  >
+                    تجاهل
+                  </Button>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {showUnverifiedPrompt && onEnableUnverifiedChecks && (
-        <div className="pointer-events-auto flex w-full max-w-xl items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-popover/95 px-3 py-1.5 text-[0.75rem] text-popover-foreground shadow-md">
-          <span className="text-muted-foreground">
-            إصدار النموذج الحالي لا يحتوي على فحوصات موثّقة بعد — التتبع يعمل بدون
-            تنبيهات أخطاء.
-          </span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onEnableUnverifiedChecks}
-            className="h-6 shrink-0 px-2 text-[0.75rem]"
+        {showUnverifiedPrompt && onEnableUnverifiedChecks && (
+          <div className="pointer-events-auto flex w-full max-w-xl items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-popover/95 px-3 py-1.5 text-[0.75rem] text-popover-foreground shadow-md">
+            <span className="text-muted-foreground">
+              إصدار النموذج الحالي لا يحتوي على فحوصات موثّقة بعد — التتبع يعمل
+              بدون تنبيهات أخطاء.
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onEnableUnverifiedChecks}
+              className="h-6 shrink-0 px-2 text-[0.75rem]"
+            >
+              تفعيل الفحص التجريبي
+            </Button>
+          </div>
+        )}
+
+        {activeProcessing ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto flex w-full max-w-xl flex-col gap-2 rounded-xl border border-border bg-popover/95 px-4 py-3 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
           >
-            تفعيل الفحص التجريبي
-          </Button>
-        </div>
-      )}
-
-      {activeProcessing ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-auto flex w-full max-w-xl flex-col gap-2 rounded-xl border border-border bg-popover/95 px-4 py-3 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium text-foreground">
-              <Loader2Icon className="size-4 animate-spin text-primary" />
-              <span>
-                {totalWords > 0 && wordsRecited >= totalWords
-                  ? "اكتمل تسميع المقطع"
-                  : "جارٍ إنهاء الجلسة"}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-medium text-foreground">
+                <Loader2Icon className="size-4 animate-spin text-primary" />
+                <span>
+                  {totalWords > 0 && wordsRecited >= totalWords
+                    ? "اكتمل تسميع المقطع"
+                    : "جارٍ إنهاء الجلسة"}
+                </span>
+              </div>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {toArabicNumbers(activeProcessing.percent)}٪
               </span>
             </div>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {toArabicNumbers(activeProcessing.percent)}٪
-            </span>
+            <p className="text-xs text-muted-foreground">
+              {activeProcessing.label}
+            </p>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300"
+                style={{ width: `${activeProcessing.percent}%` }}
+              />
+            </div>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {activeProcessing.label}
-          </p>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-300"
-              style={{ width: `${activeProcessing.percent}%` }}
-            />
-          </div>
-        </div>
-      ) : (
-        <div
-          role="region"
-          aria-label="آخر ما سُمع"
-          className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-border bg-popover/95 px-3.5 py-2 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
-        >
-          <span className="shrink-0 text-[0.75rem] text-muted-foreground">
-            آخر ما سُمع:
-          </span>
+        ) : (
           <div
-            ref={transcriptScrollRef}
-            aria-live="polite"
-            className="min-w-0 flex-1 truncate whitespace-nowrap text-start font-medium text-foreground"
+            role="region"
+            aria-label="آخر ما سُمع"
+            className="pointer-events-auto flex w-full max-w-2xl items-center gap-2.5 rounded-xl border border-border bg-popover/95 px-3.5 py-2 text-[0.875rem] text-popover-foreground shadow-lg backdrop-blur"
           >
-            {heardText.length > 0 ? (
-              <span>{heardText}</span>
-            ) : (
-              <span className="text-[0.8125rem] font-normal text-muted-foreground">
-                ابدأ التلاوة...
+            <span className="shrink-0 text-[0.75rem] text-muted-foreground">
+              آخر ما سُمع:
+            </span>
+            <div
+              ref={transcriptScrollRef}
+              aria-live="polite"
+              className="min-w-0 flex-1 truncate whitespace-nowrap text-start font-medium text-foreground"
+            >
+              {heardText.length > 0 ? (
+                <span>{heardText}</span>
+              ) : (
+                <span className="text-[0.8125rem] font-normal text-muted-foreground">
+                  ابدأ التلاوة...
+                </span>
+              )}
+            </div>
+            {isBacktracking && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-2 py-0.5 text-[0.75rem] font-medium text-primary">
+                <RotateCcwIcon className="size-3" />
+                إعادة مزامنة...
+              </span>
+            )}
+            {isLowSnr && (
+              <span className="shrink-0 rounded bg-amber-500/15 px-2 py-0.5 text-[0.75rem] font-medium text-amber-300">
+                ضجيج مرتفع
+              </span>
+            )}
+            {attemptsOnCurrentWord > 0 && (
+              <span className="shrink-0 rounded bg-destructive/15 px-2 py-0.5 text-[0.75rem] font-medium text-destructive tabular-nums">
+                محاولة {toArabicNumbers(attemptsOnCurrentWord)} /{" "}
+                {toArabicNumbers(3)}
               </span>
             )}
           </div>
-          {attemptsOnCurrentWord > 0 && (
-            <span className="shrink-0 rounded bg-destructive/15 px-2 py-0.5 text-[0.75rem] font-medium text-destructive tabular-nums">
-              محاولة {toArabicNumbers(attemptsOnCurrentWord)} / {toArabicNumbers(3)}
-            </span>
-          )}
-        </div>
-      )}
+        )}
 
-      <div
-        role="region"
-        aria-label="شريط التحكم بالتسميع الذكي"
-        className="pointer-events-auto flex items-center gap-2 rounded-full border border-border bg-popover/95 px-3 py-1.5 text-[0.8125rem] text-popover-foreground shadow-xl backdrop-blur"
-      >
-        <div className="flex items-center gap-2 ps-1">
-          <span
-            className={`size-2 rounded-full ${
-              isListening
-                ? speechDetected
-                  ? "animate-ping bg-primary"
-                  : "animate-pulse bg-primary"
-                : isStarting
+        <div
+          role="region"
+          aria-label="شريط التحكم بالتسميع الذكي"
+          className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-popover/95 px-3 py-1.5 text-[0.8125rem] text-popover-foreground shadow-xl backdrop-blur sm:rounded-full"
+        >
+          <div className="flex items-center gap-2 ps-1">
+            <span
+              className={`size-2 rounded-full ${
+                isCalibratingNoise || isStarting
                   ? "animate-pulse bg-bookmark-multi"
-                  : isProcessing
-                    ? "animate-pulse bg-primary"
-                    : "bg-muted-foreground"
-            }`}
-            aria-hidden="true"
-          />
-          <MicIcon className="size-4 text-primary" />
-          <span className="font-medium">{statusLabel}</span>
-          <span className="text-muted-foreground tabular-nums">
-            {toArabicNumbers(wordsRecited)}/{toArabicNumbers(totalWords)}
-          </span>
-          {mistakesCount > 0 && (
-            <span className="text-destructive tabular-nums">
-              · {toArabicNumbers(mistakesCount)} تنبيه
+                  : isListening && speechDetected
+                    ? "animate-ping bg-emerald-500"
+                    : isListening
+                      ? "bg-primary/60"
+                      : isProcessing
+                        ? "animate-pulse bg-primary"
+                        : "bg-muted-foreground"
+              }`}
+              aria-hidden="true"
+            />
+            <MicIcon
+              className={`size-4 ${
+                isListening && speechDetected
+                  ? "text-emerald-500"
+                  : "text-primary"
+              }`}
+            />
+            <span className="font-medium">{statusLabel}</span>
+            {currentAyah !== null && (
+              <span className="text-muted-foreground tabular-nums">
+                · آية {toArabicNumbers(currentAyah)}
+              </span>
+            )}
+            <span className="text-muted-foreground tabular-nums">
+              · {toArabicNumbers(wordsRecited)}/{toArabicNumbers(totalWords)} (
+              {toArabicNumbers(progressPercent)}٪)
             </span>
-          )}
-        </div>
+            {mistakesCount > 0 && (
+              <span className="text-destructive tabular-nums">
+                · {toArabicNumbers(mistakesCount)} تنبيه
+              </span>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1 border-s border-border ps-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onPeekWord}
-            disabled={isProcessing || isStarting}
-            aria-label="كشف الكلمة التالية"
-          >
-            <EyeIcon className="size-4" />
-            <span>تلميح</span>
-            <Kbd dir="ltr" className="ms-1 [unicode-bidi:isolate]">
-              Space
-            </Kbd>
-          </Button>
-
-          {isProcessing || isStarting ? (
+          <div className="flex items-center gap-1 border-s border-border ps-2">
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
-              disabled
-              aria-busy="true"
-              aria-label={
-                isProcessing
-                  ? "جارٍ معالجة التسميع وإعداد الملخص"
-                  : "جارٍ تشغيل الميكروفون"
-              }
+              size="sm"
+              onClick={onPeekWord}
+              disabled={isProcessing || isStarting}
+              aria-label="تلميح الكلمة الحالية"
+              className="h-7 px-2 text-[0.75rem]"
             >
-              <Loader2Icon className="size-4 animate-spin text-primary" />
+              <EyeIcon className="size-3.5" />
+              <span>كلمة</span>
+              <Kbd dir="ltr" className="ms-1 [unicode-bidi:isolate]">
+                Space
+              </Kbd>
             </Button>
-          ) : isListening ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={onPause}
-              aria-label="إيقاف مؤقت"
-            >
-              <PauseIcon className="size-4" />
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={onResume}
-              aria-label="متابعة التسميع"
-            >
-              <PlayIcon className="size-4" />
-            </Button>
-          )}
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={isProcessing}
-            onClick={onStop}
-            aria-label="إنهاء جلسة التسميع"
-            className="text-destructive hover:bg-destructive/15 hover:text-destructive"
-          >
-            <SquareIcon className="size-4" />
-          </Button>
+            {onPeekNextAyah && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onPeekNextAyah}
+                disabled={isProcessing || isStarting}
+                aria-label="كشف أول كلمة في الآية التالية"
+                className="h-7 px-2 text-[0.75rem]"
+              >
+                <SkipForwardIcon className="size-3.5" />
+                <span>الآية التالية</span>
+                <Kbd dir="ltr" className="ms-1 [unicode-bidi:isolate]">
+                  Shift+Space
+                </Kbd>
+              </Button>
+            )}
+
+            {onToggleSound && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onToggleSound}
+                aria-label={
+                  soundEnabled ? "كتم التنبيه الصوتي" : "تفعيل التنبيه الصوتي"
+                }
+                title={
+                  soundEnabled ? "كتم التنبيه الصوتي" : "تفعيل التنبيه الصوتي"
+                }
+              >
+                {soundEnabled ? (
+                  <Volume2Icon className="size-4" />
+                ) : (
+                  <VolumeXIcon className="size-4 text-muted-foreground" />
+                )}
+              </Button>
+            )}
+
+            {isProcessing || isStarting ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled
+                aria-busy="true"
+                aria-label={
+                  isProcessing
+                    ? "جارٍ معالجة التسميع وإعداد الملخص"
+                    : "جارٍ تشغيل الميكروفون"
+                }
+              >
+                <Loader2Icon className="size-4 animate-spin text-primary" />
+              </Button>
+            ) : isListening ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onPause}
+                aria-label="إيقاف مؤقت"
+                title="إيقاف مؤقت"
+              >
+                <PauseIcon className="size-4" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onResume}
+                aria-label="استئناف التسميع"
+                title="استئناف التسميع"
+              >
+                <PlayIcon className="size-4" />
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isProcessing}
+              onClick={onStop}
+              aria-label="إنهاء وحفظ الجلسة"
+              className="h-7 gap-1 px-2 text-[0.75rem] text-primary hover:bg-primary/15 hover:text-primary"
+            >
+              <CheckIcon className="size-3.5" />
+              <span>إنهاء وحفظ</span>
+            </Button>
+
+            {onCancel && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={isProcessing}
+                onClick={handleCancelClick}
+                aria-label="إلغاء وتجاهل الجلسة"
+                title="إلغاء وتجاهل الجلسة"
+                className="text-destructive hover:bg-destructive/15 hover:text-destructive"
+              >
+                <Trash2Icon className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+
+      <Dialog open={confirmCancelOpen} onOpenChange={setConfirmCancelOpen}>
+        <DialogContent dir="rtl" className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>إلغاء جلسة التسميع؟</DialogTitle>
+            <DialogDescription>
+              لقد تلوت لأكثر من ٣٠ ثانية. هل تريد الخروج وحذف هذا التسجيل دون حفظه
+              في سجلك؟
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmCancelOpen(false)}
+            >
+              متابعة التسميع
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                setConfirmCancelOpen(false);
+                onCancel?.();
+              }}
+            >
+              إلغاء وحذف التسجيل
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
