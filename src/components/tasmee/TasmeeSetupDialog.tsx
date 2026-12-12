@@ -1,9 +1,12 @@
 import { useState } from "react";
 import {
   AlertTriangleIcon,
+  ChevronDownIcon,
+  CompassIcon,
   DownloadIcon,
   HistoryIcon,
   MicIcon,
+  SparklesIcon,
   Trash2Icon,
   Volume2Icon,
 } from "lucide-react";
@@ -21,16 +24,19 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SURAHS } from "@/data/quran-metadata";
+import { JUZ_LIST, SURAHS } from "@/data/quran-metadata";
 import type { ModelStatus, TasmeeStartConfig } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
-import type { CalibrationContextSummary } from "@/lib/tasmee-feedback";
 import type {
   TasmeeMaskStyle,
   TasmeeMode,
+  TasmeeRangeType,
   TasmeeSensitivity,
   TasmeeSessionRecord,
+  WeakSpotRecord,
 } from "@/lib/ipc";
+import { getAdjacentAyah, getFirstAyahOnPage } from "@/lib/quran-search";
+import type { CalibrationContextSummary } from "@/lib/tasmee-feedback";
 
 export interface TasmeeSetupDialogProps {
   open: boolean;
@@ -38,12 +44,30 @@ export interface TasmeeSetupDialogProps {
   modelStatus: ModelStatus;
   calibrationSummary?: CalibrationContextSummary | null;
   recentSessions: readonly TasmeeSessionRecord[];
+  weakSpots?: readonly WeakSpotRecord[];
   onOpenChange: (open: boolean) => void;
   onOpenModelDialog: () => void;
   onStartSession: (config: TasmeeStartConfig) => void;
   onOpenSessionReview: (sessionId: number) => void;
   onDeleteAllSessions: () => Promise<void>;
 }
+
+type RangePickerKind = "surah_ayah" | "page_range" | "juz" | "weak_spots";
+
+const LISP_CANDIDATE_LETTERS = [
+  "ر",
+  "س",
+  "ث",
+  "ذ",
+  "ز",
+  "ص",
+  "ض",
+  "ط",
+  "ظ",
+  "ل",
+  "ق",
+  "غ",
+] as const;
 
 function formatSessionDateAr(unixSecs: number): string {
   try {
@@ -63,6 +87,7 @@ export function TasmeeSetupDialog({
   modelStatus,
   calibrationSummary = null,
   recentSessions,
+  weakSpots = [],
   onOpenChange,
   onOpenModelDialog,
   onStartSession,
@@ -71,364 +96,829 @@ export function TasmeeSetupDialog({
 }: TasmeeSetupDialogProps) {
   const [confirmDeleteAllOpen, setConfirmDeleteAllOpen] = useState(false);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
+  const [isResolvingRange, setIsResolvingRange] = useState(false);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+
   const [mode, setMode] = useState<TasmeeMode>("strict_hide");
-  const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("hide");
+  const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("blur");
   const [sensitivity, setSensitivity] = useState<TasmeeSensitivity>("strict");
-  const [surahNumber, setSurahNumber] = useState<number>(1);
+
+  const [rangeKind, setRangeKind] = useState<RangePickerKind>("surah_ayah");
+  const [startSurah, setStartSurah] = useState<number>(1);
   const [startAyah, setStartAyah] = useState<number>(1);
+  const [endSurah, setEndSurah] = useState<number>(1);
   const [endAyah, setEndAyah] = useState<number>(7);
+  const [startPageInput, setStartPageInput] = useState<number>(currentPage);
+  const [endPageInput, setEndPageInput] = useState<number>(currentPage);
+  const [selectedJuz, setSelectedJuz] = useState<number>(30);
+  const [selectedWeakIndex, setSelectedWeakIndex] = useState<number>(0);
+
+  const [holdOnMistake, setHoldOnMistake] = useState<boolean>(true);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [autoHintOnSilence, setAutoHintOnSilence] = useState<boolean>(true);
+  const [sheikhRevealFirstWords, setSheikhRevealFirstWords] =
+    useState<boolean>(true);
   const [detectTajweed, setDetectTajweed] = useState<boolean>(false);
   const [includeUnverifiedChecks, setIncludeUnverifiedChecks] =
     useState<boolean>(false);
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
+  const [exemptLetters, setExemptLetters] = useState<string[]>([]);
 
-  const selectedSurah = SURAHS[surahNumber - 1] ?? SURAHS[0];
+  const startSurahMeta = SURAHS[startSurah - 1] ?? SURAHS[0];
+  const endSurahMeta = SURAHS[endSurah - 1] ?? startSurahMeta;
 
-  const handleSurahChange = (nextSurah: number) => {
+  const handleModeChange = (nextMode: TasmeeMode) => {
+    setMode(nextMode);
+    if (nextMode === "testing_sheikh") {
+      setHoldOnMistake(false);
+      setAutoHintOnSilence(false);
+    } else if (nextMode === "strict_hide") {
+      setHoldOnMistake(true);
+    } else if (nextMode === "follow_along") {
+      setHoldOnMistake(false);
+      setDetectTajweed(true);
+    }
+  };
+
+  const handleStartSurahChange = (nextSurah: number) => {
     const safe = Math.min(114, Math.max(1, nextSurah));
     const meta = SURAHS[safe - 1] ?? SURAHS[0];
-    setSurahNumber(safe);
+    setStartSurah(safe);
     setStartAyah(1);
+    if (endSurah < safe) {
+      setEndSurah(safe);
+      setEndAyah(meta.ayahCount);
+    } else if (endSurah === safe) {
+      setEndAyah(meta.ayahCount);
+    }
+  };
+
+  const handleEndSurahChange = (nextSurah: number) => {
+    const safe = Math.min(114, Math.max(startSurah, nextSurah));
+    const meta = SURAHS[safe - 1] ?? SURAHS[0];
+    setEndSurah(safe);
     setEndAyah(meta.ayahCount);
   };
 
-  const handleSubmit = () => {
-    const clampedStart = Math.min(
-      selectedSurah.ayahCount,
-      Math.max(1, startAyah),
-    );
-    const clampedEnd = Math.min(
-      selectedSurah.ayahCount,
-      Math.max(clampedStart, endAyah),
-    );
+  const handleFillFromCurrentPage = async () => {
+    setRangeError(null);
+    setRangeKind("page_range");
+    setStartPageInput(currentPage);
+    setEndPageInput(currentPage);
+    const first = await getFirstAyahOnPage(currentPage).catch(() => null);
+    if (first) {
+      setStartSurah(first.surah);
+      setStartAyah(first.ayah);
+    }
+  };
 
-    onStartSession({
-      mode,
-      rangeType:
-        clampedStart === 1 && clampedEnd === selectedSurah.ayahCount
-          ? "surah"
-          : "ayah_range",
-      startPage:
-        clampedStart === 1 ? (selectedSurah.startPage ?? currentPage) : null,
-      endPage: null,
-      startSurah: selectedSurah.number,
-      startAyah: clampedStart,
-      endSurah: selectedSurah.number,
-      endAyah: clampedEnd,
-      maskStyle: mode === "follow_along" ? "none" : maskStyle,
-      sensitivity,
-      holdOnMistake: true,
-      detectTajweed,
-      includeUnverifiedChecks,
-      soundEnabled,
-    });
-    onOpenChange(false);
+  const toggleExemptLetter = (letter: string) => {
+    setExemptLetters((prev) =>
+      prev.includes(letter)
+        ? prev.filter((item) => item !== letter)
+        : prev.length >= 3
+          ? prev
+          : [...prev, letter],
+    );
+  };
+
+  const resolvePageBoundsToAyahs = async (
+    pFrom: number,
+    pTo: number,
+  ): Promise<{
+    startSurah: number;
+    startAyah: number;
+    endSurah: number;
+    endAyah: number;
+  }> => {
+    const safeFrom = Math.min(604, Math.max(1, pFrom));
+    const safeTo = Math.min(604, Math.max(safeFrom, pTo));
+    const first = await getFirstAyahOnPage(safeFrom);
+    if (!first) {
+      throw new Error("تعذر تحديد بداية الصفحة المطلوبة.");
+    }
+    if (safeTo >= 604) {
+      return {
+        startSurah: first.surah,
+        startAyah: first.ayah,
+        endSurah: 114,
+        endAyah: 6,
+      };
+    }
+    const nextPageFirst = await getFirstAyahOnPage(safeTo + 1);
+    if (!nextPageFirst) {
+      return {
+        startSurah: first.surah,
+        startAyah: first.ayah,
+        endSurah: 114,
+        endAyah: 6,
+      };
+    }
+    const prevAyah = await getAdjacentAyah(
+      nextPageFirst.surah,
+      nextPageFirst.ayah,
+      "prev",
+    );
+    return {
+      startSurah: first.surah,
+      startAyah: first.ayah,
+      endSurah: prevAyah?.surah ?? nextPageFirst.surah,
+      endAyah: prevAyah?.ayah ?? nextPageFirst.ayah,
+    };
+  };
+
+  const handleSubmit = async () => {
+    setRangeError(null);
+    setIsResolvingRange(true);
+    try {
+      let resolvedRangeType: TasmeeRangeType = "ayah_range";
+      let resolvedStartPage: number | null = null;
+      let resolvedEndPage: number | null = null;
+      let sSurah = startSurah;
+      let sAyah = startAyah;
+      let eSurah = endSurah;
+      let eAyah = endAyah;
+
+      if (rangeKind === "surah_ayah") {
+        sAyah = Math.min(startSurahMeta.ayahCount, Math.max(1, startAyah));
+        eSurah = Math.max(sSurah, endSurah);
+        const eMeta = SURAHS[eSurah - 1] ?? startSurahMeta;
+        eAyah = Math.min(
+          eMeta.ayahCount,
+          Math.max(sSurah === eSurah ? sAyah : 1, endAyah),
+        );
+        resolvedRangeType =
+          sSurah === eSurah && sAyah === 1 && eAyah === eMeta.ayahCount
+            ? "surah"
+            : "ayah_range";
+        resolvedStartPage =
+          sAyah === 1 ? (startSurahMeta.startPage ?? currentPage) : null;
+      } else if (rangeKind === "page_range") {
+        const safeFrom = Math.min(604, Math.max(1, startPageInput));
+        const safeTo = Math.min(604, Math.max(safeFrom, endPageInput));
+        const bounds = await resolvePageBoundsToAyahs(safeFrom, safeTo);
+        sSurah = bounds.startSurah;
+        sAyah = bounds.startAyah;
+        eSurah = bounds.endSurah;
+        eAyah = bounds.endAyah;
+        resolvedRangeType = safeFrom === safeTo ? "page" : "page_range";
+        resolvedStartPage = safeFrom;
+        resolvedEndPage = safeTo;
+      } else if (rangeKind === "juz") {
+        const juzMeta = JUZ_LIST[selectedJuz - 1] ?? JUZ_LIST[0];
+        const nextJuz = JUZ_LIST[selectedJuz];
+        const pFrom = juzMeta.startPage;
+        const pTo = nextJuz ? Math.max(pFrom, nextJuz.startPage - 1) : 604;
+        const bounds = await resolvePageBoundsToAyahs(pFrom, pTo);
+        sSurah = bounds.startSurah;
+        sAyah = bounds.startAyah;
+        eSurah = bounds.endSurah;
+        eAyah = bounds.endAyah;
+        resolvedRangeType = "juz";
+        resolvedStartPage = pFrom;
+        resolvedEndPage = pTo;
+      } else if (rangeKind === "weak_spots") {
+        const spot = weakSpots[selectedWeakIndex];
+        if (!spot) {
+          setRangeError("لا توجد أخطاء مسجلة للمراجعة بعد.");
+          return;
+        }
+        const meta = SURAHS[spot.surah - 1] ?? SURAHS[0];
+        sSurah = spot.surah;
+        sAyah = Math.max(1, spot.ayah);
+        eSurah = spot.surah;
+        eAyah = Math.min(meta.ayahCount, spot.ayah + 2);
+        resolvedRangeType = "ayah_range";
+        resolvedStartPage = spot.pageNumber ?? null;
+      }
+
+      onStartSession({
+        mode,
+        rangeType: resolvedRangeType,
+        startPage: resolvedStartPage,
+        endPage: resolvedEndPage,
+        startSurah: sSurah,
+        startAyah: sAyah,
+        endSurah: eSurah,
+        endAyah: eAyah,
+        maskStyle: mode === "follow_along" ? "none" : maskStyle,
+        sensitivity,
+        holdOnMistake,
+        detectTajweed: mode === "follow_along" ? true : detectTajweed,
+        includeUnverifiedChecks,
+        soundEnabled,
+        autoHintOnSilence,
+        exemptLetters,
+        sheikhTestRevealFirstWords:
+          mode === "testing_sheikh" ? sheikhRevealFirstWords : false,
+      });
+      onOpenChange(false);
+    } catch (err) {
+      setRangeError(
+        err instanceof Error ? err.message : "تعذر تجهيز نطاق التسميع.",
+      );
+    } finally {
+      setIsResolvingRange(false);
+    }
   };
 
   return (
     <>
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg" dir="rtl">
-        <DialogHeader>
-          <DialogTitle>التسميع الذكي المحلي</DialogTitle>
-          <DialogDescription>
-            اختر وضع التسميع والنطاق المطلوب لبدء جلسة تلاوة محلية عبر TajweedFormer v4.
-          </DialogDescription>
-        </DialogHeader>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-xl" dir="rtl">
+          <DialogHeader>
+            <DialogTitle>التسميع الذكي المحلي (حفص — العدّ الكوفي)</DialogTitle>
+            <DialogDescription>
+              حدّد النطاق ووضع التسميع لبدء جلسة تلاوة محلية عبر TajweedFormer V4.
+            </DialogDescription>
+          </DialogHeader>
 
-        <Tabs defaultValue="setup" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="setup">إعداد الجلسة</TabsTrigger>
-            <TabsTrigger value="history">
-              <HistoryIcon className="me-1.5 size-3.5" />
-              سجل الجلسات
-            </TabsTrigger>
-          </TabsList>
+          <Tabs defaultValue="setup" className="space-y-4">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="setup">إعداد الجلسة</TabsTrigger>
+              <TabsTrigger value="history">
+                <HistoryIcon className="me-1.5 size-3.5" />
+                سجل الجلسات
+              </TabsTrigger>
+            </TabsList>
 
-          <TabsContent value="setup" className="space-y-4">
-            <div className="space-y-2">
-              <Label>وضع التسميع</Label>
-              <RadioGroup
-                value={mode}
-                onValueChange={(v) => setMode(v as TasmeeMode)}
-                className="grid grid-cols-3 gap-2"
-              >
-                <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
-                  <RadioGroupItem value="strict_hide" />
-                  <span>حفظ مخفي</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
-                  <RadioGroupItem value="testing_sheikh" />
-                  <span>اختبار</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
-                  <RadioGroupItem value="follow_along" />
-                  <span>متابعة</span>
-                </label>
-              </RadioGroup>
-            </div>
+            <TabsContent value="setup" className="space-y-4">
+              <ScrollArea className="max-h-[60vh] pe-2">
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label>وضع التسميع</Label>
+                    <RadioGroup
+                      value={mode}
+                      onValueChange={(v) => handleModeChange(v as TasmeeMode)}
+                      className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+                    >
+                      <label className="flex cursor-pointer flex-col gap-0.5 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
+                        <div className="flex items-center gap-2 font-medium">
+                          <RadioGroupItem value="strict_hide" />
+                          <span>تسميع الحفظ</span>
+                        </div>
+                        <span className="ps-6 text-[0.75rem] text-muted-foreground">
+                          تدريبي مع تراجع وتلميح
+                        </span>
+                      </label>
+                      <label className="flex cursor-pointer flex-col gap-0.5 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
+                        <div className="flex items-center gap-2 font-medium">
+                          <RadioGroupItem value="testing_sheikh" />
+                          <span>اختبار الشيخ</span>
+                        </div>
+                        <span className="ps-6 text-[0.75rem] text-muted-foreground">
+                          تقييمي دون إيقاف المؤشر
+                        </span>
+                      </label>
+                      <label className="flex cursor-pointer flex-col gap-0.5 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
+                        <div className="flex items-center gap-2 font-medium">
+                          <RadioGroupItem value="follow_along" />
+                          <span>ضبط التلاوة</span>
+                        </div>
+                        <span className="ps-6 text-[0.75rem] text-muted-foreground">
+                          النص ظاهر + فحص التجويد
+                        </span>
+                      </label>
+                    </RadioGroup>
+                  </div>
 
-            {mode !== "follow_along" && (
-              <div className="space-y-2">
-                <Label>نمط إخفاء الكلمات</Label>
-                <RadioGroup
-                  value={maskStyle}
-                  onValueChange={(v) => setMaskStyle(v as TasmeeMaskStyle)}
-                  className="grid grid-cols-2 gap-2"
-                >
-                  <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
-                    <RadioGroupItem value="blur" />
-                    <span>تعتيم (Blur)</span>
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
-                    <RadioGroupItem value="hide" />
-                    <span>إخفاء كامل</span>
-                  </label>
-                </RadioGroup>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-3 space-y-1.5 sm:col-span-1">
-                <Label htmlFor="tasmee-surah">السورة</Label>
-                <select
-                  id="tasmee-surah"
-                  value={surahNumber}
-                  onChange={(e) => handleSurahChange(Number(e.target.value))}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.875rem] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {SURAHS.map((s) => (
-                    <option key={s.number} value={s.number}>
-                      {toArabicNumbers(s.number)}. {s.nameAr}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="tasmee-start-ayah">من الآية</Label>
-                <Input
-                  id="tasmee-start-ayah"
-                  type="number"
-                  min={1}
-                  max={selectedSurah.ayahCount}
-                  value={startAyah}
-                  onChange={(e) => setStartAyah(Number(e.target.value) || 1)}
-                  className="tabular-nums"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="tasmee-end-ayah">إلى الآية</Label>
-                <Input
-                  id="tasmee-end-ayah"
-                  type="number"
-                  min={1}
-                  max={selectedSurah.ayahCount}
-                  value={endAyah}
-                  onChange={(e) =>
-                    setEndAyah(Number(e.target.value) || selectedSurah.ayahCount)
-                  }
-                  className="tabular-nums"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="tasmee-sensitivity">حساسية التنبيه</Label>
-              <select
-                id="tasmee-sensitivity"
-                value={sensitivity}
-                onChange={(e) =>
-                  setSensitivity(e.target.value as TasmeeSensitivity)
-                }
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.875rem] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="strict">دقيق — أقل تنبيهات خاطئة (موصى به)</option>
-                <option value="balanced">متوازن</option>
-                <option value="sensitive">حساس</option>
-                <option value="very_sensitive">حساس جداً</option>
-              </select>
-            </div>
-
-            <div className="space-y-2 text-[0.8125rem]">
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                <span>التنبيه الصوتي عند الخطأ أو التحذير</span>
-                <input
-                  type="checkbox"
-                  checked={soundEnabled}
-                  onChange={(e) => setSoundEnabled(e.target.checked)}
-                  className="size-4 accent-primary"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                <span>تفعيل فحص القلقلة (تجريبي)</span>
-                <input
-                  type="checkbox"
-                  checked={detectTajweed}
-                  onChange={(e) => setDetectTajweed(e.target.checked)}
-                  className="size-4 accent-primary"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
-                <input
-                  type="checkbox"
-                  checked={includeUnverifiedChecks}
-                  onChange={(e) => setIncludeUnverifiedChecks(e.target.checked)}
-                  className="size-4 accent-primary"
-                />
-              </label>
-
-              {calibrationSummary &&
-                calibrationSummary.hasCalibration &&
-                !calibrationSummary.hasValidatedSites && (
-                  <p className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.75rem] leading-relaxed text-amber-200">
-                    إصدار النموذج الحالي يوفّر عتبات تجريبية غير موثّقة بعد؛
-                    لتظهر تنبيهات الأخطاء يلزم تفعيل الخيار التجريبي أعلاه.
-                  </p>
-                )}
-            </div>
-
-            <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-[0.8125rem] leading-[1.5] text-muted-foreground">
-              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-bookmark-multi" />
-              <p>
-                التصحيح الآلي للتسميع أداة مساعدة للتدريب وقد يخطئ، ولا يُعدّ حكماً
-                شرعياً ولا يغني عن التلقي على شيخ متقن.
-              </p>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="history" className="space-y-3">
-            {(() => {
-              const sortedSessions = [...recentSessions].sort(
-                (a, b) => b.startedAt - a.startedAt || b.id - a.id,
-              );
-              return (
-                <>
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-[0.8125rem] font-semibold text-muted-foreground">
-                      الجلسات المحفوظة ({toArabicNumbers(sortedSessions.length)})
-                    </h3>
-                    {sortedSessions.length > 0 && (
+                  <div className="space-y-2.5 rounded-md border border-border p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label>نطاق التسميع</Label>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
-                        onClick={() => setConfirmDeleteAllOpen(true)}
-                        className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/15 hover:text-destructive"
+                        className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
+                        onClick={() => void handleFillFromCurrentPage()}
                       >
-                        <Trash2Icon className="size-3.5" />
-                        <span>حذف الكل</span>
+                        <CompassIcon className="size-3.5" />
+                        تعبئة من الصفحة الحالية ({toArabicNumbers(currentPage)})
                       </Button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {(
+                        [
+                          { id: "surah_ayah", label: "بالسورة والآيات" },
+                          { id: "page_range", label: "بالصفحة" },
+                          { id: "juz", label: "بالجزء" },
+                          { id: "weak_spots", label: "أخطائي السابقة" },
+                        ] as const
+                      ).map((tab) => (
+                        <Button
+                          key={tab.id}
+                          type="button"
+                          size="sm"
+                          variant={rangeKind === tab.id ? "default" : "secondary"}
+                          onClick={() => {
+                            setRangeError(null);
+                            setRangeKind(tab.id);
+                          }}
+                          className="h-8 text-[0.75rem]"
+                        >
+                          {tab.label}
+                        </Button>
+                      ))}
+                    </div>
+
+                    {rangeKind === "surah_ayah" && (
+                      <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-4">
+                        <div className="space-y-1">
+                          <Label htmlFor="tasmee-start-surah" className="text-[0.75rem]">
+                            من سورة
+                          </Label>
+                          <select
+                            id="tasmee-start-surah"
+                            value={startSurah}
+                            onChange={(e) =>
+                              handleStartSurahChange(Number(e.target.value))
+                            }
+                            className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground"
+                          >
+                            {SURAHS.map((s) => (
+                              <option key={s.number} value={s.number}>
+                                {toArabicNumbers(s.number)}. {s.nameAr}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="tasmee-start-ayah" className="text-[0.75rem]">
+                            من الآية
+                          </Label>
+                          <Input
+                            id="tasmee-start-ayah"
+                            type="number"
+                            min={1}
+                            max={startSurahMeta.ayahCount}
+                            value={startAyah}
+                            onChange={(e) =>
+                              setStartAyah(Number(e.target.value) || 1)
+                            }
+                            className="h-9 tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="tasmee-end-surah" className="text-[0.75rem]">
+                            إلى سورة
+                          </Label>
+                          <select
+                            id="tasmee-end-surah"
+                            value={endSurah}
+                            onChange={(e) =>
+                              handleEndSurahChange(Number(e.target.value))
+                            }
+                            className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground"
+                          >
+                            {SURAHS.filter((s) => s.number >= startSurah).map((s) => (
+                              <option key={s.number} value={s.number}>
+                                {toArabicNumbers(s.number)}. {s.nameAr}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="tasmee-end-ayah" className="text-[0.75rem]">
+                            إلى الآية
+                          </Label>
+                          <Input
+                            id="tasmee-end-ayah"
+                            type="number"
+                            min={1}
+                            max={endSurahMeta.ayahCount}
+                            value={endAyah}
+                            onChange={(e) =>
+                              setEndAyah(
+                                Number(e.target.value) || endSurahMeta.ayahCount,
+                              )
+                            }
+                            className="h-9 tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {rangeKind === "page_range" && (
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <div className="space-y-1">
+                          <Label htmlFor="tasmee-start-page" className="text-[0.75rem]">
+                            من صفحة
+                          </Label>
+                          <Input
+                            id="tasmee-start-page"
+                            type="number"
+                            min={1}
+                            max={604}
+                            value={startPageInput}
+                            onChange={(e) =>
+                              setStartPageInput(Number(e.target.value) || 1)
+                            }
+                            className="h-9 tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="tasmee-end-page" className="text-[0.75rem]">
+                            إلى صفحة
+                          </Label>
+                          <Input
+                            id="tasmee-end-page"
+                            type="number"
+                            min={1}
+                            max={604}
+                            value={endPageInput}
+                            onChange={(e) =>
+                              setEndPageInput(
+                                Number(e.target.value) || startPageInput,
+                              )
+                            }
+                            className="h-9 tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {rangeKind === "juz" && (
+                      <div className="space-y-1 pt-1">
+                        <Label htmlFor="tasmee-juz" className="text-[0.75rem]">
+                          اختر الجزء
+                        </Label>
+                        <select
+                          id="tasmee-juz"
+                          value={selectedJuz}
+                          onChange={(e) => setSelectedJuz(Number(e.target.value))}
+                          className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground"
+                        >
+                          {JUZ_LIST.map((j) => (
+                            <option key={j.number} value={j.number}>
+                              {toArabicNumbers(j.number)}. {j.nameAr} (من صفحة{" "}
+                              {toArabicNumbers(j.startPage)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {rangeKind === "weak_spots" && (
+                      <div className="space-y-1.5 pt-1">
+                        {weakSpots.length === 0 ? (
+                          <p className="text-[0.8125rem] text-muted-foreground">
+                            لا توجد مواضع أخطاء مسجلة للمراجعة بعد.
+                          </p>
+                        ) : (
+                          <select
+                            aria-label="اختر موضع خطأ سابق للمراجعة"
+                            value={selectedWeakIndex}
+                            onChange={(e) =>
+                              setSelectedWeakIndex(Number(e.target.value))
+                            }
+                            className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground"
+                          >
+                            {weakSpots.map((spot, idx) => {
+                              const surahName =
+                                SURAHS[spot.surah - 1]?.nameAr ??
+                                `سورة ${toArabicNumbers(spot.surah)}`;
+                              return (
+                                <option key={spot.wordKey} value={idx}>
+                                  {surahName} — آية {toArabicNumbers(spot.ayah)}{" "}
+                                  (أخطاء: {toArabicNumbers(spot.mistakeCount)})
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
+                      </div>
+                    )}
+
+                    {rangeError && (
+                      <p className="text-[0.75rem] text-destructive" role="alert">
+                        {rangeError}
+                      </p>
                     )}
                   </div>
 
-                  <ScrollArea className="h-64 pe-2">
-                    {sortedSessions.length === 0 ? (
-                      <p className="text-[0.8125rem] text-muted-foreground">
-                        لم تُسجّل جلسات تسميع سابقة بعد.
-                      </p>
-                    ) : (
-                      <div className="space-y-1.5">
-                        {sortedSessions.map((sess) => {
-                          const surahName =
-                            SURAHS[sess.startSurah - 1]?.nameAr ??
-                            `سورة ${toArabicNumbers(sess.startSurah)}`;
-                          return (
-                            <button
-                              key={sess.id}
-                              type="button"
-                              onClick={() => {
-                                onOpenSessionReview(sess.id);
-                                onOpenChange(false);
-                              }}
-                              className="flex w-full items-center justify-between gap-3 rounded-md border border-border bg-secondary/20 px-3 py-2.5 text-start text-[0.8125rem] transition-colors hover:bg-accent"
-                            >
-                              <div className="flex flex-col gap-0.5">
-                                <span className="font-medium">
-                                  {surahName} ({toArabicNumbers(sess.startAyah)}–
-                                  {toArabicNumbers(sess.endAyah)})
-                                </span>
-                                <span className="text-[0.75rem] text-muted-foreground">
-                                  {formatSessionDateAr(sess.startedAt)}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                {sess.hasAudio && (
-                                  <Volume2Icon
-                                    className="size-3.5 text-primary"
-                                    aria-label="يوجد تسجيل صوتي"
-                                  />
-                                )}
-                                <span className="text-muted-foreground tabular-nums">
-                                  كلمات: {toArabicNumbers(sess.wordsRecited)} ·
-                                  أخطاء: {toArabicNumbers(sess.mistakesCount)}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
+                  {mode !== "follow_along" && (
+                    <div className="space-y-2">
+                      <Label>نمط الحجب</Label>
+                      <RadioGroup
+                        value={maskStyle}
+                        onValueChange={(v) => setMaskStyle(v as TasmeeMaskStyle)}
+                        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                      >
+                        {(
+                          [
+                            { id: "blur", label: "تعتيم السطور" },
+                            { id: "hide", label: "إخفاء كامل" },
+                            { id: "block", label: "إخفاء الأرقام" },
+                            { id: "none", label: "بلا حجب" },
+                          ] as const
+                        ).map((opt) => (
+                          <label
+                            key={opt.id}
+                            className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-2.5 py-2 text-[0.75rem]"
+                          >
+                            <RadioGroupItem value={opt.id} />
+                            <span>{opt.label}</span>
+                          </label>
+                        ))}
+                      </RadioGroup>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="tasmee-sensitivity">
+                      مستوى الصرامة (التتبع الحي والتدقيق اللاحق)
+                    </Label>
+                    <select
+                      id="tasmee-sensitivity"
+                      value={sensitivity}
+                      onChange={(e) =>
+                        setSensitivity(e.target.value as TasmeeSensitivity)
+                      }
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.875rem] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="strict">متساهل — أقل تنبيهات خاطئة (موصى به)</option>
+                      <option value="balanced">متوازن</option>
+                      <option value="sensitive">حساس</option>
+                      <option value="very_sensitive">دقيق جداً</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-2 text-[0.8125rem]">
+                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                      <span>إيقاف المؤشر عند الخطأ (٣ محاولات)</span>
+                      <input
+                        type="checkbox"
+                        checked={holdOnMistake}
+                        onChange={(e) => setHoldOnMistake(e.target.checked)}
+                        className="size-4 accent-primary"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                      <span>التنبيه الصوتي عند الخطأ أو التحذير</span>
+                      <input
+                        type="checkbox"
+                        checked={soundEnabled}
+                        onChange={(e) => setSoundEnabled(e.target.checked)}
+                        className="size-4 accent-primary"
+                      />
+                    </label>
+                    {mode === "strict_hide" && (
+                      <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                        <span>المساعدة التلقائية عند الصمت (٣–٥ ثوانٍ)</span>
+                        <input
+                          type="checkbox"
+                          checked={autoHintOnSilence}
+                          onChange={(e) =>
+                            setAutoHintOnSilence(e.target.checked)
+                          }
+                          className="size-4 accent-primary"
+                        />
+                      </label>
+                    )}
+                    {mode === "testing_sheikh" && (
+                      <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                        <span>كشف أول كلمتين من كل آية</span>
+                        <input
+                          type="checkbox"
+                          checked={sheikhRevealFirstWords}
+                          onChange={(e) =>
+                            setSheikhRevealFirstWords(e.target.checked)
+                          }
+                          className="size-4 accent-primary"
+                        />
+                      </label>
+                    )}
+                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                      <span>تفعيل فحص القلقلة (تجريبي)</span>
+                      <input
+                        type="checkbox"
+                        checked={detectTajweed}
+                        onChange={(e) => setDetectTajweed(e.target.checked)}
+                        className="size-4 accent-primary"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                      <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
+                      <input
+                        type="checkbox"
+                        checked={includeUnverifiedChecks}
+                        onChange={(e) =>
+                          setIncludeUnverifiedChecks(e.target.checked)
+                        }
+                        className="size-4 accent-primary"
+                      />
+                    </label>
+
+                    {calibrationSummary &&
+                      calibrationSummary.hasCalibration &&
+                      !calibrationSummary.hasValidatedSites && (
+                        <p className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.75rem] leading-relaxed text-amber-200">
+                          إصدار النموذج الحالي يوفّر عتبات تجريبية غير موثّقة بعد؛
+                          لتظهر تنبيهات الأخطاء يلزم تفعيل الخيار التجريبي أعلاه.
+                        </p>
+                      )}
+                  </div>
+
+                  <div className="rounded-md border border-border">
+                    <button
+                      type="button"
+                      onClick={() => setAdvancedOpen((v) => !v)}
+                      className="flex w-full items-center justify-between px-3 py-2 text-[0.8125rem] font-medium text-foreground hover:bg-secondary/30"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <SparklesIcon className="size-3.5 text-primary" />
+                        استثناء اللثغة (أعذار النطق)
+                        {exemptLetters.length > 0 && (
+                          <span className="text-[0.75rem] text-primary">
+                            ({exemptLetters.join("، ")})
+                          </span>
+                        )}
+                      </span>
+                      <ChevronDownIcon
+                        className={`size-4 transition-transform ${
+                          advancedOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {advancedOpen && (
+                      <div className="space-y-2 border-t border-border px-3 py-2.5">
+                        <p className="text-[0.75rem] text-muted-foreground">
+                          اختر حتى ٣ حروف لتخفيف عقوبة الإبدال عنها في طبقة المقارنة:
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {LISP_CANDIDATE_LETTERS.map((letter) => {
+                            const selected = exemptLetters.includes(letter);
+                            return (
+                              <Button
+                                key={letter}
+                                type="button"
+                                size="sm"
+                                variant={selected ? "default" : "outline"}
+                                onClick={() => toggleExemptLetter(letter)}
+                                className="h-7 min-w-8 px-2 text-[0.8125rem]"
+                              >
+                                {letter}
+                              </Button>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
-                  </ScrollArea>
-                </>
-              );
-            })()}
-          </TabsContent>
-        </Tabs>
+                  </div>
 
-        <DialogFooter className="gap-2 sm:justify-between">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onOpenModelDialog}
-          >
-            <DownloadIcon className="size-4" />
-            {modelStatus === "ready" ? "حالة النموذج (جاهز)" : "إدارة النموذج"}
-          </Button>
-          <Button type="button" onClick={handleSubmit}>
-            <MicIcon className="size-4" />
-            بدء التسميع
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+                  <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-[0.8125rem] leading-[1.5] text-muted-foreground">
+                    <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-bookmark-multi" />
+                    <p>
+                      التصحيح الآلي للتسميع أداة مساعدة للتدريب وقد يخطئ، ولا يُعدّ
+                      حكماً شرعياً ولا يغني عن التلقي على شيخ متقن.
+                    </p>
+                  </div>
+                </div>
+              </ScrollArea>
+            </TabsContent>
 
-    <Dialog open={confirmDeleteAllOpen} onOpenChange={setConfirmDeleteAllOpen}>
-      <DialogContent dir="rtl" className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>حذف جميع الجلسات</DialogTitle>
-          <DialogDescription>
-            هل أنت متأكد من حذف جميع جلسات التسميع المحفوظة وتسجيلاتها الصوتية؟ لا
-            يمكن التراجع عن هذا الإجراء.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={isDeletingAll}
-            onClick={() => setConfirmDeleteAllOpen(false)}
-          >
-            إلغاء
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={isDeletingAll}
-            onClick={() => {
-              setIsDeletingAll(true);
-              void onDeleteAllSessions().finally(() => {
-                setIsDeletingAll(false);
-                setConfirmDeleteAllOpen(false);
-              });
-            }}
-          >
-            حذف الكل
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <TabsContent value="history" className="space-y-3">
+              {(() => {
+                const sortedSessions = [...recentSessions].sort(
+                  (a, b) => b.startedAt - a.startedAt || b.id - a.id,
+                );
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-[0.8125rem] font-semibold text-muted-foreground">
+                        الجلسات المحفوظة ({toArabicNumbers(sortedSessions.length)})
+                      </h3>
+                      {sortedSessions.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setConfirmDeleteAllOpen(true)}
+                          className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/15 hover:text-destructive"
+                        >
+                          <Trash2Icon className="size-3.5" />
+                          <span>حذف الكل</span>
+                        </Button>
+                      )}
+                    </div>
+
+                    <ScrollArea className="h-64 pe-2">
+                      {sortedSessions.length === 0 ? (
+                        <p className="text-[0.8125rem] text-muted-foreground">
+                          لم تُسجّل جلسات تسميع سابقة بعد.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {sortedSessions.map((sess) => {
+                            const surahName =
+                              SURAHS[sess.startSurah - 1]?.nameAr ??
+                              `سورة ${toArabicNumbers(sess.startSurah)}`;
+                            return (
+                              <button
+                                key={sess.id}
+                                type="button"
+                                onClick={() => {
+                                  onOpenSessionReview(sess.id);
+                                  onOpenChange(false);
+                                }}
+                                className="flex w-full items-center justify-between gap-3 rounded-md border border-border bg-secondary/20 px-3 py-2.5 text-start text-[0.8125rem] transition-colors hover:bg-accent"
+                              >
+                                <div className="flex flex-col gap-0.5">
+                                  <span className="font-medium">
+                                    {surahName} ({toArabicNumbers(sess.startAyah)}–
+                                    {toArabicNumbers(sess.endAyah)})
+                                  </span>
+                                  <span className="text-[0.75rem] text-muted-foreground">
+                                    {formatSessionDateAr(sess.startedAt)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  {sess.hasAudio && (
+                                    <Volume2Icon
+                                      className="size-3.5 text-primary"
+                                      aria-label="يوجد تسجيل صوتي"
+                                    />
+                                  )}
+                                  <span className="text-muted-foreground tabular-nums">
+                                    {sess.accuracyPercent !== null
+                                      ? `دقة ${toArabicNumbers(Math.round(sess.accuracyPercent))}٪ · `
+                                      : ""}
+                                    كلمات: {toArabicNumbers(sess.wordsRecited)} ·
+                                    أخطاء: {toArabicNumbers(sess.mistakesCount)}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </ScrollArea>
+                  </>
+                );
+              })()}
+            </TabsContent>
+          </Tabs>
+
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onOpenModelDialog}
+            >
+              <DownloadIcon className="size-4" />
+              {modelStatus === "ready" ? "إدارة النموذج وفحص الصوت" : "تنزيل النموذج"}
+            </Button>
+            <Button
+              type="button"
+              disabled={isResolvingRange}
+              onClick={() => void handleSubmit()}
+            >
+              <MicIcon className="size-4" />
+              {isResolvingRange ? "جارٍ تجهيز النطاق..." : "بدء التسميع"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmDeleteAllOpen} onOpenChange={setConfirmDeleteAllOpen}>
+        <DialogContent dir="rtl" className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>حذف جميع الجلسات</DialogTitle>
+            <DialogDescription>
+              سيتم حذف جميع جلسات التسميع السابقة وتسجيلاتها الصوتية ومواضع الضعف
+              نهائياً. لا يمكن التراجع عن هذه العملية.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDeletingAll}
+              onClick={() => setConfirmDeleteAllOpen(false)}
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isDeletingAll}
+              onClick={async () => {
+                setIsDeletingAll(true);
+                try {
+                  await onDeleteAllSessions();
+                  setConfirmDeleteAllOpen(false);
+                } finally {
+                  setIsDeletingAll(false);
+                }
+              }}
+            >
+              {isDeletingAll ? "جارٍ الحذف..." : "حذف الكل نهائياً"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -106,6 +106,9 @@ export interface TasmeeStartConfig {
   readonly detectTajweed: boolean;
   readonly includeUnverifiedChecks: boolean;
   readonly soundEnabled: boolean;
+  readonly autoHintOnSilence?: boolean;
+  readonly exemptLetters?: readonly string[];
+  readonly sheikhTestRevealFirstWords?: boolean;
 }
 
 export interface TasmeeSummaryAyah {
