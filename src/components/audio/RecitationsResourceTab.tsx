@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -40,7 +40,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -134,6 +133,173 @@ interface DownloadConfirmState {
   requestKey: string;
 }
 
+interface ReciterSidebarItemProps {
+  code: string;
+  reciterName: string;
+  riwayahName: string;
+  styleLabel: string;
+  isFavorite: boolean;
+  isSelected: boolean;
+  downloadedBytes: number;
+  downloadStatus?: string;
+  downloadPercent?: number;
+  onSelect: (code: string) => void;
+  onToggleFavorite: (code: string) => void;
+}
+
+const ReciterSidebarItem = memo(function ReciterSidebarItem({
+  code,
+  reciterName,
+  riwayahName,
+  styleLabel,
+  isFavorite,
+  isSelected,
+  onSelect,
+  onToggleFavorite,
+}: ReciterSidebarItemProps) {
+  return (
+    <div
+      className={cn(
+        "flex items-start gap-1.5 rounded-md border p-2 transition-colors duration-150 ease-out motion-reduce:transition-none [content-visibility:auto] [contain-intrinsic-size:auto_68px]",
+        isSelected
+          ? "border-primary/60 bg-card text-foreground"
+          : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground",
+      )}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={isSelected}
+        onClick={() => onSelect(code)}
+        className="flex min-w-0 flex-1 flex-col gap-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <span className="truncate text-[0.875rem] font-medium text-foreground">
+          {reciterName}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-[0.75rem] text-muted-foreground">
+            {riwayahName}
+          </span>
+          {styleLabel && (
+            <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[0.6875rem] font-medium text-primary">
+              {styleLabel}
+            </span>
+          )}
+        </div>
+      </button>
+
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        onClick={() => void onToggleFavorite(code)}
+        aria-label={
+          isFavorite
+            ? `إزالة ${reciterName} من المفضلة`
+            : `تثبيت ${reciterName} في المفضلة`
+        }
+        aria-pressed={isFavorite}
+        className="shrink-0 text-muted-foreground hover:text-amber-400"
+      >
+        <StarIcon
+          className={cn(
+            "size-3.5",
+            isFavorite && "fill-amber-400 text-amber-400",
+          )}
+        />
+      </Button>
+    </div>
+  );
+});
+
+interface SurahRowItemProps {
+  surahNumber: number;
+  surahName: string;
+  ayahCount: number;
+  isCurrent: boolean;
+  isDownloaded: boolean;
+  fileSizeBytes: number;
+  isBusy: boolean;
+  isOffline: boolean;
+  isRecitationDownloading: boolean;
+  onDownload: (surah: number) => void;
+  onDelete: (surah: number) => void;
+}
+
+const SurahRowItem = memo(function SurahRowItem({
+  surahNumber,
+  surahName,
+  ayahCount,
+  isCurrent,
+  isDownloaded,
+  fileSizeBytes,
+  isBusy,
+  isOffline,
+  isRecitationDownloading,
+  onDownload,
+  onDelete,
+}: SurahRowItemProps) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-2 rounded-md border px-3 py-2 transition-colors duration-150 ease-out motion-reduce:transition-none [content-visibility:auto] [contain-intrinsic-size:auto_52px]",
+        isCurrent
+          ? "border-primary/50 bg-primary/10"
+          : "border-border bg-card/70",
+      )}
+    >
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-[0.875rem] font-medium text-foreground">
+          {toArabicNumbers(surahNumber)}. {surahName}
+        </span>
+        <span className="text-[0.75rem] tabular-nums text-muted-foreground">
+          {isDownloaded
+            ? formatBytesAr(fileSizeBytes)
+            : `${toArabicNumbers(ayahCount)} آية`}
+        </span>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1">
+        {isRecitationDownloading ? (
+          <Loader2Icon className="size-4 animate-spin text-primary" />
+        ) : isDownloaded ? (
+          <>
+            <span
+              aria-label="محمّلة"
+              className="inline-flex size-6 items-center justify-center rounded-md text-primary"
+            >
+              <CheckIcon className="size-3.5" />
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              disabled={isBusy}
+              onClick={() => void onDelete(surahNumber)}
+              aria-label={`حذف سورة ${surahName}`}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <Trash2Icon className="size-3.5" />
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={isOffline || isBusy}
+            onClick={() => void onDownload(surahNumber)}
+            aria-label={`تنزيل سورة ${surahName}`}
+            className="text-muted-foreground hover:text-primary"
+          >
+            <ArrowDownToLineIcon className="size-3.5" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+});
+
 export function RecitationsResourceTab({
   active,
   isOffline,
@@ -170,7 +336,6 @@ export function RecitationsResourceTab({
     tier: AudioQualityTier;
   } | null>(null);
 
-  const recitations = recitationsState.items;
   const isLoadingRecitations =
     active && isTauri() && !recitationsState.loaded && !recitationsState.error;
   const recitationsError = recitationsState.error;
@@ -263,6 +428,17 @@ export function RecitationsResourceTab({
     return map;
   }, [offline]);
 
+  const offlineByCode = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of offline) {
+      map.set(
+        row.recitationCode,
+        (map.get(row.recitationCode) ?? 0) + row.totalBytes,
+      );
+    }
+    return map;
+  }, [offline]);
+
   const offlineRecitationCodes = useMemo(() => {
     const set = new Set<string>();
     for (const row of offline) {
@@ -278,12 +454,23 @@ export function RecitationsResourceTab({
     [offline],
   );
 
+  const indexedRecitations = useMemo(() => {
+    return recitationsState.items.map((item) => {
+      const styleLabel = formatRecitationStyleAr(item.style) ?? "";
+      const normalizedSearch = normalizeArabicFilter(
+        `${item.reciterName} ${item.riwayahName} ${styleLabel}`,
+      );
+      return { item, normalizedSearch, styleLabel };
+    });
+  }, [recitationsState.items]);
+
   const sortedAndFilteredReciters = useMemo(() => {
     const raw = searchQuery.trim();
-    const normalized = normalizeArabicFilter(raw);
+    const normalizedQuery = normalizeArabicFilter(raw);
     const lower = raw.toLowerCase();
 
-    const filtered = recitations.filter((item) => {
+    const filtered = indexedRecitations.filter((entry) => {
+      const item = entry.item;
       if (reciterFilter === "favorites" && !item.isFavorite) {
         return false;
       }
@@ -294,23 +481,22 @@ export function RecitationsResourceTab({
         return false;
       }
       if (!raw) return true;
-      const styleAr = formatRecitationStyleAr(item.style) ?? "";
-      const text = normalizeArabicFilter(
-        `${item.reciterName} ${item.riwayahName} ${styleAr} ${item.style ?? ""}`,
-      );
       return (
-        (normalized.length > 0 && text.includes(normalized)) ||
+        (normalizedQuery.length > 0 &&
+          entry.normalizedSearch.includes(normalizedQuery)) ||
         item.code.toLowerCase().includes(lower)
       );
     });
 
-    return filtered.toSorted((a, b) => {
-      if (a.isFavorite !== b.isFavorite) {
-        return a.isFavorite ? -1 : 1;
-      }
-      return a.reciterName.localeCompare(b.reciterName, "ar");
-    });
-  }, [offlineRecitationCodes, reciterFilter, recitations, searchQuery]);
+    return filtered
+      .toSorted((a, b) => {
+        if (a.item.isFavorite !== b.item.isFavorite) {
+          return a.item.isFavorite ? -1 : 1;
+        }
+        return a.item.reciterName.localeCompare(b.item.reciterName, "ar");
+      })
+      .map((entry) => entry.item);
+  }, [indexedRecitations, offlineRecitationCodes, reciterFilter, searchQuery]);
 
   const activeReciter = useMemo(() => {
     if (sortedAndFilteredReciters.length === 0) return null;
@@ -353,12 +539,31 @@ export function RecitationsResourceTab({
     };
   }, [active, activeReciter, activeTier]);
 
+  const lastProgressFlushRef = useRef<Record<string, number>>({});
+
   useEffect(() => {
     if (!active || !isTauri()) return;
     let unlisten: (() => void) | null = null;
     listen<AudioDownloadProgress>("audio-download-progress", (event) => {
       const payload = event.payload;
       const key = keyFor(payload.recitationCode, payload.tier);
+      const state = payload.state as string;
+      const isTerminal =
+        state === "completed" ||
+        state === "paused" ||
+        state === "cancelled" ||
+        state === "failed";
+
+      if (state === "downloading") {
+        const now = performance.now();
+        if (now - (lastProgressFlushRef.current[key] ?? 0) < 150) {
+          return;
+        }
+        lastProgressFlushRef.current[key] = now;
+      } else if (isTerminal) {
+        delete lastProgressFlushRef.current[key];
+      }
+
       setProgress((prev) => ({ ...prev, [key]: payload }));
       if (payload.surah != null) {
         const surah = payload.surah;
@@ -383,7 +588,7 @@ export function RecitationsResourceTab({
           };
         });
       }
-      if (payload.state === "completed" || payload.state === "paused") {
+      if (isTerminal) {
         void refreshOffline();
         if (
           activeReciter &&
@@ -407,7 +612,11 @@ export function RecitationsResourceTab({
     };
   }, [active, activeReciter, activeTier, loadSurahStatuses, refreshOffline]);
 
-  const handleToggleFavorite = async (code: string) => {
+  const handleSelectReciter = useCallback((code: string) => {
+    setSelectedCode(code);
+  }, []);
+
+  const handleToggleFavorite = useCallback(async (code: string) => {
     if (!isTauri()) return;
     try {
       const nextFav = await audioToggleFavoriteRecitation(code);
@@ -420,7 +629,7 @@ export function RecitationsResourceTab({
     } catch {
       // Ignore favorite toggle failures.
     }
-  };
+  }, []);
 
   const handleOpenFullDownloadConfirm = (
     reciter: CachedRecitationDto,
@@ -520,51 +729,73 @@ export function RecitationsResourceTab({
     }
   };
 
-  const handleDownloadSurah = async (
-    reciter: CachedRecitationDto,
-    surah: number,
-    tier: AudioQualityTier,
-  ) => {
-    const key = keyFor(reciter.code, tier);
-    setBusyKey(`${key}:${surah}`);
-    setErrorMessage(null);
-    try {
-      await audioDownloadSurah(reciter.code, surah, tier);
-      await refreshOffline();
-      await loadSurahStatuses(reciter.code, tier);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : String(error ?? "");
-      if (!message.toLowerCase().includes("cancelled")) {
-        setErrorMessage("تعذّر تنزيل السورة. يمكنك المحاولة لاحقاً.");
+  const handleDownloadSurah = useCallback(
+    async (
+      reciter: CachedRecitationDto,
+      surah: number,
+      tier: AudioQualityTier,
+    ) => {
+      const key = keyFor(reciter.code, tier);
+      setBusyKey(`${key}:${surah}`);
+      setErrorMessage(null);
+      try {
+        await audioDownloadSurah(reciter.code, surah, tier);
+        await refreshOffline();
+        await loadSurahStatuses(reciter.code, tier);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : String(error ?? "");
+        if (!message.toLowerCase().includes("cancelled")) {
+          setErrorMessage("تعذّر تنزيل السورة. يمكنك المحاولة لاحقاً.");
+        }
+        await refreshOffline();
+        await loadSurahStatuses(reciter.code, tier);
+      } finally {
+        setBusyKey(null);
+        setProgress((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
       }
-      await refreshOffline();
-      await loadSurahStatuses(reciter.code, tier);
-    } finally {
-      setBusyKey(null);
-      setProgress((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-    }
-  };
+    },
+    [loadSurahStatuses, refreshOffline],
+  );
 
-  const handleDeleteSurah = async (
-    recitationCode: string,
-    surah: number,
-    tier: AudioQualityTier,
-  ) => {
-    const key = keyFor(recitationCode, tier);
-    setBusyKey(`${key}:${surah}`);
-    try {
-      await audioDeleteSurah(recitationCode, surah, tier);
-      await refreshOffline();
-      await loadSurahStatuses(recitationCode, tier);
-    } finally {
-      setBusyKey(null);
-    }
-  };
+  const handleDeleteSurah = useCallback(
+    async (
+      recitationCode: string,
+      surah: number,
+      tier: AudioQualityTier,
+    ) => {
+      const key = keyFor(recitationCode, tier);
+      setBusyKey(`${key}:${surah}`);
+      try {
+        await audioDeleteSurah(recitationCode, surah, tier);
+        await refreshOffline();
+        await loadSurahStatuses(recitationCode, tier);
+      } finally {
+        setBusyKey(null);
+      }
+    },
+    [loadSurahStatuses, refreshOffline],
+  );
+
+  const handleDownloadSurahForActive = useCallback(
+    (surah: number) => {
+      if (!activeReciter) return;
+      void handleDownloadSurah(activeReciter, surah, activeTier);
+    },
+    [activeReciter, activeTier, handleDownloadSurah],
+  );
+
+  const handleDeleteSurahForActive = useCallback(
+    (surah: number) => {
+      if (!activeReciter) return;
+      void handleDeleteSurah(activeReciter.code, surah, activeTier);
+    },
+    [activeReciter, activeTier, handleDeleteSurah],
+  );
 
   const activeKey = activeReciter ? keyFor(activeReciter.code, activeTier) : "";
   const activeOffline = activeKey ? offlineByKey.get(activeKey) : undefined;
@@ -574,11 +805,16 @@ export function RecitationsResourceTab({
   const activeSurahMap =
     surahState.key === activeKey ? surahState.map : {};
   const loadingSurahs = Boolean(activeKey) && surahState.key !== activeKey;
-  const activeCoverage = activeReciter
-    ? parseCoverageJson(activeReciter.coverageJson)
-    : { complete: false, surahs: [] };
-  const coveredSurahSet = new Set(activeCoverage.surahs);
-  const chaptersToShow = activeCoverage.complete
+  const activeCoverageJson = activeReciter?.coverageJson;
+  const activeCoverageInfo = useMemo(() => {
+    if (!activeCoverageJson) {
+      return { complete: true, surahs: new Set<number>() };
+    }
+    const parsed = parseCoverageJson(activeCoverageJson);
+    return { complete: parsed.complete, surahs: new Set(parsed.surahs) };
+  }, [activeCoverageJson]);
+  const coveredSurahSet = activeCoverageInfo.surahs;
+  const chaptersToShow = activeCoverageInfo.complete
     ? SURAHS
     : SURAHS.filter((s) => coveredSurahSet.has(s.number));
   const activeStyleAr = activeReciter
@@ -666,7 +902,7 @@ export function RecitationsResourceTab({
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[280px_minmax(0,1fr)]">
         {/* Right Sidebar (Start in RTL): Vertical Reciter Tabs + Bottom Disk Usage */}
         <aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-sidebar">
-          <ScrollArea className="min-h-0 flex-1 overscroll-contain">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
             <div
               role="tablist"
               aria-orientation="vertical"
@@ -704,67 +940,23 @@ export function RecitationsResourceTab({
                   لا يوجد قراء مطابقون للبحث.
                 </p>
               ) : (
-                sortedAndFilteredReciters.map((item) => {
-                  const isSelected = activeReciter?.code === item.code;
-                  const styleAr = formatRecitationStyleAr(item.style);
-                  return (
-                    <div
-                      key={item.code}
-                      className={cn(
-                        "flex items-start gap-1.5 rounded-md border p-2 transition-[background-color,border-color] duration-150 ease-out",
-                        isSelected
-                          ? "border-primary/60 bg-card text-foreground"
-                          : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        onClick={() => setSelectedCode(item.code)}
-                        className="flex min-w-0 flex-1 flex-col gap-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
-                      >
-                        <span className="truncate text-[0.875rem] font-medium text-foreground">
-                          {item.reciterName}
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-[0.75rem] text-muted-foreground">
-                            {item.riwayahName}
-                          </span>
-                          {styleAr && (
-                            <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[0.6875rem] font-medium text-primary">
-                              {styleAr}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={() => void handleToggleFavorite(item.code)}
-                        aria-label={
-                          item.isFavorite
-                            ? `إزالة ${item.reciterName} من المفضلة`
-                            : `تثبيت ${item.reciterName} في المفضلة`
-                        }
-                        aria-pressed={item.isFavorite}
-                        className="shrink-0 text-muted-foreground hover:text-amber-400"
-                      >
-                        <StarIcon
-                          className={cn(
-                            "size-3.5",
-                            item.isFavorite && "fill-amber-400 text-amber-400",
-                          )}
-                        />
-                      </Button>
-                    </div>
-                  );
-                })
+                sortedAndFilteredReciters.map((item) => (
+                  <ReciterSidebarItem
+                    key={item.code}
+                    code={item.code}
+                    reciterName={item.reciterName}
+                    riwayahName={item.riwayahName}
+                    styleLabel={formatRecitationStyleAr(item.style) ?? ""}
+                    isFavorite={item.isFavorite}
+                    isSelected={activeReciter?.code === item.code}
+                    downloadedBytes={offlineByCode.get(item.code) ?? 0}
+                    onSelect={handleSelectReciter}
+                    onToggleFavorite={handleToggleFavorite}
+                  />
+                ))
               )}
             </div>
-          </ScrollArea>
+          </div>
 
           {/* Disk Usage Summary at Bottom of Right Sidebar */}
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-background/70 px-3 py-2.5 text-[0.75rem]">
@@ -950,7 +1142,7 @@ export function RecitationsResourceTab({
               )}
 
               {/* Chapters List */}
-              <ScrollArea className="min-h-0 flex-1 overscroll-contain">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 {loadingSurahs &&
                 Object.keys(activeSurahMap).length === 0 ? (
                   <div
@@ -965,88 +1157,29 @@ export function RecitationsResourceTab({
                   <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3">
                     {chaptersToShow.map((surah) => {
                       const info = activeSurahMap[surah.number];
-                      const isDownloaded = info?.status === "downloaded";
-                      const isDownloadingSurah =
-                        info?.status === "downloading" ||
-                        busyKey === `${activeKey}:${surah.number}`;
-                      const isCurrent = surah.number === currentSurah;
-
                       return (
-                        <div
+                        <SurahRowItem
                           key={surah.number}
-                          className={cn(
-                            "flex items-center justify-between gap-2 rounded-md border px-3 py-2",
-                            isCurrent
-                              ? "border-primary/50 bg-primary/10"
-                              : "border-border bg-card/70",
-                          )}
-                        >
-                          <div className="flex min-w-0 flex-col">
-                            <span className="truncate text-[0.875rem] font-medium text-foreground">
-                              {toArabicNumbers(surah.number)}. {surah.nameAr}
-                            </span>
-                            <span className="text-[0.75rem] tabular-nums text-muted-foreground">
-                              {isDownloaded
-                                ? formatBytesAr(info.bytes)
-                                : `${toArabicNumbers(surah.ayahCount)} آية`}
-                            </span>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1">
-                            {isDownloadingSurah ? (
-                              <Loader2Icon className="size-4 animate-spin text-primary" />
-                            ) : isDownloaded ? (
-                              <>
-                                <span
-                                  aria-label="محمّلة"
-                                  className="inline-flex size-6 items-center justify-center rounded-md text-primary"
-                                >
-                                  <CheckIcon className="size-3.5" />
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  disabled={busyKey !== null}
-                                  onClick={() =>
-                                    void handleDeleteSurah(
-                                      activeReciter.code,
-                                      surah.number,
-                                      activeTier,
-                                    )
-                                  }
-                                  aria-label={`حذف سورة ${surah.nameAr}`}
-                                  className="text-muted-foreground hover:text-destructive"
-                                >
-                                  <Trash2Icon className="size-3.5" />
-                                </Button>
-                              </>
-                            ) : (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                disabled={isOffline || busyKey !== null}
-                                onClick={() =>
-                                  void handleDownloadSurah(
-                                    activeReciter,
-                                    surah.number,
-                                    activeTier,
-                                  )
-                                }
-                                aria-label={`تنزيل سورة ${surah.nameAr}`}
-                                className="text-muted-foreground hover:text-primary"
-                              >
-                                <ArrowDownToLineIcon className="size-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        </div>
+                          surahNumber={surah.number}
+                          surahName={surah.nameAr}
+                          ayahCount={surah.ayahCount}
+                          isCurrent={surah.number === currentSurah}
+                          isDownloaded={info?.status === "downloaded"}
+                          fileSizeBytes={info?.bytes ?? 0}
+                          isBusy={busyKey !== null}
+                          isOffline={isOffline}
+                          isRecitationDownloading={
+                            info?.status === "downloading" ||
+                            busyKey === `${activeKey}:${surah.number}`
+                          }
+                          onDownload={handleDownloadSurahForActive}
+                          onDelete={handleDeleteSurahForActive}
+                        />
                       );
                     })}
                   </div>
                 )}
-              </ScrollArea>
+              </div>
             </>
           )}
         </section>
