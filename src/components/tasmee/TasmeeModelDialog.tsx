@@ -192,7 +192,7 @@ export function TasmeeModelDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg" dir="rtl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" dir="rtl">
         <DialogHeader>
           <DialogTitle>مركز نموذج التسميع وفحص الصوت</DialogTitle>
           <DialogDescription>

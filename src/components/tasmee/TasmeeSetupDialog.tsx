@@ -325,7 +325,7 @@ export function TasmeeSetupDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-xl" dir="rtl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl" dir="rtl">
           <DialogHeader>
             <DialogTitle>التسميع الذكي المحلي (حفص — العدّ الكوفي)</DialogTitle>
             <DialogDescription>
@@ -883,7 +883,7 @@ export function TasmeeSetupDialog({
       </Dialog>
 
       <Dialog open={confirmDeleteAllOpen} onOpenChange={setConfirmDeleteAllOpen}>
-        <DialogContent dir="rtl" className="sm:max-w-md">
+        <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>حذف جميع الجلسات</DialogTitle>
             <DialogDescription>
