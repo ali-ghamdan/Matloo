@@ -19,6 +19,9 @@ use crate::commands::state::{DEFAULT_MUSHAF_ID, get_active_mushaf_impl, set_acti
 use crate::error::AppError;
 
 const RECEIPT_FILENAME: &str = ".resource.json";
+const CACHED_MANIFEST_FILENAME: &str = ".manifest.json";
+const PREVIEWS_DIR: &str = ".previews";
+const MAX_PREVIEW_BYTES: usize = 5 * 1024 * 1024;
 const UPDATE_STAGING_DIR: &str = ".update";
 const PART_SUFFIX: &str = ".part";
 const PROGRESS_EVENT_NAME: &str = "resource-download-progress";
@@ -616,11 +619,28 @@ pub async fn fetch_resources_manifest(
         .map_err(|e| AppError::Network(e.to_string()))?;
 
     let root = resources_root_dir(&app)?;
+    write_cached_manifest(&root, &manifest)?;
     let mut statuses = Vec::with_capacity(manifest.resources.len());
     for resource in &manifest.resources {
         statuses.push(evaluate_resource_status(&root, resource)?);
     }
     Ok(statuses)
+}
+
+fn write_cached_manifest(root: &Path, manifest: &Manifest) -> Result<(), AppError> {
+    fs::create_dir_all(root)?;
+    let path = root.join(CACHED_MANIFEST_FILENAME);
+    let tmp = root.join(format!("{CACHED_MANIFEST_FILENAME}.tmp"));
+    let json = serde_json::to_string_pretty(manifest)?;
+    fs::write(&tmp, json)?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+fn read_cached_manifest(root: &Path) -> Option<Manifest> {
+    let path = root.join(CACHED_MANIFEST_FILENAME);
+    let raw = fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Manifest>(&raw).ok()
 }
 
 #[tauri::command]
@@ -629,15 +649,116 @@ pub fn inspect_local_resources(
     app: AppHandle,
 ) -> Result<Vec<ResourceStatusDto>, AppError> {
     let root = resources_root_dir(&app)?;
-    if let Some(m) = manifest {
+    if let Some(m) = manifest.or_else(|| read_cached_manifest(&root)) {
         let mut statuses = Vec::with_capacity(m.resources.len());
+        let mut seen = HashSet::new();
         for resource in &m.resources {
+            seen.insert((resource.resource_type.clone(), resource.id.clone()));
             statuses.push(evaluate_resource_status(&root, resource)?);
+        }
+        for local in scan_local_resources_offline(&root)? {
+            if !seen.contains(&(local.resource_type.clone(), local.id.clone())) {
+                statuses.push(local);
+            }
         }
         Ok(statuses)
     } else {
         scan_local_resources_offline(&root)
     }
+}
+
+fn preview_extension_from_url(url: &str) -> &'static str {
+    let path_part = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
+    if path_part.ends_with(".webp") {
+        "webp"
+    } else if path_part.ends_with(".png") {
+        "png"
+    } else if path_part.ends_with(".jpg") || path_part.ends_with(".jpeg") {
+        "jpg"
+    } else if path_part.ends_with(".svg") {
+        "svg"
+    } else {
+        "webp"
+    }
+}
+
+fn mime_for_preview_ext(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "svg" => "image/svg+xml",
+        _ => "image/webp",
+    }
+}
+
+fn find_cached_preview_file(root: &Path, resource_type: &str, id: &str) -> Result<Option<(PathBuf, &'static str)>, AppError> {
+    validate_segment(resource_type, "resource type")?;
+    validate_segment(id, "resource id")?;
+    let dir = root.join(PREVIEWS_DIR).join(resource_type);
+    for ext in ["webp", "png", "jpg", "svg"] {
+        let candidate = dir.join(format!("{id}.{ext}"));
+        if candidate.is_file() && fs::metadata(&candidate).map(|m| m.len() > 0).unwrap_or(false) {
+            return Ok(Some((candidate, ext)));
+        }
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+pub fn read_cached_resource_preview(
+    resource_type: String,
+    id: String,
+    app: AppHandle,
+) -> Result<Option<String>, AppError> {
+    let root = resources_root_dir(&app)?;
+    if let Some((path, ext)) = find_cached_preview_file(&root, &resource_type, &id)? {
+        let bytes = fs::read(&path)?;
+        let mime = mime_for_preview_ext(ext);
+        return Ok(Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes))));
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+pub async fn cache_resource_preview(
+    resource_type: String,
+    id: String,
+    url: String,
+    app: AppHandle,
+) -> Result<String, AppError> {
+    let root = resources_root_dir(&app)?;
+    if let Some((path, ext)) = find_cached_preview_file(&root, &resource_type, &id)? {
+        let bytes = fs::read(&path)?;
+        let mime = mime_for_preview_ext(ext);
+        return Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+    }
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(AppError::Validation("invalid preview image URL".into()));
+    }
+    let ext = preview_extension_from_url(&url);
+    let dir = root.join(PREVIEWS_DIR).join(&resource_type);
+    tokio::fs::create_dir_all(&dir).await?;
+    let dest = dir.join(format!("{id}.{ext}"));
+
+    let client = reqwest::Client::new();
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?
+        .error_for_status()
+        .map_err(|e| AppError::Network(e.to_string()))?;
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?;
+    if bytes.is_empty() || bytes.len() > MAX_PREVIEW_BYTES {
+        return Err(AppError::Validation("preview image size out of bounds".into()));
+    }
+    tokio::fs::write(&dest, &bytes).await?;
+    let mime = mime_for_preview_ext(ext);
+    Ok(format!("data:{mime};base64,{}", STANDARD.encode(&bytes)))
 }
 
 #[tauri::command]

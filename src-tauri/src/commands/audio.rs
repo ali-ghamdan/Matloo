@@ -17,10 +17,11 @@ use tokio_util::sync::CancellationToken;
 use crate::audio_cache::{
     AudioCacheDb, AudioPrefsDto, CachedRecitationDto, CachedSurahFileDto, CachedTimingsDto,
     OfflineRecitationDto, OfflineSurahStatusDto, delete_offline_recitation,
-    delete_offline_surah_rows, delete_recitation_timings_if_unused, get_audio_prefs,
-    get_cached_timings, get_sync_meta, list_cached_recitations, list_cached_surah_files,
-    list_offline_recitations, set_audio_pref, set_sync_meta, toggle_favorite_recitation,
-    upsert_cached_timings, upsert_offline_recitation, upsert_offline_surah,
+    delete_offline_surah_row, delete_offline_surah_rows, delete_recitation_timings_if_unused,
+    get_audio_prefs, get_cached_timings, get_sync_meta, list_cached_recitations,
+    list_cached_surah_files, list_offline_recitations, recalculate_offline_recitation,
+    set_audio_pref, set_sync_meta, toggle_favorite_recitation, upsert_cached_timings,
+    upsert_offline_recitation, upsert_offline_surah,
 };
 use crate::commands::resources::{DownloadRegistry, compute_file_sha256};
 use crate::db::unix_timestamp_secs;
@@ -1950,6 +1951,52 @@ pub fn audio_delete_recitation(
     registry: State<'_, DownloadRegistry>,
 ) -> Result<(), AppError> {
     remove_recitation_files(&app, &state, &registry, &recitation_code, &tier)
+}
+
+#[tauri::command]
+pub fn audio_delete_surah(
+    recitation_code: String,
+    surah: u16,
+    tier: String,
+    app: AppHandle,
+    state: State<'_, AudioCacheDb>,
+    registry: State<'_, DownloadRegistry>,
+) -> Result<(), AppError> {
+    if !(1..=114).contains(&surah) {
+        return Err(AppError::Validation(
+            "surah must be between 1 and 114".into(),
+        ));
+    }
+    validate_tier(&tier)?;
+    let surah_key = surah_download_key(&recitation_code, &tier, surah)?;
+    let _ = registry.cancel(&surah_key);
+
+    let dir = recitation_tier_dir(&app, &recitation_code, &tier)?;
+    for ext in ["mp3", "opus"] {
+        let file_path = dir.join(format!("{surah:03}.{ext}"));
+        if file_path.exists() {
+            let _ = fs::remove_file(&file_path);
+        }
+        let part_path = dir.join(format!("{surah:03}.{ext}.part"));
+        if part_path.exists() {
+            let _ = fs::remove_file(&part_path);
+        }
+    }
+    if dir.exists() && fs::read_dir(&dir)?.next().is_none() {
+        let _ = fs::remove_dir(&dir);
+        if let Some(parent) = dir.parent()
+            && parent.exists()
+            && fs::read_dir(parent)?.next().is_none()
+        {
+            let _ = fs::remove_dir(parent);
+        }
+    }
+
+    let conn = state.0.lock().map_err(|_| AppError::LockPoisoned)?;
+    delete_offline_surah_row(&conn, &recitation_code, &tier, surah)?;
+    recalculate_offline_recitation(&conn, &recitation_code, &tier)?;
+    delete_recitation_timings_if_unused(&conn, &recitation_code)?;
+    Ok(())
 }
 
 fn remove_recitation_files(

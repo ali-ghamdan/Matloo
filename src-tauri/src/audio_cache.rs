@@ -476,6 +476,48 @@ pub fn delete_offline_surah_rows(
     Ok(())
 }
 
+pub fn delete_offline_surah_row(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+    surah: u16,
+) -> Result<(), AppError> {
+    conn.execute(
+        "DELETE FROM offline_surahs WHERE recitation_code = ?1 AND tier = ?2 AND surah = ?3",
+        params![recitation_code, tier, surah],
+    )?;
+    Ok(())
+}
+
+pub fn recalculate_offline_recitation(
+    conn: &Connection,
+    recitation_code: &str,
+    tier: &str,
+) -> Result<(), AppError> {
+    let (surah_count, total_bytes): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM offline_surahs
+         WHERE recitation_code = ?1 AND tier = ?2",
+        params![recitation_code, tier],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if surah_count <= 0 {
+        delete_offline_recitation(conn, recitation_code, tier)?;
+    } else {
+        let now = unix_timestamp_secs() as i64;
+        conn.execute(
+            "INSERT INTO offline_recitations (recitation_code, tier, surah_count, total_bytes, status, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 'partial', ?5)
+             ON CONFLICT(recitation_code, tier) DO UPDATE SET
+               surah_count = excluded.surah_count,
+               total_bytes = excluded.total_bytes,
+               status = CASE WHEN excluded.surah_count >= 114 THEN 'completed' ELSE 'partial' END,
+               updated_at = excluded.updated_at",
+            params![recitation_code, tier, surah_count, total_bytes, now],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn delete_recitation_timings_if_unused(
     conn: &Connection,
     recitation_code: &str,
@@ -562,6 +604,15 @@ mod tests {
         delete_offline_recitation(&conn, code, "original").unwrap();
         assert!(!delete_recitation_timings_if_unused(&conn, code).unwrap());
         assert!(get_cached_timings(&conn, code, 1, "ayah").unwrap().is_some());
+
+        // Single-surah delete recalculates recitation totals; deleting last surah removes recitation row.
+        upsert_offline_surah(&conn, code, "mp3_64", 2, 200, "mp3").unwrap();
+        delete_offline_surah_row(&conn, code, "mp3_64", 1).unwrap();
+        recalculate_offline_recitation(&conn, code, "mp3_64").unwrap();
+        let remaining = list_offline_recitations(&conn).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].surah_count, 1);
+        assert_eq!(remaining[0].total_bytes, 200);
 
         // Removing last tier: timings deleted.
         delete_offline_surah_rows(&conn, code, "mp3_64").unwrap();

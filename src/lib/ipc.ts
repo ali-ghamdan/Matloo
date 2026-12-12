@@ -540,6 +540,28 @@ export function inspectLocalResources(): Promise<ResourceStatusDto[]> {
   });
 }
 
+export function readCachedResourcePreview(
+  resourceType: string,
+  id: string,
+): Promise<string | null> {
+  return invoke<string | null>("read_cached_resource_preview", {
+    resourceType,
+    id,
+  });
+}
+
+export function cacheResourcePreview(
+  resourceType: string,
+  id: string,
+  url: string,
+): Promise<string> {
+  return invoke<string>("cache_resource_preview", {
+    resourceType,
+    id,
+    url,
+  });
+}
+
 export function downloadResource(
   resource: ManifestResource,
 ): Promise<ResourceStatusDto> {
@@ -860,6 +882,18 @@ export function audioDeleteRecitation(
 ): Promise<void> {
   return invoke<void>("audio_delete_recitation", {
     recitationCode,
+    tier,
+  });
+}
+
+export function audioDeleteSurah(
+  recitationCode: string,
+  surah: number,
+  tier: string,
+): Promise<void> {
+  return invoke<void>("audio_delete_surah", {
+    recitationCode,
+    surah,
     tier,
   });
 }
