@@ -1,0 +1,164 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import type { ReferenceWord, TasmeeReferenceSlice } from "./tasmee-reference.ts";
+import {
+  TasmeeStateMachine,
+  canTransitionLifecycle,
+  computeFairAccuracy,
+} from "./tasmee-state-machine.ts";
+
+function makeWord(
+  surah: number,
+  ayah: number,
+  wordNumber: number,
+  rangeWordIndex: number,
+): ReferenceWord {
+  return {
+    wordKey: `${surah}:${ayah}:${wordNumber}`,
+    surah,
+    ayah,
+    wordNumber,
+    rangeWordIndex,
+    unitStart: rangeWordIndex * 2,
+    unitEnd: rangeWordIndex * 2 + 2,
+    tokenIds: [2, 31],
+  };
+}
+
+function makeSlice(): TasmeeReferenceSlice {
+  const words: ReferenceWord[] = [
+    makeWord(1, 1, 1, 0),
+    makeWord(1, 1, 2, 1),
+    makeWord(1, 2, 1, 2),
+    makeWord(1, 2, 2, 3),
+    makeWord(1, 3, 1, 4),
+    makeWord(1, 3, 2, 5),
+  ];
+  return {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 3 },
+    ayahs: [
+      { surah: 1, ayah: 1 },
+      { surah: 1, ayah: 2 },
+      { surah: 1, ayah: 3 },
+    ],
+    units: [],
+    words,
+  };
+}
+
+describe("tasmee-state-machine", () => {
+  it("enforces valid session lifecycle transitions and tracks active listening duration", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+    assert.equal(sm.getLifecycle(), "idle");
+    assert.equal(canTransitionLifecycle("idle", "listening"), false);
+
+    assert.throws(() => sm.transitionTo("listening"));
+
+    sm.startInitializing(1000);
+    assert.equal(sm.getLifecycle(), "initializing_mic");
+
+    sm.onMicReady(1200);
+    assert.equal(sm.getLifecycle(), "calibrating_noise");
+
+    sm.onCalibrationComplete(1700);
+    assert.equal(sm.getLifecycle(), "listening");
+
+    sm.pause(6700);
+    assert.equal(sm.getLifecycle(), "paused");
+    assert.equal(sm.getActiveDurationMs(7000), 5000);
+
+    sm.resume(10_000);
+    assert.equal(sm.getLifecycle(), "listening");
+
+    sm.beginFinalizing(15_000);
+    assert.equal(sm.getLifecycle(), "finalizing");
+    assert.equal(sm.getActiveDurationMs(16_000), 10_000);
+
+    sm.completeSummary(16_000);
+    assert.equal(sm.getLifecycle(), "summary");
+
+    sm.reset();
+    assert.equal(sm.getLifecycle(), "idle");
+    assert.equal(sm.getActiveDurationMs(), 0);
+  });
+
+  it("supports cancellation from active states and blocks reset while listening", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+    sm.startInitializing(0);
+    sm.onMicReady(100);
+    sm.onCalibrationComplete(600);
+    assert.throws(() => sm.reset());
+
+    sm.cancel(2000);
+    assert.equal(sm.getLifecycle(), "cancelled");
+    sm.reset();
+    assert.equal(sm.getLifecycle(), "idle");
+  });
+
+  it("models all 7 WordStatus states and promotes error->correct to self_corrected", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+    assert.equal(sm.getWordRecord("1:1:1")?.status, "hidden");
+
+    sm.markWord("1:1:1", "correct", { startMs: 0, endMs: 400 });
+    assert.equal(sm.getWordRecord("1:1:1")?.status, "correct");
+
+    sm.recordAttempt("1:1:2");
+    sm.markWord("1:1:2", "error", { ruleClass: "cons_sub", heardTokenIds: [5] });
+    assert.equal(sm.getWordRecord("1:1:2")?.status, "error");
+    assert.equal(sm.getWordRecord("1:1:2")?.attempts, 1);
+
+    // Correcting a word that previously failed promotes it to self_corrected
+    sm.markWord("1:1:2", "correct", { startMs: 450, endMs: 900 });
+    assert.equal(sm.getWordRecord("1:1:2")?.status, "self_corrected");
+
+    sm.markWord("1:2:1", "peeked");
+    sm.markWord("1:2:2", "skipped");
+    sm.markWord("1:3:1", "warning", { isUncertain: true, snrDb: 4.2 });
+    sm.markWord("1:3:2", "error", { ruleClass: "cons_del" });
+
+    const snap = sm.getSnapshot();
+    assert.equal(snap.accuracy.correctCount, 1);
+    assert.equal(snap.accuracy.selfCorrectedCount, 1);
+    assert.equal(snap.accuracy.peekedCount, 1);
+    assert.equal(snap.accuracy.skippedCount, 1);
+    assert.equal(snap.accuracy.warningCount, 1);
+    assert.equal(snap.accuracy.errorCount, 1);
+    assert.equal(snap.accuracy.uncertainCount, 1);
+    assert.equal(snap.accuracy.hiddenCount, 0);
+
+    // Weights: 1.0 + 1.0 + 0.5 + 0 + 0.75 + 0 = 3.25 / 6 = 54.17% -> 54%
+    assert.equal(snap.accuracy.accuracyPercent, 54);
+  });
+
+  it("recalculates accuracy when dismissing a mistake and does not double-penalize", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+    sm.markWord("1:1:1", "correct");
+    sm.markWord("1:1:2", "error", { ruleClass: "cons_sub" });
+    // Repeated error on same unique word keeps evaluatedWords = 2
+    sm.markWord("1:1:2", "error", { ruleClass: "cons_sub" });
+
+    assert.equal(sm.getAccuracySummary().evaluatedWords, 2);
+    assert.equal(sm.getAccuracySummary().errorCount, 1);
+    assert.equal(sm.getAccuracySummary().accuracyPercent, 50);
+
+    sm.dismissMistake("1:1:2");
+    assert.equal(sm.getWordRecord("1:1:2")?.status, "correct");
+    assert.equal(sm.getAccuracySummary().errorCount, 0);
+    assert.equal(sm.getAccuracySummary().accuracyPercent, 100);
+  });
+
+  it("finds the first word of the next ayah via getNextAyahFirstWord", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+    assert.equal(sm.getNextAyahFirstWord(0)?.wordKey, "1:2:1");
+    assert.equal(sm.getNextAyahFirstWord(1)?.wordKey, "1:2:1");
+    assert.equal(sm.getNextAyahFirstWord(2)?.wordKey, "1:3:1");
+    assert.equal(sm.getNextAyahFirstWord(4), null);
+    assert.equal(sm.getNextAyahFirstWord(5), null);
+  });
+
+  it("computes fair accuracy returning 100 when no words are evaluated yet", () => {
+    const summary = computeFairAccuracy([]);
+    assert.equal(summary.accuracyPercent, 100);
+    assert.equal(summary.evaluatedWords, 0);
+  });
+});
