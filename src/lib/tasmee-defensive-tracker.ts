@@ -1,19 +1,29 @@
 import type { TajweedChunk } from "@quran-lab/tajweedformer";
 import {
-  classifyWordPronunciation,
   consonantSimilarity,
   extractStreamPhonemes,
   tokenSimilarity,
   type WordTimingSpan,
 } from "./tasmee-feedback.ts";
+import {
+  classifyWordWithHafsRules,
+  isAyahEndWord,
+  resolveSnrUncertainty,
+  type TasmeeSensitivityPreset,
+} from "./tasmee-hafs-rules.ts";
 import type { ReferenceWord, TasmeeReferenceSlice } from "./tasmee-reference.ts";
 import {
   TasmeeStateMachine,
   type TasmeeStateMachineOptions,
   type TasmeeStateMachineSnapshot,
 } from "./tasmee-state-machine.ts";
+import type { WindowSnrSummary } from "./tasmee-vad.ts";
 
 export interface DefensiveTrackerOptions extends TasmeeStateMachineOptions {
+  readonly sensitivity?: TasmeeSensitivityPreset;
+  readonly detectTajweed?: boolean;
+  readonly exemptLetters?: readonly string[];
+  readonly evaluateWindowSnr?: (startMs: number, endMs: number) => WindowSnrSummary;
   readonly holdOnMistake?: boolean;
   readonly maxAttempts?: number;
   readonly backtrackLookbackWords?: number;
@@ -79,6 +89,12 @@ function findBestWordCandidate(
   hasBoundaryAfter: readonly boolean[],
   consumedOffset: number,
   isFinal: boolean,
+  hafsOptions: {
+    readonly sensitivity: TasmeeSensitivityPreset;
+    readonly detectTajweed: boolean;
+    readonly exemptLetters: readonly string[];
+    readonly isAyahEnd: boolean;
+  },
 ): WordMatchCandidate {
   const expectedLen = expected.tokenIds.length;
   const minL = Math.max(1, expectedLen - 2);
@@ -99,13 +115,16 @@ function findBestWordCandidate(
   }
 
   const candidate = tail.slice(0, bestL);
-  const { verdict, ruleClass } = classifyWordPronunciation(
-    candidate,
-    expected.tokenIds,
-  );
-  const consSim = consonantSimilarity(candidate, expected.tokenIds);
   const boundaryAfterBest =
     hasBoundaryAfter[consumedOffset + bestL - 1] ?? false;
+  const { verdict, ruleClass, consSim } = classifyWordWithHafsRules(
+    candidate,
+    expected.tokenIds,
+    {
+      ...hafsOptions,
+      hasPauseAfter: boundaryAfterBest,
+    },
+  );
   const fullExact =
     bestL >= expectedLen &&
     tokenSimilarity(candidate, expected.tokenIds) >= 0.95;
@@ -125,6 +144,10 @@ function findBestWordCandidate(
 export class TasmeeDefensiveTracker {
   private readonly slice: TasmeeReferenceSlice;
   private readonly stateMachine: TasmeeStateMachine;
+  private readonly sensitivity: TasmeeSensitivityPreset;
+  private readonly detectTajweed: boolean;
+  private readonly exemptLetters: readonly string[];
+  private readonly evaluateWindowSnr?: (startMs: number, endMs: number) => WindowSnrSummary;
   private readonly holdOnMistake: boolean;
   private readonly maxAttempts: number;
   private readonly backtrackLookbackWords: number;
@@ -155,6 +178,10 @@ export class TasmeeDefensiveTracker {
       preRevealedWordKeys: options.preRevealedWordKeys,
       accuracyWeights: options.accuracyWeights,
     });
+    this.sensitivity = options.sensitivity ?? "strict";
+    this.detectTajweed = options.detectTajweed ?? false;
+    this.exemptLetters = options.exemptLetters ?? [];
+    this.evaluateWindowSnr = options.evaluateWindowSnr;
     this.holdOnMistake = options.holdOnMistake ?? true;
     this.maxAttempts = Math.max(1, options.maxAttempts ?? 3);
     this.backtrackLookbackWords = Math.max(
@@ -228,6 +255,12 @@ export class TasmeeDefensiveTracker {
           hasBoundaryAfter,
           this.consumedHeardCount,
           chunk.decoded.isFinal,
+          {
+            sensitivity: this.sensitivity,
+            detectTajweed: this.detectTajweed,
+            exemptLetters: this.exemptLetters,
+            isAyahEnd: isAyahEndWord(this.slice, this.backtrackCursor),
+          },
         );
         if (
           (btMatch.verdict !== "wrong" ||
@@ -262,6 +295,12 @@ export class TasmeeDefensiveTracker {
         hasBoundaryAfter,
         this.consumedHeardCount,
         chunk.decoded.isFinal,
+        {
+          sensitivity: this.sensitivity,
+          detectTajweed: this.detectTajweed,
+          exemptLetters: this.exemptLetters,
+          isAyahEnd: isAyahEndWord(this.slice, cursor),
+        },
       );
 
       if (match.verdict === "correct" && match.isReady) {
@@ -424,21 +463,39 @@ export class TasmeeDefensiveTracker {
         this.consumedHeardCount - attemptLen,
         this.consumedHeardCount,
       );
-      this.stateMachine.markWord(expected.wordKey, "error", {
-        ruleClass: "cons_sub",
-        heardTokenIds: attemptHeard,
-        startMs: timing?.startMs,
-        endMs: timing?.endMs,
-      });
+      const snrCheck =
+        timing && this.evaluateWindowSnr
+          ? resolveSnrUncertainty(
+              this.evaluateWindowSnr(timing.startMs, timing.endMs),
+            )
+          : { isUncertain: false };
+
+      if (snrCheck.isUncertain) {
+        this.stateMachine.markWord(expected.wordKey, "warning", {
+          ruleClass: "low_snr_uncertain",
+          isUncertain: true,
+          snrDb: snrCheck.snrDb,
+          heardTokenIds: attemptHeard,
+          startMs: timing?.startMs,
+          endMs: timing?.endMs,
+        });
+      } else {
+        this.stateMachine.markWord(expected.wordKey, "error", {
+          ruleClass: "cons_sub",
+          heardTokenIds: attemptHeard,
+          startMs: timing?.startMs,
+          endMs: timing?.endMs,
+        });
+      }
       const finalAttempt = this.attemptsOnCurrentWord;
       this.attemptsOnCurrentWord = 0;
       this.stateMachine.setCursorWordIndex(cursor + 1);
       this.lastEvent = {
         seq: ++this.eventSeq,
-        kind: "wrong_skip",
+        kind: snrCheck.isUncertain ? "warning" : "wrong_skip",
         wordKey: expected.wordKey,
         attempt: finalAttempt,
-        ruleClass: "cons_sub",
+        ruleClass: snrCheck.isUncertain ? "low_snr_uncertain" : "cons_sub",
         heardTokenIds: attemptHeard,
         startMs: timing?.startMs,
         endMs: timing?.endMs,
@@ -562,6 +619,12 @@ export class TasmeeDefensiveTracker {
         hasBoundaryAfter,
         this.consumedHeardCount,
         isFinal,
+        {
+          sensitivity: this.sensitivity,
+          detectTajweed: this.detectTajweed,
+          exemptLetters: this.exemptLetters,
+          isAyahEnd: isAyahEndWord(this.slice, k),
+        },
       );
       if (m1.consSim < this.backtrackConsonantThreshold) {
         continue;
@@ -581,6 +644,12 @@ export class TasmeeDefensiveTracker {
         hasBoundaryAfter,
         this.consumedHeardCount + m1.bestL,
         isFinal,
+        {
+          sensitivity: this.sensitivity,
+          detectTajweed: this.detectTajweed,
+          exemptLetters: this.exemptLetters,
+          isAyahEnd: isAyahEndWord(this.slice, k + 1),
+        },
       );
       if (
         m2.consSim >= this.backtrackConsonantThreshold &&
@@ -629,6 +698,12 @@ export class TasmeeDefensiveTracker {
         hasBoundaryAfter,
         this.consumedHeardCount,
         isFinal,
+        {
+          sensitivity: this.sensitivity,
+          detectTajweed: this.detectTajweed,
+          exemptLetters: this.exemptLetters,
+          isAyahEnd: isAyahEndWord(this.slice, targetIdx),
+        },
       );
 
       if (
@@ -656,6 +731,12 @@ export class TasmeeDefensiveTracker {
             hasBoundaryAfter,
             this.consumedHeardCount + mTarget.bestL,
             isFinal,
+            {
+              sensitivity: this.sensitivity,
+              detectTajweed: this.detectTajweed,
+              exemptLetters: this.exemptLetters,
+              isAyahEnd: isAyahEndWord(this.slice, targetIdx + 1),
+            },
           );
           if (mNext.consSim < 0.75) {
             continue;

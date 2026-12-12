@@ -1,0 +1,140 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import type { TajweedChunk } from "@quran-lab/tajweedformer";
+import { TasmeeDefensiveTracker } from "./tasmee-defensive-tracker.ts";
+import type { CalibratedFlag } from "./tasmee-feedback.ts";
+import {
+  classifyWordWithHafsRules,
+  filterPostTakeFlagsWithHafsRules,
+  getLiveThresholdsForSensitivity,
+  normalizeHafsPauseTokens,
+} from "./tasmee-hafs-rules.ts";
+import type { ReferenceWord, TasmeeReferenceSlice } from "./tasmee-reference.ts";
+
+function buildOneWordSlice(tokenIds: readonly number[]): TasmeeReferenceSlice {
+  const words: ReferenceWord[] = [
+    {
+      wordKey: "2:2:1",
+      surah: 2,
+      ayah: 2,
+      wordNumber: 1,
+      rangeWordIndex: 0,
+      unitStart: 0,
+      unitEnd: tokenIds.length,
+      tokenIds: [...tokenIds],
+    },
+  ];
+  return {
+    range: { startSurah: 2, startAyah: 2, endSurah: 2, endAyah: 2 },
+    ayahs: [{ surah: 2, ayah: 2 }],
+    units: [],
+    words,
+  };
+}
+
+function mkChunk(ids: readonly number[]): TajweedChunk {
+  return {
+    heads: {},
+    decoded: {
+      text: "",
+      tokens: ids.map((id, idx) => ({
+        id,
+        name: String(id),
+        firstMs: idx * 60,
+        peakMs: idx * 60 + 30,
+        lastMs: (idx + 1) * 60,
+        confidence: 0.95,
+      })),
+      words: [],
+      frames: [],
+      settled: ids.length,
+      isFinal: true,
+    },
+  } as unknown as TajweedChunk;
+}
+
+describe("tasmee-hafs-rules", () => {
+  it("couples sensitivity presets to live tracking thresholds", () => {
+    const strict = getLiveThresholdsForSensitivity("strict", false);
+    const verySensitive = getLiveThresholdsForSensitivity("very_sensitive", false);
+    assert.ok(strict.consSimThreshold < verySensitive.consSimThreshold);
+    assert.ok(strict.fullSimThreshold < verySensitive.fullSimThreshold);
+    assert.equal(strict.enforceLongVowels, false);
+    assert.equal(verySensitive.enforceLongVowels, true);
+  });
+
+  it("accepts tanween mansoob pause (alif madd) at ayah end", () => {
+    const expected = [7, 31, 22, 31, 26]; // حَقًّا
+    const heard = [7, 31, 22, 34]; // حَقّا (alif madd at pause)
+    assert.deepEqual(normalizeHafsPauseTokens(expected, true), [7, 31, 22, 34]);
+
+    const verdict = classifyWordWithHafsRules(heard, expected, {
+      isAyahEnd: true,
+      detectTajweed: false,
+    });
+    assert.equal(verdict.verdict, "correct");
+  });
+
+  it("exempts configured اللثغة letters in live evaluation and post-take flags", () => {
+    // Expected: رَبِّ [11, 31, 3]; Recited with غَبِّ [20, 31, 3]
+    const expected = [11, 31, 3];
+    const heard = [20, 31, 3];
+
+    const withoutExemption = classifyWordWithHafsRules(heard, expected, {
+      sensitivity: "balanced",
+    });
+    assert.equal(withoutExemption.verdict, "wrong");
+
+    const withExemption = classifyWordWithHafsRules(heard, expected, {
+      sensitivity: "balanced",
+      exemptLetters: ["ر"],
+    });
+    assert.equal(withExemption.verdict, "correct");
+
+    const slice = buildOneWordSlice(expected);
+    const rawFlags: CalibratedFlag[] = [
+      {
+        kind: "site",
+        wordKey: "2:2:1",
+        surah: 2,
+        ayah: 2,
+        wordNumber: 1,
+        rangeWordIndex: 0,
+        ruleClass: "cons_sub",
+        status: "validated",
+        score: 4.5,
+        threshold: 2.0,
+        severity: "red",
+        expectedUnits: [11, 31],
+        predictedUnits: [20, 31],
+      },
+    ];
+    const filtered = filterPostTakeFlagsWithHafsRules(rawFlags, slice, {
+      exemptLetters: ["ر"],
+    });
+    assert.equal(filtered.length, 0);
+  });
+
+  it("downgrades failed words to uncertain warning when window SNR is low", () => {
+    const slice = buildOneWordSlice([3, 31, 4]);
+    const tracker = new TasmeeDefensiveTracker(slice, {
+      holdOnMistake: false,
+      evaluateWindowSnr: (startMs, endMs) => ({
+        startMs,
+        endMs,
+        sampleCount: 4,
+        speechFrameRatio: 0.75,
+        meanSnrDb: 3.2,
+        minSnrDb: 2.1,
+        uncertain: true,
+      }),
+    });
+
+    const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1]));
+    assert.equal(snap.wordStatuses["2:2:1"], "warning");
+    assert.equal(snap.words[0].isUncertain, true);
+    assert.equal(snap.words[0].ruleClass, "low_snr_uncertain");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.accuracy.uncertainCount, 1);
+  });
+});
