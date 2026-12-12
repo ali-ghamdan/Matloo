@@ -903,7 +903,6 @@ export function ResourcesDialog({
           <TabsContent value="recitations" className="mt-0 flex min-h-0 flex-1 flex-col">
             <RecitationsResourceTab
               active={open && activeTab === "recitations"}
-              searchQuery={searchQuery}
               isOffline={isOffline}
               currentSurah={currentSurah}
             />

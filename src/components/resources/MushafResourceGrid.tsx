@@ -126,7 +126,7 @@ function MushafPreviewImage({
     return (
       <div
         aria-hidden="true"
-        className="flex aspect-[16/10] w-full items-center justify-center rounded-md bg-secondary/40 text-muted-foreground outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
+        className="flex w-full items-center justify-center rounded-md bg-muted/30 py-10 text-muted-foreground outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
       >
         <BookOpenIcon className="size-8 opacity-40" />
       </div>
@@ -138,7 +138,7 @@ function MushafPreviewImage({
       src={src}
       alt={`معاينة ${name}`}
       loading="lazy"
-      className="aspect-[16/10] w-full rounded-md bg-mushaf-page object-cover outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
+      className="block h-auto w-full rounded-md bg-mushaf-page object-contain outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
     />
   );
 }
@@ -183,7 +183,7 @@ export function MushafResourceGrid({
         <div className="grid grid-cols-1 gap-3 pb-2 pe-2 md:grid-cols-2 lg:grid-cols-3">
           {/* Bundled Hafs Card — Always First, No Delete Trash Icon */}
           <article className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card/75 p-3 transition-[border-color,background-color] duration-150 ease-out">
-            <div className="relative">
+            <div className="relative w-full overflow-hidden rounded-md bg-muted/30">
               <MushafPreviewImage
                 id="hafs"
                 name="حفص عن عاصم"
@@ -266,7 +266,7 @@ export function MushafResourceGrid({
                   isActiveMushaf ? "border-primary/60" : "border-border",
                 )}
               >
-                <div className="relative">
+                <div className="relative w-full overflow-hidden rounded-md bg-muted/30">
                   <MushafPreviewImage
                     id={item.id}
                     name={item.name}
@@ -368,19 +368,7 @@ export function MushafResourceGrid({
                           <Trash2Icon className="size-3.5" />
                         </Button>
                       </>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        disabled={isBusy || isOffline}
-                        onClick={() => onDownload(item)}
-                        aria-label={`تنزيل ${item.name}`}
-                        className="text-primary hover:text-primary"
-                      >
-                        <ArrowDownToLineIcon className="size-3.5" />
-                      </Button>
-                    )}
+                    ) : null}
                   </div>
                 </div>
 

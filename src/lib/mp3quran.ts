@@ -145,3 +145,24 @@ export function buildSurahAudioUrl(
   const filePart = pattern.replace("{surah:03d}", padded);
   return `${template.base.replace(/\/+$/, "")}/${filePart.replace(/^\/+/, "")}`;
 }
+
+const RECITATION_STYLE_AR: Record<string, string> = {
+  murattal: "مرتل",
+  mujawwad: "مجود",
+  muallim: "معلم",
+  teacher: "معلم",
+  hadr: "حدر",
+  tahqiq: "تحقيق",
+  tadwir: "تدوير",
+  qasr: "بقصر المنفصل",
+};
+
+export function formatRecitationStyleAr(
+  style: string | null | undefined,
+): string | null {
+  if (!style) return null;
+  const trimmed = style.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed.toLowerCase();
+  return RECITATION_STYLE_AR[normalized] ?? trimmed;
+}

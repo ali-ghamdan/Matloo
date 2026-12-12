@@ -4,17 +4,34 @@ import { listen } from "@tauri-apps/api/event";
 import {
   ArrowDownToLineIcon,
   CheckIcon,
-  ChevronDownIcon,
   HardDriveIcon,
   HeadphonesIcon,
   Loader2Icon,
   PauseIcon,
-  PlayIcon,
   SearchIcon,
+  StarIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Empty,
   EmptyDescription,
@@ -22,6 +39,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
@@ -31,16 +49,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { SURAHS, normalizeArabicFilter } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
   audioCancelRecitationDownload,
   audioDeleteRecitation,
+  audioDeleteSurah,
   audioDownloadRecitation,
   audioDownloadSurah,
   audioEstimateRecitationSize,
@@ -48,20 +62,26 @@ import {
   audioListOfflineRecitations,
   audioListRecitations,
   audioPauseRecitationDownload,
+  audioToggleFavoriteRecitation,
   type AudioDownloadProgress,
   type CachedRecitationDto,
   type OfflineRecitationDto,
   type OfflineSurahStatusDto,
 } from "@/lib/ipc";
-import { parseCoverageJson, type AudioQualityTier } from "@/lib/mp3quran";
+import {
+  formatRecitationStyleAr,
+  parseCoverageJson,
+  type AudioQualityTier,
+} from "@/lib/mp3quran";
 import { cn } from "@/lib/utils";
 
 export interface RecitationsResourceTabProps {
   active: boolean;
-  searchQuery: string;
   isOffline: boolean;
   currentSurah: number;
 }
+
+type ReciterFilter = "all" | "favorites" | "installed";
 
 const TIER_OPTIONS: { value: AudioQualityTier; label: string }[] = [
   { value: "original", label: "الجودة الأصلية" },
@@ -95,89 +115,27 @@ function keyFor(recitationCode: string, tier: string): string {
   return `${recitationCode}:${tier}`;
 }
 
-/**
- * Lazily estimates the total surah file sizes for one recitation once its card
- * scrolls into view, so opening the tab never fetches the whole catalogue.
- */
-function LazyRecitationSize({
-  recitationCode,
-  tier,
-}: {
-  recitationCode: string;
-  tier: AudioQualityTier;
-}) {
-  const ref = useRef<HTMLSpanElement | null>(null);
-  const sizeKey = `${recitationCode}:${tier}`;
-  const [size, setSize] = useState<{ key: string; bytes: number | null } | null>(
-    null,
-  );
-  const bytes = size?.key === sizeKey ? size.bytes : undefined;
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || !isTauri()) {
-      return;
-    }
-    let cancelled = false;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) {
-          return;
-        }
-        observer.disconnect();
-        void audioEstimateRecitationSize(recitationCode, tier)
-          .then((bytes) => {
-            if (!cancelled) {
-              setSize({ key: sizeKey, bytes });
-            }
-          })
-          .catch(() => {
-            if (!cancelled) {
-              setSize({ key: sizeKey, bytes: null });
-            }
-          });
-      },
-      { rootMargin: "120px" },
-    );
-    observer.observe(element);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
+function defaultTierFor(item: CachedRecitationDto): AudioQualityTier {
+  try {
+    const parsed = JSON.parse(item.audioJson) as {
+      files?: Record<string, string>;
     };
-  }, [recitationCode, sizeKey, tier]);
+    if (parsed.files?.opus_48) return "opus_48";
+    if (parsed.files?.mp3_64) return "mp3_64";
+  } catch {
+    // Fallback to original below.
+  }
+  return "original";
+}
 
-  const fillPercent =
-    bytes != null && bytes > 0
-      ? Math.min(100, Math.max(4, (bytes / (1_500 * 1024 * 1024)) * 100))
-      : 0;
-
-  return (
-    <span ref={ref} className="inline-flex items-center gap-2 tabular-nums">
-      <span>
-        {bytes === undefined
-          ? "…"
-          : bytes === null
-            ? "غير معروف"
-            : formatBytesAr(bytes)}
-      </span>
-      {bytes != null && bytes > 0 && (
-        <span
-          aria-hidden="true"
-          className="h-1 w-24 overflow-hidden rounded-full bg-secondary"
-        >
-          <span
-            className="block h-full bg-primary"
-            style={{ width: `${fillPercent}%` }}
-          />
-        </span>
-      )}
-    </span>
-  );
+interface DownloadConfirmState {
+  reciter: CachedRecitationDto;
+  tier: AudioQualityTier;
+  requestKey: string;
 }
 
 export function RecitationsResourceTab({
   active,
-  searchQuery,
   isOffline,
   currentSurah,
 }: RecitationsResourceTabProps) {
@@ -185,71 +143,203 @@ export function RecitationsResourceTab({
   const [offline, setOffline] = useState<OfflineRecitationDto[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [reciterFilter, setReciterFilter] = useState<ReciterFilter>("all");
+  const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [tiers, setTiers] = useState<Record<string, AudioQualityTier>>({});
-  const [progress, setProgress] = useState<Record<string, AudioDownloadProgress>>(
-    {},
-  );
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
-  const [surahStatuses, setSurahStatuses] = useState<
-    Record<string, Record<number, OfflineSurahStatusDto>>
+  const [progress, setProgress] = useState<
+    Record<string, AudioDownloadProgress>
   >({});
-  const [loadingSurahsKey, setLoadingSurahsKey] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [surahState, setSurahState] = useState<{
+    key: string;
+    map: Record<number, OfflineSurahStatusDto>;
+  }>({ key: "", map: {} });
+  const [confirmDownload, setConfirmDownload] =
+    useState<DownloadConfirmState | null>(null);
+  const [estimatedSize, setEstimatedSize] = useState<{
+    key: string;
+    status: "loading" | "ready";
+    bytes: number | null;
+  } | null>(null);
+  const [confirmDeleteFull, setConfirmDeleteFull] = useState<{
+    reciter: CachedRecitationDto;
+    tier: AudioQualityTier;
+  } | null>(null);
+
   const loadedRef = useRef(false);
 
   const loadSurahStatuses = useCallback(
     async (recitationCode: string, tier: AudioQualityTier) => {
-      if (!isTauri()) {
-        return;
-      }
+      if (!isTauri()) return;
+      const key = keyFor(recitationCode, tier);
       try {
         const rows = await audioListDownloadedSurahs(recitationCode, tier);
         const map: Record<number, OfflineSurahStatusDto> = {};
         for (const row of rows) {
           map[row.surah] = row;
         }
-        const key = keyFor(recitationCode, tier);
-        setSurahStatuses((prev) => ({ ...prev, [key]: map }));
+        setSurahState({ key, map });
       } catch {
-        // Surah statuses are best-effort; the grid defaults to "none".
+        // Surah statuses are best-effort.
+        setSurahState({ key, map: {} });
       }
     },
     [],
   );
 
   const refreshOffline = useCallback(async () => {
-    if (!isTauri()) {
-      return;
-    }
+    if (!isTauri()) return;
     try {
       setOffline(await audioListOfflineRecitations());
     } catch {
-      // Offline tracking is best-effort; the catalogue still renders.
+      // Offline tracking is best-effort.
     }
   }, []);
 
   useEffect(() => {
-    if (!active || !isTauri()) {
-      return;
-    }
+    if (!active || !isTauri()) return;
+
+    let cancelled = false;
     audioListOfflineRecitations()
-      .then((rows) => setOffline(rows))
-      .catch(() => {});
+      .then((rows) => {
+        if (!cancelled) {
+          setOffline(rows);
+        }
+      })
+      .catch(() => {
+        // Ignore initial load error; user can retry via actions.
+      });
+
     if (loadedRef.current) {
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     loadedRef.current = true;
-    setIsLoading(true);
-    audioListRecitations()
-      .then((items) => setRecitations(items))
-      .catch(() => setErrorMessage("تعذّر تحميل قائمة التلاوات."))
-      .finally(() => setIsLoading(false));
+
+    void audioListRecitations()
+      .then((items) => {
+        if (!cancelled) {
+          setRecitations(items);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setErrorMessage("تعذّر تحميل قائمة التلاوات.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [active]);
 
-  useEffect(() => {
-    if (!active || !isTauri()) {
-      return;
+  const offlineByKey = useMemo(() => {
+    const map = new Map<string, OfflineRecitationDto>();
+    for (const row of offline) {
+      map.set(keyFor(row.recitationCode, row.tier), row);
     }
+    return map;
+  }, [offline]);
+
+  const offlineRecitationCodes = useMemo(() => {
+    const set = new Set<string>();
+    for (const row of offline) {
+      if (row.surahCount > 0 || row.totalBytes > 0) {
+        set.add(row.recitationCode);
+      }
+    }
+    return set;
+  }, [offline]);
+
+  const totalUsedBytes = useMemo(
+    () => offline.reduce((sum, row) => sum + row.totalBytes, 0),
+    [offline],
+  );
+
+  const sortedAndFilteredReciters = useMemo(() => {
+    const raw = searchQuery.trim();
+    const normalized = normalizeArabicFilter(raw);
+    const lower = raw.toLowerCase();
+
+    const filtered = recitations.filter((item) => {
+      if (reciterFilter === "favorites" && !item.isFavorite) {
+        return false;
+      }
+      if (
+        reciterFilter === "installed" &&
+        !offlineRecitationCodes.has(item.code)
+      ) {
+        return false;
+      }
+      if (!raw) return true;
+      const styleAr = formatRecitationStyleAr(item.style) ?? "";
+      const text = normalizeArabicFilter(
+        `${item.reciterName} ${item.riwayahName} ${styleAr} ${item.style ?? ""}`,
+      );
+      return (
+        (normalized.length > 0 && text.includes(normalized)) ||
+        item.code.toLowerCase().includes(lower)
+      );
+    });
+
+    return filtered.toSorted((a, b) => {
+      if (a.isFavorite !== b.isFavorite) {
+        return a.isFavorite ? -1 : 1;
+      }
+      return a.reciterName.localeCompare(b.reciterName, "ar");
+    });
+  }, [offlineRecitationCodes, reciterFilter, recitations, searchQuery]);
+
+  const activeReciter = useMemo(() => {
+    if (sortedAndFilteredReciters.length === 0) return null;
+    if (selectedCode) {
+      const found = sortedAndFilteredReciters.find(
+        (r) => r.code === selectedCode,
+      );
+      if (found) return found;
+    }
+    return sortedAndFilteredReciters[0];
+  }, [selectedCode, sortedAndFilteredReciters]);
+
+  const activeTier = activeReciter
+    ? (tiers[activeReciter.code] ?? defaultTierFor(activeReciter))
+    : "original";
+
+  useEffect(() => {
+    if (!active || !isTauri() || !activeReciter) return;
+    const code = activeReciter.code;
+    const key = keyFor(code, activeTier);
+    let cancelled = false;
+
+    audioListDownloadedSurahs(code, activeTier)
+      .then((rows) => {
+        if (cancelled) return;
+        const map: Record<number, OfflineSurahStatusDto> = {};
+        for (const row of rows) {
+          map[row.surah] = row;
+        }
+        setSurahState({ key, map });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSurahState({ key, map: {} });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [active, activeReciter, activeTier]);
+
+  useEffect(() => {
+    if (!active || !isTauri()) return;
     let unlisten: (() => void) | null = null;
     listen<AudioDownloadProgress>("audio-download-progress", (event) => {
       const payload = event.payload;
@@ -257,8 +347,8 @@ export function RecitationsResourceTab({
       setProgress((prev) => ({ ...prev, [key]: payload }));
       if (payload.surah != null) {
         const surah = payload.surah;
-        setSurahStatuses((prev) => {
-          const existing = prev[key] ?? {};
+        setSurahState((prev) => {
+          const existing = prev.key === key ? prev.map : {};
           const status: OfflineSurahStatusDto["status"] =
             payload.state === "completed"
               ? "downloaded"
@@ -266,8 +356,8 @@ export function RecitationsResourceTab({
                 ? (existing[surah]?.status ?? "downloading")
                 : "downloading";
           return {
-            ...prev,
-            [key]: {
+            key,
+            map: {
               ...existing,
               [surah]: {
                 surah,
@@ -280,7 +370,11 @@ export function RecitationsResourceTab({
       }
       if (payload.state === "completed" || payload.state === "paused") {
         void refreshOffline();
-        if (expandedKeys[key]) {
+        if (
+          activeReciter &&
+          payload.recitationCode === activeReciter.code &&
+          payload.tier === activeTier
+        ) {
           void loadSurahStatuses(
             payload.recitationCode,
             payload.tier as AudioQualityTier,
@@ -296,115 +390,60 @@ export function RecitationsResourceTab({
     return () => {
       unlisten?.();
     };
-  }, [active, expandedKeys, loadSurahStatuses, refreshOffline]);
+  }, [active, activeReciter, activeTier, loadSurahStatuses, refreshOffline]);
 
-  const offlineByKey = useMemo(() => {
-    const map = new Map<string, OfflineRecitationDto>();
-    for (const row of offline) {
-      map.set(keyFor(row.recitationCode, row.tier), row);
-    }
-    return map;
-  }, [offline]);
-
-  const totalUsedBytes = offline.reduce((sum, row) => sum + row.totalBytes, 0);
-
-  const recitationByCode = useMemo(() => {
-    const map = new Map<string, CachedRecitationDto>();
-    for (const item of recitations) {
-      map.set(item.code, item);
-    }
-    return map;
-  }, [recitations]);
-
-  const filtered = useMemo(() => {
-    const raw = searchQuery.trim();
-    if (!raw) {
-      return recitations;
-    }
-    const normalized = normalizeArabicFilter(raw);
-    const lower = raw.toLowerCase();
-    return recitations.filter((item) => {
-      const text = normalizeArabicFilter(
-        `${item.reciterName} ${item.riwayahName} ${item.style ?? ""}`,
-      );
-      return (
-        (normalized.length > 0 && text.includes(normalized)) ||
-        item.code.toLowerCase().includes(lower)
-      );
-    });
-  }, [recitations, searchQuery]);
-
-  const tierFor = (item: CachedRecitationDto): AudioQualityTier => {
-    if (tiers[item.code]) return tiers[item.code];
+  const handleToggleFavorite = async (code: string) => {
+    if (!isTauri()) return;
     try {
-      const parsed = JSON.parse(item.audioJson) as { files?: Record<string, string> };
-      if (parsed.files?.opus_48) return "opus_48";
-      if (parsed.files?.mp3_64) return "mp3_64";
+      const nextFav = await audioToggleFavoriteRecitation(code);
+      setRecitations((prev) =>
+        prev.map((item) =>
+          item.code === code ? { ...item, isFavorite: nextFav } : item,
+        ),
+      );
     } catch {
-      // fallback below
+      // Ignore favorite toggle failures.
     }
-    return "original";
   };
 
-  const handleTierChange = (code: string, value: AudioQualityTier) => {
-    setTiers((prev) => ({ ...prev, [code]: value }));
-    const newKey = keyFor(code, value);
-    if (expandedKeys[newKey]) {
-      setLoadingSurahsKey(newKey);
-      void loadSurahStatuses(code, value).finally(() => {
-        setLoadingSurahsKey((prev) => (prev === newKey ? null : prev));
+  const handleOpenFullDownloadConfirm = (
+    reciter: CachedRecitationDto,
+    tier: AudioQualityTier,
+  ) => {
+    const requestKey = `${reciter.code}:${tier}:${Date.now()}`;
+    setConfirmDownload({ reciter, tier, requestKey });
+    setEstimatedSize({ key: requestKey, status: "loading", bytes: null });
+
+    if (!isTauri()) return;
+    void audioEstimateRecitationSize(reciter.code, tier)
+      .then((bytes) => {
+        setEstimatedSize((prev) =>
+          prev?.key === requestKey
+            ? { key: requestKey, status: "ready", bytes }
+            : prev,
+        );
+      })
+      .catch(() => {
+        setEstimatedSize((prev) =>
+          prev?.key === requestKey
+            ? { key: requestKey, status: "ready", bytes: null }
+            : prev,
+        );
       });
-    }
   };
 
-  const handleToggleSurahs = (item: CachedRecitationDto) => {
-    const tier = tierFor(item);
-    const key = keyFor(item.code, tier);
-    const next = !expandedKeys[key];
-    setExpandedKeys((prev) => ({ ...prev, [key]: next }));
-    if (next) {
-      setLoadingSurahsKey(key);
-      void loadSurahStatuses(item.code, tier).finally(() => {
-        setLoadingSurahsKey((prev) => (prev === key ? null : prev));
-      });
-    }
-  };
+  const handleConfirmFullDownload = async () => {
+    if (!confirmDownload) return;
+    const { reciter, tier } = confirmDownload;
+    setConfirmDownload(null);
 
-  const handleDownloadSurah = async (item: CachedRecitationDto, surah: number) => {
-    const tier = tierFor(item);
-    const key = keyFor(item.code, tier);
+    const key = keyFor(reciter.code, tier);
     setBusyKey(key);
     setErrorMessage(null);
     try {
-      await audioDownloadSurah(item.code, surah, tier);
+      await audioDownloadRecitation(reciter.code, tier);
       await refreshOffline();
-      await loadSurahStatuses(item.code, tier);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : String(error ?? "");
-      if (!message.toLowerCase().includes("cancelled")) {
-        setErrorMessage("تعذّر تنزيل السورة. يمكنك المحاولة لاحقاً.");
-      }
-      await refreshOffline();
-      await loadSurahStatuses(item.code, tier);
-    } finally {
-      setBusyKey(null);
-      setProgress((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-    }
-  };
-
-  const handleDownload = async (item: CachedRecitationDto) => {
-    const tier = tierFor(item);
-    const key = keyFor(item.code, tier);
-    setBusyKey(key);
-    setErrorMessage(null);
-    try {
-      await audioDownloadRecitation(item.code, tier);
-      await refreshOffline();
+      await loadSurahStatuses(reciter.code, tier);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error ?? "");
@@ -412,6 +451,7 @@ export function RecitationsResourceTab({
         setErrorMessage("تعذّر إكمال التنزيل. يمكنك استئنافه لاحقاً.");
       }
       await refreshOffline();
+      await loadSurahStatuses(reciter.code, tier);
     } finally {
       setBusyKey(null);
       setProgress((prev) => {
@@ -422,54 +462,32 @@ export function RecitationsResourceTab({
     }
   };
 
-  const handlePause = async (item: CachedRecitationDto) => {
+  const handlePause = async (recitationCode: string, tier: AudioQualityTier) => {
     try {
-      await audioPauseRecitationDownload(item.code, tierFor(item));
+      await audioPauseRecitationDownload(recitationCode, tier);
     } catch {
-      // Ignore if the download already ended.
+      // Ignore if already ended.
     }
   };
 
-  const handleCancel = async (item: CachedRecitationDto) => {
-    const tier = tierFor(item);
-    const key = keyFor(item.code, tier);
+  const handleCancel = async (recitationCode: string, tier: AudioQualityTier) => {
+    const key = keyFor(recitationCode, tier);
     setBusyKey(key);
     try {
-      await audioCancelRecitationDownload(item.code, tier);
+      await audioCancelRecitationDownload(recitationCode, tier);
+      await refreshOffline();
+      await loadSurahStatuses(recitationCode, tier);
+    } finally {
+      setBusyKey(null);
       setProgress((prev) => {
         const next = { ...prev };
         delete next[key];
         return next;
       });
-      await refreshOffline();
-    } finally {
-      setBusyKey(null);
     }
   };
 
-  const handleDelete = async (item: CachedRecitationDto) => {
-    const tier = tierFor(item);
-    const key = keyFor(item.code, tier);
-    setBusyKey(key);
-    try {
-      await audioDeleteRecitation(item.code, tier);
-      setProgress((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-      setSurahStatuses((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-      await refreshOffline();
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleDeleteOfflineRow = async (
+  const handleDeleteFullRecitation = async (
     recitationCode: string,
     tier: AudioQualityTier,
   ) => {
@@ -477,19 +495,56 @@ export function RecitationsResourceTab({
     setBusyKey(key);
     try {
       await audioDeleteRecitation(recitationCode, tier);
+      await refreshOffline();
+      setSurahState((prev) =>
+        prev.key === key ? { key: "", map: {} } : prev,
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDownloadSurah = async (
+    reciter: CachedRecitationDto,
+    surah: number,
+    tier: AudioQualityTier,
+  ) => {
+    const key = keyFor(reciter.code, tier);
+    setBusyKey(`${key}:${surah}`);
+    setErrorMessage(null);
+    try {
+      await audioDownloadSurah(reciter.code, surah, tier);
+      await refreshOffline();
+      await loadSurahStatuses(reciter.code, tier);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error ?? "");
+      if (!message.toLowerCase().includes("cancelled")) {
+        setErrorMessage("تعذّر تنزيل السورة. يمكنك المحاولة لاحقاً.");
+      }
+      await refreshOffline();
+      await loadSurahStatuses(reciter.code, tier);
+    } finally {
+      setBusyKey(null);
       setProgress((prev) => {
         const next = { ...prev };
         delete next[key];
         return next;
       });
-      setSurahStatuses((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
+    }
+  };
+
+  const handleDeleteSurah = async (
+    recitationCode: string,
+    surah: number,
+    tier: AudioQualityTier,
+  ) => {
+    const key = keyFor(recitationCode, tier);
+    setBusyKey(`${key}:${surah}`);
+    try {
+      await audioDeleteSurah(recitationCode, surah, tier);
       await refreshOffline();
-    } catch {
-      setErrorMessage("تعذّر حذف التلاوة المخزّنة.");
+      await loadSurahStatuses(recitationCode, tier);
     } finally {
       setBusyKey(null);
     }
@@ -497,251 +552,306 @@ export function RecitationsResourceTab({
 
   if (isLoading && recitations.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center gap-2 text-[0.8125rem] text-muted-foreground">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex flex-1 items-center justify-center gap-2 text-[0.8125rem] text-muted-foreground"
+      >
         <Loader2Icon className="size-4 animate-spin" />
-        <span>جارٍ تحميل التلاوات...</span>
+        <span>جارٍ تحميل قائمة القراء والتلاوات...</span>
       </div>
     );
   }
 
-  if (filtered.length === 0) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-4">
-        <Empty className="border-0 p-4">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              {searchQuery.trim().length > 0 ? (
-                <SearchIcon />
-              ) : (
-                <HeadphonesIcon />
-              )}
-            </EmptyMedia>
-            <EmptyTitle>
-              {searchQuery.trim().length > 0
-                ? "لا توجد نتائج مطابقة"
-                : "لا توجد تلاوات متاحة حالياً"}
-            </EmptyTitle>
-            <EmptyDescription>
-              {searchQuery.trim().length > 0
-                ? `لم يتم العثور على تلاوات تطابق «${searchQuery.trim()}».`
-                : "سيتم إضافة حزم التلاوات الصوتية للتحميل المحلي في التحديثات القادمة."}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </div>
-    );
-  }
+  const activeKey = activeReciter ? keyFor(activeReciter.code, activeTier) : "";
+  const activeOffline = activeKey ? offlineByKey.get(activeKey) : undefined;
+  const activeProgress = activeKey ? progress[activeKey] : undefined;
+  const isDownloadingFull =
+    Boolean(activeProgress) && activeProgress?.state === "downloading";
+  const activeSurahMap =
+    surahState.key === activeKey ? surahState.map : {};
+  const loadingSurahs = Boolean(activeKey) && surahState.key !== activeKey;
+  const activeCoverage = activeReciter
+    ? parseCoverageJson(activeReciter.coverageJson)
+    : { complete: false, surahs: [] };
+  const coveredSurahSet = new Set(activeCoverage.surahs);
+  const chaptersToShow = activeCoverage.complete
+    ? SURAHS
+    : SURAHS.filter((s) => coveredSurahSet.has(s.number));
+  const activeStyleAr = activeReciter
+    ? formatRecitationStyleAr(activeReciter.style)
+    : null;
+  const hasDownloadedSurahs = Boolean(
+    activeOffline &&
+      (activeOffline.surahCount > 0 || activeOffline.totalBytes > 0),
+  );
+
+  const activeConfirmEstimate =
+    confirmDownload && estimatedSize?.key === confirmDownload.requestKey
+      ? estimatedSize
+      : null;
 
   return (
-    <ScrollArea className="min-h-0 flex-1">
-      <div className="flex flex-col gap-2.5 pe-2">
-        {offline.length > 0 && (
-          <section
-            aria-label="التخزين المستخدم"
-            className="flex flex-col gap-2 rounded-lg border border-border bg-card/70 p-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[0.875rem] font-medium text-foreground">
-                <HardDriveIcon className="size-4 text-primary" />
-                التخزين المستخدم
-              </span>
-              <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.75rem] tabular-nums text-secondary-foreground">
-                {formatBytesAr(totalUsedBytes)}
-              </span>
-            </div>
-            <ul className="flex flex-col gap-1.5">
-              {offline
-                .filter((row) => row.totalBytes > 0 || row.surahCount > 0)
-                .map((row) => {
-                  const rowKey = keyFor(row.recitationCode, row.tier);
-                  const recitation = recitationByCode.get(row.recitationCode);
-                  const reciterName =
-                    recitation?.reciterName ?? row.recitationCode;
-                  const tierLabel =
-                    TIER_LABELS[row.tier as AudioQualityTier] ?? row.tier;
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {errorMessage && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[0.8125rem] text-destructive"
+        >
+          {errorMessage}
+        </div>
+      )}
+
+      {/* Scoped Search + Filter Chips */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[200px] flex-1">
+          <SearchIcon
+            aria-hidden="true"
+            className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث عن قارئ أو رواية أو نوع تلاوة..."
+            aria-label="ابحث في التلاوات"
+            className="h-8 ps-8 pe-8 text-sm"
+          />
+          {searchQuery && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setSearchQuery("")}
+              aria-label="مسح البحث"
+              className="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <XIcon className="size-3.5" />
+            </Button>
+          )}
+        </div>
+
+        <div
+          className="flex items-center gap-1"
+          role="group"
+          aria-label="تصفية القراء"
+        >
+          {(
+            [
+              { id: "all", label: "الكل" },
+              { id: "favorites", label: "المفضلة" },
+              { id: "installed", label: "المثبتة" },
+            ] as const
+          ).map((chip) => (
+            <Button
+              key={chip.id}
+              type="button"
+              size="sm"
+              variant={reciterFilter === chip.id ? "secondary" : "ghost"}
+              onClick={() => setReciterFilter(chip.id)}
+            >
+              {chip.id === "favorites" && (
+                <StarIcon className="size-3.5 fill-amber-400 text-amber-400" />
+              )}
+              {chip.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      {/* Two-Pane RTL Split: Right Vertical Reciter Tabs + Left Main Chapters View */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[280px_minmax(0,1fr)]">
+        {/* Right Sidebar (Start in RTL): Vertical Reciter Tabs + Bottom Disk Usage */}
+        <aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-sidebar">
+          <ScrollArea className="min-h-0 flex-1 overscroll-contain">
+            <div
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="قائمة القراء"
+              className="flex flex-col gap-1 p-2"
+            >
+              {sortedAndFilteredReciters.length === 0 ? (
+                <p className="px-2 py-6 text-center text-[0.8125rem] text-muted-foreground">
+                  لا يوجد قراء مطابقون للبحث.
+                </p>
+              ) : (
+                sortedAndFilteredReciters.map((item) => {
+                  const isSelected = activeReciter?.code === item.code;
+                  const styleAr = formatRecitationStyleAr(item.style);
                   return (
-                    <li
-                      key={rowKey}
-                      className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/40 px-2.5 py-1.5"
+                    <div
+                      key={item.code}
+                      className={cn(
+                        "flex items-start gap-1.5 rounded-md border p-2 transition-[background-color,border-color] duration-150 ease-out",
+                        isSelected
+                          ? "border-primary/60 bg-card text-foreground"
+                          : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground",
+                      )}
                     >
-                      <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-[0.8125rem] text-foreground">
-                          {reciterName}
-                          {recitation?.riwayahName
-                            ? ` · ${recitation.riwayahName}`
-                            : ""}
-                          {` · ${tierLabel}`}
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => setSelectedCode(item.code)}
+                        className="flex min-w-0 flex-1 flex-col gap-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        <span className="truncate text-[0.875rem] font-medium text-foreground">
+                          {item.reciterName}
                         </span>
-                        <span className="text-[0.75rem] tabular-nums text-muted-foreground">
-                          {`سورة ${toArabicNumbers(row.surahCount)} من ١١٤ · ${formatBytesAr(row.totalBytes)}`}
-                        </span>
-                      </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-[0.75rem] text-muted-foreground">
+                            {item.riwayahName}
+                          </span>
+                          {styleAr && (
+                            <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[0.6875rem] font-medium text-primary">
+                              {styleAr}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-sm"
-                        disabled={busyKey === rowKey}
-                        onClick={() =>
-                          void handleDeleteOfflineRow(
-                            row.recitationCode,
-                            row.tier as AudioQualityTier,
-                          )
+                        size="icon-xs"
+                        onClick={() => void handleToggleFavorite(item.code)}
+                        aria-label={
+                          item.isFavorite
+                            ? `إزالة ${item.reciterName} من المفضلة`
+                            : `تثبيت ${item.reciterName} في المفضلة`
                         }
-                        aria-label={`حذف تلاوة ${reciterName}`}
-                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                        aria-pressed={item.isFavorite}
+                        className="shrink-0 text-muted-foreground hover:text-amber-400"
                       >
-                        <Trash2Icon className="size-3.5" />
+                        <StarIcon
+                          className={cn(
+                            "size-3.5",
+                            item.isFavorite && "fill-amber-400 text-amber-400",
+                          )}
+                        />
                       </Button>
-                    </li>
+                    </div>
                   );
-                })}
-            </ul>
-          </section>
-        )}
+                })
+              )}
+            </div>
+          </ScrollArea>
 
-        {errorMessage && (
-          <div
-            role="alert"
-            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[0.8125rem] text-destructive"
-          >
-            {errorMessage}
+          {/* Disk Usage Summary at Bottom of Right Sidebar */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-background/70 px-3 py-2.5 text-[0.75rem]">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <HardDriveIcon className="size-3.5" />
+              استخدام القرص
+            </span>
+            <span className="font-semibold tabular-nums text-foreground">
+              {formatBytesAr(totalUsedBytes)}
+            </span>
           </div>
-        )}
+        </aside>
 
-        {filtered.map((item) => {
-          const tier = tierFor(item);
-          const key = keyFor(item.code, tier);
-          const offlineRow = offlineByKey.get(key);
-          const itemProgress = progress[key];
-          const isActiveDownload = itemProgress?.state === "downloading";
-          const isPaused =
-            offlineRow?.status === "paused" || itemProgress?.state === "paused";
-          const isCompleted = offlineRow?.status === "completed";
-          const isBusy = busyKey === key;
-          const percent = itemProgress ? Math.round(itemProgress.percent) : 0;
-          const isExpanded = expandedKeys[key] ?? false;
-          const statusesForKey = surahStatuses[key];
-          const currentSurahStatus = statusesForKey?.[currentSurah]?.status;
-          const isDownloadingCurrentSurah =
-            currentSurahStatus === "downloading" ||
-            (itemProgress?.state === "downloading" &&
-              itemProgress.surah === currentSurah);
-          const coverage = parseCoverageJson(item.coverageJson);
-          const isCurrentSurahAvailable =
-            coverage.complete || coverage.surahs.includes(currentSurah);
-
-          return (
-            <div
-              key={item.code}
-              className="flex flex-col gap-2 rounded-lg border border-border bg-card/70 p-3"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-[0.9375rem] font-medium text-foreground">
-                    {item.reciterName}
-                  </span>
-                  <p className="text-[0.8125rem] text-muted-foreground">
-                    {item.riwayahName}
-                    {item.style ? ` · ${item.style}` : ""}
-                  </p>
-                  <p className="text-[0.75rem] tabular-nums text-muted-foreground">
-                    الحجم الإجمالي:{" "}
-                    <LazyRecitationSize recitationCode={item.code} tier={tier} />
-                    {offlineRow && offlineRow.totalBytes > 0
-                      ? ` · على القرص: ${formatBytesAr(offlineRow.totalBytes)}`
-                      : ""}
+        {/* Main View (Left / End in RTL): Top-Left Full Download + Chapters */}
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card/40">
+          {!activeReciter ? (
+            <div className="flex flex-1 items-center justify-center p-4">
+              <Empty className="border-0 p-4">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <HeadphonesIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>اختر قارئاً لعرض السور</EmptyTitle>
+                  <EmptyDescription>
+                    حدد أحد القراء من القائمة الجانبية لعرض السور وتنزيلها للاستخدام دون إنترنت.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </div>
+          ) : (
+            <>
+              {/* Main View Top Bar: Reciter Info + Tier Selector + Top-Left Full Download / Delete */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-card/70 px-4 py-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate text-[1rem] font-semibold text-foreground">
+                      {activeReciter.reciterName}
+                    </h3>
+                    {activeStyleAr && (
+                      <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[0.75rem] font-medium text-primary">
+                        {activeStyleAr}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[0.8125rem] tabular-nums text-muted-foreground">
+                    {activeReciter.riwayahName} ·{" "}
+                    {toArabicNumbers(chaptersToShow.length)} سورة
+                    {activeOffline &&
+                      activeOffline.surahCount > 0 &&
+                      ` · محمّل: ${toArabicNumbers(activeOffline.surahCount)} (${formatBytesAr(activeOffline.totalBytes)})`}
                   </p>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                {/* Top-Left (End in RTL) Controls */}
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
                   <Select
-                    value={tier}
+                    value={activeTier}
                     onValueChange={(value) => {
-                      if (value) {
-                        handleTierChange(item.code, value as AudioQualityTier);
+                      if (
+                        value === "original" ||
+                        value === "mp3_64" ||
+                        value === "opus_48"
+                      ) {
+                        setTiers((prev) => ({
+                          ...prev,
+                          [activeReciter.code]: value,
+                        }));
                       }
                     }}
                   >
                     <SelectTrigger
                       size="sm"
-                      aria-label={`جودة التلاوة لـ ${item.reciterName}`}
-                      className="h-7 w-36 text-xs"
+                      aria-label="جودة الصوت"
+                      className="w-[145px]"
                     >
-                      <SelectValue>{TIER_LABELS[tier]}</SelectValue>
+                      <SelectValue>{TIER_LABELS[activeTier]}</SelectValue>
                     </SelectTrigger>
-                    <SelectContent dir="rtl" align="start">
+                    <SelectContent>
                       <SelectGroup>
-                        {TIER_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
+                        {TIER_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
                           </SelectItem>
                         ))}
                       </SelectGroup>
                     </SelectContent>
                   </Select>
 
-                  {!isCurrentSurahAvailable ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!isCurrentSurahAvailable}
-                            onClick={() =>
-                              void handleDownloadSurah(item, currentSurah)
-                            }
-                          />
-                        }
-                      >
-                        <ArrowDownToLineIcon className="size-3.5" />
-                        تنزيل السورة الحالية
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        السورة الحالية غير متوفرة في تلاوة هذا القارئ
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : (
+                  {hasDownloadedSurahs && !isDownloadingFull && (
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
-                      disabled={
-                        isBusy ||
-                        isOffline ||
-                        currentSurahStatus === "downloaded" ||
-                        isDownloadingCurrentSurah
+                      disabled={busyKey === activeKey}
+                      onClick={() =>
+                        setConfirmDeleteFull({
+                          reciter: activeReciter,
+                          tier: activeTier,
+                        })
                       }
-                      onClick={() => void handleDownloadSurah(item, currentSurah)}
+                      className="text-muted-foreground hover:text-destructive"
                     >
-                      {currentSurahStatus === "downloaded" ? (
-                        <>
-                          <CheckIcon className="size-3.5" />
-                          السورة الحالية منزّلة
-                        </>
-                      ) : isDownloadingCurrentSurah ? (
-                        <>
-                          <Loader2Icon className="size-3.5 animate-spin" />
-                          جارٍ التنزيل
-                        </>
-                      ) : (
-                        <>
-                          <ArrowDownToLineIcon className="size-3.5" />
-                          تنزيل السورة الحالية
-                        </>
-                      )}
+                      <Trash2Icon className="size-3.5" />
+                      حذف التلاوة
                     </Button>
                   )}
 
-                  {isActiveDownload && itemProgress?.surah == null ? (
+                  {isDownloadingFull ? (
                     <>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => void handlePause(item)}
-                        aria-label="إيقاف التنزيل مؤقتاً"
+                        onClick={() =>
+                          void handlePause(activeReciter.code, activeTier)
+                        }
                       >
                         <PauseIcon className="size-3.5" />
                         إيقاف مؤقت
@@ -750,51 +860,12 @@ export function RecitationsResourceTab({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        onClick={() => void handleCancel(item)}
+                        onClick={() =>
+                          void handleCancel(activeReciter.code, activeTier)
+                        }
                         aria-label="إلغاء التنزيل"
                       >
                         <XIcon className="size-3.5" />
-                      </Button>
-                    </>
-                  ) : isCompleted ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={isBusy}
-                      onClick={() => void handleDelete(item)}
-                      aria-label={`حذف تلاوة ${item.reciterName}`}
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2Icon className="size-3.5" />
-                    </Button>
-                  ) : isPaused ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="default"
-                        size="sm"
-                        disabled={
-                          isBusy ||
-                          isOffline ||
-                          (itemProgress?.state === "downloading" &&
-                            itemProgress.surah != null)
-                        }
-                        onClick={() => void handleDownload(item)}
-                      >
-                        <PlayIcon className="size-3.5" />
-                        استئناف
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={isBusy}
-                        onClick={() => void handleCancel(item)}
-                        aria-label={`إلغاء وحذف الملفات الجزئية لـ ${item.reciterName}`}
-                        className="text-muted-foreground hover:text-destructive"
-                      >
-                        <Trash2Icon className="size-3.5" />
                       </Button>
                     </>
                   ) : (
@@ -803,147 +874,260 @@ export function RecitationsResourceTab({
                       variant="default"
                       size="sm"
                       disabled={
-                        isBusy ||
                         isOffline ||
-                        (itemProgress?.state === "downloading" &&
-                          itemProgress.surah != null)
+                        busyKey === activeKey ||
+                        (activeOffline?.surahCount ?? 0) >=
+                          chaptersToShow.length
                       }
-                      onClick={() => void handleDownload(item)}
+                      onClick={() =>
+                        handleOpenFullDownloadConfirm(activeReciter, activeTier)
+                      }
+                      className="transition-transform duration-150 ease-out active:not-disabled:scale-[0.96]"
                     >
-                      {isBusy ? (
-                        <Loader2Icon className="size-3.5 animate-spin" />
-                      ) : (
-                        <ArrowDownToLineIcon className="size-3.5" />
-                      )}
-                      تنزيل المصحف كاملاً
+                      <ArrowDownToLineIcon className="size-3.5" />
+                      {(activeOffline?.surahCount ?? 0) >= chaptersToShow.length
+                        ? "مكتمل التنزيل"
+                        : "تنزيل المصحف كاملاً"}
                     </Button>
                   )}
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleToggleSurahs(item)}
-                    aria-expanded={isExpanded}
-                    aria-label={`عرض سور تلاوة ${item.reciterName}`}
-                  >
-                    السور
-                    <ChevronDownIcon
-                      className={cn(
-                        "size-3.5 transition-transform duration-150",
-                        isExpanded && "rotate-180",
-                      )}
-                    />
-                  </Button>
                 </div>
               </div>
 
-              {itemProgress && itemProgress.state !== "completed" && (
-                <div className="flex flex-col gap-1">
+              {isDownloadingFull && activeProgress && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="shrink-0 border-b border-border bg-card/40 px-4 py-2"
+                >
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                     <div
-                      className="h-full bg-primary transition-[width] duration-150"
-                      style={{ width: `${percent}%` }}
+                      className="h-full bg-primary transition-[width] duration-150 ease-out"
+                      style={{
+                        width: `${Math.min(100, Math.round(activeProgress.percent))}%`,
+                      }}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-[0.75rem] tabular-nums text-muted-foreground">
-                    {itemProgress.surah != null ? (
-                      <span>
-                        السورة الحالية:{" "}
-                        {SURAHS.find((s) => s.number === itemProgress.surah)
-                          ?.nameAr ?? toArabicNumbers(itemProgress.surah)}
-                      </span>
-                    ) : (
-                      <span>
-                        سورة {toArabicNumbers(itemProgress.completedSurahs)} من{" "}
-                        {toArabicNumbers(itemProgress.totalSurahs)}
-                      </span>
-                    )}
+                  <div className="mt-1 flex items-center justify-between text-[0.75rem] tabular-nums text-muted-foreground">
                     <span>
-                      {formatBytesAr(itemProgress.bytesDownloaded)} /{" "}
-                      {formatBytesAr(itemProgress.totalBytes)} (
-                      {toArabicNumbers(percent)}٪)
+                      سورة {toArabicNumbers(activeProgress.completedSurahs)} من{" "}
+                      {toArabicNumbers(activeProgress.totalSurahs)}
+                    </span>
+                    <span>
+                      {formatBytesAr(activeProgress.bytesDownloaded)} (
+                      {toArabicNumbers(Math.round(activeProgress.percent))}٪)
                     </span>
                   </div>
                 </div>
               )}
 
-              {isExpanded && (
-                <div className="flex flex-col gap-2 border-t border-border pt-2.5">
-                  {loadingSurahsKey === key && (
-                    <p className="flex items-center gap-1.5 text-[0.75rem] text-muted-foreground">
-                      <Loader2Icon className="size-3.5 animate-spin" />
-                      جارٍ تحميل حالة السور...
-                    </p>
-                  )}
-                  <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
-                    {SURAHS.map((s) => {
-                      const status =
-                        statusesForKey?.[s.number]?.status ?? "none";
-                      const isCurrent = s.number === currentSurah;
-                      const isSurahCovered =
-                        coverage.complete || coverage.surahs.includes(s.number);
+              {/* Chapters List */}
+              <ScrollArea className="min-h-0 flex-1 overscroll-contain">
+                {loadingSurahs &&
+                Object.keys(activeSurahMap).length === 0 ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-center justify-center gap-2 py-12 text-[0.8125rem] text-muted-foreground"
+                  >
+                    <Loader2Icon className="size-4 animate-spin" />
+                    <span>جارٍ فحص السور المحمّلة...</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {chaptersToShow.map((surah) => {
+                      const info = activeSurahMap[surah.number];
+                      const isDownloaded = info?.status === "downloaded";
+                      const isDownloadingSurah =
+                        info?.status === "downloading" ||
+                        busyKey === `${activeKey}:${surah.number}`;
+                      const isCurrent = surah.number === currentSurah;
+
                       return (
-                        <button
-                          key={s.number}
-                          type="button"
-                          disabled={
-                            isOffline ||
-                            isBusy ||
-                            !isSurahCovered ||
-                            status === "downloaded" ||
-                            status === "downloading"
-                          }
-                          title={
-                            !isSurahCovered
-                              ? "هذه السورة غير متوفرة لدى هذا القارئ"
-                              : undefined
-                          }
-                          onClick={() => {
-                            if (status !== "downloaded") {
-                              void handleDownloadSurah(item, s.number);
-                            }
-                          }}
-                          aria-label={`سورة ${s.nameAr}`}
+                        <div
+                          key={surah.number}
                           className={cn(
-                            "flex items-center gap-1 rounded-md border px-1.5 py-1 text-start text-[0.75rem] tabular-nums transition-colors",
-                            status === "downloaded" &&
-                              "border-primary/45 bg-primary/15 text-primary",
-                            status === "downloading" &&
-                              "border-amber-500/45 bg-amber-500/15 text-amber-400",
-                            status === "none" &&
-                              "border-border bg-background/60 text-muted-foreground hover:border-input hover:text-foreground",
-                            !isSurahCovered && "opacity-35 cursor-not-allowed",
-                            isCurrent &&
-                              "ring-2 ring-foreground/80 ring-offset-1 ring-offset-card font-semibold",
+                            "flex items-center justify-between gap-2 rounded-md border px-3 py-2",
+                            isCurrent
+                              ? "border-primary/50 bg-primary/10"
+                              : "border-border bg-card/70",
                           )}
                         >
-                          {status === "downloaded" ? (
-                            <CheckIcon className="size-3.5 shrink-0" />
-                          ) : status === "downloading" ? (
-                            <Loader2Icon className="size-3.5 shrink-0 animate-spin" />
-                          ) : null}
-                          <span className="shrink-0">
-                            {toArabicNumbers(s.number)}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">
-                            {s.nameAr}
-                          </span>
-                          {isCurrent && (
-                            <span className="shrink-0 rounded-sm bg-foreground/10 px-1 text-[0.625rem]">
-                              الحالية
+                          <div className="flex min-w-0 flex-col">
+                            <span className="truncate text-[0.875rem] font-medium text-foreground">
+                              {toArabicNumbers(surah.number)}. {surah.nameAr}
                             </span>
-                          )}
-                        </button>
+                            <span className="text-[0.75rem] tabular-nums text-muted-foreground">
+                              {isDownloaded
+                                ? formatBytesAr(info.bytes)
+                                : `${toArabicNumbers(surah.ayahCount)} آية`}
+                            </span>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {isDownloadingSurah ? (
+                              <Loader2Icon className="size-4 animate-spin text-primary" />
+                            ) : isDownloaded ? (
+                              <>
+                                <span
+                                  aria-label="محمّلة"
+                                  className="inline-flex size-6 items-center justify-center rounded-md text-primary"
+                                >
+                                  <CheckIcon className="size-3.5" />
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  disabled={busyKey !== null}
+                                  onClick={() =>
+                                    void handleDeleteSurah(
+                                      activeReciter.code,
+                                      surah.number,
+                                      activeTier,
+                                    )
+                                  }
+                                  aria-label={`حذف سورة ${surah.nameAr}`}
+                                  className="text-muted-foreground hover:text-destructive"
+                                >
+                                  <Trash2Icon className="size-3.5" />
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={isOffline || busyKey !== null}
+                                onClick={() =>
+                                  void handleDownloadSurah(
+                                    activeReciter,
+                                    surah.number,
+                                    activeTier,
+                                  )
+                                }
+                                aria-label={`تنزيل سورة ${surah.nameAr}`}
+                                className="text-muted-foreground hover:text-primary"
+                              >
+                                <ArrowDownToLineIcon className="size-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
+                )}
+              </ScrollArea>
+            </>
+          )}
+        </section>
       </div>
-    </ScrollArea>
+
+      {/* Full-Download Confirmation Dialog (Calculates Size On Demand, Never Disabled While Calculating) */}
+      <Dialog
+        open={confirmDownload !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDownload(null);
+        }}
+      >
+        <DialogContent dir="rtl" className="text-start sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>تنزيل المصحف كاملاً</DialogTitle>
+            <DialogDescription>
+              {confirmDownload && (
+                <>
+                  تنزيل تلاوة{" "}
+                  <strong className="text-foreground">
+                    {confirmDownload.reciter.reciterName}
+                  </strong>{" "}
+                  ({confirmDownload.reciter.riwayahName}) بجودة{" "}
+                  {TIER_LABELS[confirmDownload.tier]}.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between rounded-md border border-border bg-secondary/40 px-3 py-2.5 text-[0.8125rem]"
+          >
+            <span className="text-muted-foreground">الحجم التقريبي للتنزيل</span>
+            <span className="flex items-center gap-1.5 font-medium tabular-nums text-foreground">
+              {activeConfirmEstimate?.status === "loading" ? (
+                <>
+                  <Loader2Icon className="size-3.5 animate-spin text-primary" />
+                  <span>جارٍ الحساب...</span>
+                </>
+              ) : activeConfirmEstimate?.bytes != null ? (
+                formatBytesAr(activeConfirmEstimate.bytes)
+              ) : (
+                "غير متوفر"
+              )}
+            </span>
+          </div>
+
+          <DialogFooter className="gap-2 sm:justify-start">
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => void handleConfirmFullDownload()}
+              className="transition-transform duration-150 ease-out active:not-disabled:scale-[0.96]"
+            >
+              <ArrowDownToLineIcon className="size-3.5" />
+              {activeConfirmEstimate?.status === "loading" ||
+              activeConfirmEstimate?.bytes == null
+                ? "تنزيل على أي حال"
+                : `تنزيل الكل (${formatBytesAr(activeConfirmEstimate.bytes)})`}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmDownload(null)}
+            >
+              إلغاء
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Full Recitation Confirmation */}
+      <AlertDialog
+        open={confirmDeleteFull !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteFull(null);
+        }}
+      >
+        <AlertDialogContent dir="rtl" className="text-start">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              حذف تلاوة «{confirmDeleteFull?.reciter.reciterName}»؟
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              سيتم حذف جميع السور المحمّلة لهذه التلاوة بجودة{" "}
+              {confirmDeleteFull ? TIER_LABELS[confirmDeleteFull.tier] : ""} من
+              جهازك.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>إلغاء</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (confirmDeleteFull) {
+                  void handleDeleteFullRecitation(
+                    confirmDeleteFull.reciter.code,
+                    confirmDeleteFull.tier,
+                  );
+                  setConfirmDeleteFull(null);
+                }
+              }}
+            >
+              حذف التلاوة
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }
