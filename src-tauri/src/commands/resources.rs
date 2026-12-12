@@ -321,10 +321,11 @@ fn verify_receipt_on_disk(base_dir: &Path, receipt: &LocalResourceReceipt) -> Re
     verify_file_list(base_dir, &receipt.files)
 }
 
-fn manifest_files_match(a: &[ManifestFile], b: &[ManifestFile]) -> bool {
+fn manifest_sha256_match(a: &[ManifestFile], b: &[ManifestFile]) -> bool {
     a.len() == b.len()
-        && a.iter().zip(b).all(|(x, y)| {
-            x.name == y.name && x.archive == y.archive && x.size == y.size && x.sha256.eq_ignore_ascii_case(&y.sha256)
+        && a.iter().all(|x| {
+            b.iter()
+                .any(|y| x.name == y.name && x.sha256.eq_ignore_ascii_case(&y.sha256))
         })
 }
 
@@ -350,7 +351,7 @@ pub fn evaluate_resource_status(
         let receipt_files_valid = verify_receipt_on_disk(&dir, &receipt).unwrap_or(false);
         if receipt_files_valid {
             installed_version = Some(receipt.version);
-            if receipt.version == resource.version && manifest_files_match(&receipt.files, &resource.files) {
+            if manifest_sha256_match(&receipt.files, &resource.files) {
                 ResourceInstallStatus::Verified
             } else {
                 ResourceInstallStatus::UpdateAvailable
@@ -773,7 +774,7 @@ pub async fn download_resource(
     let token = registry.register(&key)?;
 
     let is_update = read_receipt(&target_dir)
-        .map(|r| r.version != resource.version || !manifest_files_match(&r.files, &resource.files))
+        .map(|r| !manifest_sha256_match(&r.files, &resource.files))
         .unwrap_or(false);
     let staging_base = if is_update {
         target_dir.join(UPDATE_STAGING_DIR)
@@ -1159,9 +1160,10 @@ mod tests {
         assert_eq!(s2.installed_version, Some(1));
         assert!(!s2.has_tajweed_sidecars);
 
-        // 4. Newer manifest version -> UpdateAvailable
+        // 4. Newer manifest version with changed sha256 -> UpdateAvailable
         let mut resource_v2 = resource_v1.clone();
         resource_v2.version = 2;
+        resource_v2.files[0].sha256 = sha256_bytes(b"qvp-page-001-bytes-v2");
         resource_v2.upgrade_note = Some("اضافة مميزة التجويد.".to_string());
         let s3 = evaluate_resource_status(&root, &resource_v2).expect("eval update");
         assert_eq!(s3.status, ResourceInstallStatus::UpdateAvailable);
@@ -1254,6 +1256,68 @@ mod tests {
         let s_new = evaluate_resource_status(&root, &resource_v120).expect("eval v1.2.0 installed");
         assert_eq!(s_new.status, ResourceInstallStatus::Verified);
         assert!(s_new.has_tajweed_sidecars);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn version_bump_without_sha256_change_stays_verified() {
+        let root = temp_test_dir("version-bump-sha");
+        let payload = b"qvp-page-001-bytes";
+        let hash = sha256_bytes(payload);
+
+        let dir = resource_dir(&root, "mushaf", "warsh_madani").expect("dir");
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("001.qvp"), payload).expect("write valid");
+
+        let receipt = LocalResourceReceipt {
+            id: "warsh_madani".to_string(),
+            resource_type: "mushaf".to_string(),
+            name: "مصحف ورش".to_string(),
+            description: String::new(),
+            version: 1,
+            metadata: None,
+            files: vec![ManifestFile {
+                name: "001.qvp".to_string(),
+                archive: false,
+                url: "https://example.com/v1/001.qvp".to_string(),
+                sha256: hash.clone(),
+                size: payload.len() as u64,
+            }],
+            extracted_files: Vec::new(),
+        };
+        fs::write(
+            dir.join(RECEIPT_FILENAME),
+            serde_json::to_string(&receipt).expect("serialize receipt"),
+        )
+        .expect("write receipt");
+
+        // Version/size/url bump with identical sha256 stays Verified.
+        let mut resource_v2 = ManifestResource {
+            id: "warsh_madani".to_string(),
+            resource_type: "mushaf".to_string(),
+            name: "مصحف ورش".to_string(),
+            description: String::new(),
+            version: 2,
+            upgrade_note: None,
+            metadata: None,
+            files: vec![ManifestFile {
+                name: "001.qvp".to_string(),
+                archive: false,
+                url: "https://example.com/v2/001.qvp".to_string(),
+                sha256: hash.clone(),
+                size: payload.len() as u64 + 999,
+            }],
+        };
+        let s_same_sha = evaluate_resource_status(&root, &resource_v2).expect("eval same sha");
+        assert_eq!(s_same_sha.status, ResourceInstallStatus::Verified);
+        assert_eq!(s_same_sha.installed_version, Some(1));
+
+        // Changed sha256 -> UpdateAvailable.
+        resource_v2.files[0].sha256 = sha256_bytes(b"qvp-page-001-bytes-v2");
+        let s_diff_sha = evaluate_resource_status(&root, &resource_v2).expect("eval diff sha");
+        assert_eq!(s_diff_sha.status, ResourceInstallStatus::UpdateAvailable);
+        assert_eq!(s_diff_sha.installed_version, Some(1));
 
         let _ = fs::remove_dir_all(&root);
     }
