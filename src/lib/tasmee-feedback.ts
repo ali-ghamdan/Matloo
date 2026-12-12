@@ -655,7 +655,7 @@ function computeConsonantOffsetInWord(
   return offset;
 }
 
-function tokenSimilarity(a: readonly number[], b: readonly number[]): number {
+export function tokenSimilarity(a: readonly number[], b: readonly number[]): number {
   const m = a.length;
   const n = b.length;
   if (m === 0 && n === 0) return 1;
@@ -681,7 +681,7 @@ function tokenSimilarity(a: readonly number[], b: readonly number[]): number {
   return 1 - prev[n] / Math.max(m, n);
 }
 
-function classifyWordPronunciation(
+export function classifyWordPronunciation(
   heardIds: readonly number[],
   expectedIds: readonly number[],
 ): { verdict: "correct" | "warning" | "wrong"; ruleClass?: string } {
@@ -716,7 +716,7 @@ interface ExtractedStreamPhonemes {
   readonly hasBoundaryAfter: boolean[];
 }
 
-function consonantSimilarity(
+export function consonantSimilarity(
   heardIds: readonly number[],
   expectedIds: readonly number[],
 ): number {
@@ -761,7 +761,7 @@ function extractPhonemesFromTokens(
   return { phonemes, hasBoundaryAfter, tokenSpans };
 }
 
-function extractStreamPhonemes(chunk: TajweedChunk): {
+export function extractStreamPhonemes(chunk: TajweedChunk): {
   settled: ExtractedStreamPhonemes & {
     tokenSpans: { firstMs: number; lastMs: number }[];
   };
