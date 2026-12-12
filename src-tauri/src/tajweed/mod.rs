@@ -135,6 +135,7 @@ mod native_backend {
 
     const DEFAULT_HEADS: &str = "log_probs,inter1_log_probs,timing_log_probs,attr_qalqalah,gem,conf";
     const MAX_RECORDING_MINUTES: usize = 20;
+    const TARGET_SAMPLE_RATE: u32 = 16_000;
 
 struct SendClient(*mut ffi::TfClient);
 unsafe impl Send for SendClient {}
@@ -500,7 +501,7 @@ impl NativeTajweedManager {
         let user_ptr = Box::into_raw(Box::new(ChunkUser { app: app.clone() })) as *mut c_void;
         let opts = ffi::TfSessionOptions {
             context: c_ctx.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
-            sample_rate: sample_rate as c_int,
+            sample_rate: TARGET_SAMPLE_RATE as c_int,
             heads: c_heads.as_ptr(),
             backend: std::ptr::null(),
             top_k: 0,
@@ -525,7 +526,7 @@ impl NativeTajweedManager {
         let stop_clone = Arc::clone(&stop_flag);
         let recorded_pcm = Arc::new(Mutex::new(Vec::<f32>::new()));
         let recorded_clone = Arc::clone(&recorded_pcm);
-        let max_samples = sample_rate as usize * 60 * MAX_RECORDING_MINUTES;
+        let max_samples = TARGET_SAMPLE_RATE as usize * 60 * MAX_RECORDING_MINUTES;
 
         let config: cpal::StreamConfig = supported.into();
         let stream = device
@@ -578,22 +579,26 @@ impl NativeTajweedManager {
                 if buf.is_empty() {
                     continue;
                 }
+                let resampled = resample_linear_to_16k(&buf, sample_rate);
+                if resampled.is_empty() {
+                    continue;
+                }
                 if let Ok(mut rec) = recorded_clone.lock()
                     && rec.len() < max_samples
                 {
                     let remaining = max_samples - rec.len();
-                    let take = buf.len().min(remaining);
-                    rec.extend_from_slice(&buf[..take]);
+                    let take = resampled.len().min(remaining);
+                    rec.extend_from_slice(&resampled[..take]);
                 }
                 unsafe {
-                    let _ = ffi::tf_session_push(sess_ptr, buf.as_ptr(), buf.len() as c_int);
+                    let _ = ffi::tf_session_push(sess_ptr, resampled.as_ptr(), resampled.len() as c_int);
                 }
             }
         });
 
         guard.active_session = Some(ActiveSessionState {
             session: SendSession(session),
-            sample_rate,
+            sample_rate: TARGET_SAMPLE_RATE,
             stop_flag,
             _stream: SendStream(stream),
             worker: Some(worker),
@@ -957,6 +962,30 @@ fn last_ffi_error(fallback_code: &str) -> AppError {
     )
 }
 
+fn resample_linear_to_16k(input: &[f32], source_sample_rate: u32) -> Vec<f32> {
+    if input.is_empty() || source_sample_rate == 0 {
+        return Vec::new();
+    }
+    if source_sample_rate == TARGET_SAMPLE_RATE {
+        return input.to_vec();
+    }
+
+    let ratio = source_sample_rate as f64 / TARGET_SAMPLE_RATE as f64;
+    let output_len = ((input.len() as f64) / ratio).round().max(1.0) as usize;
+    let last_idx = input.len() - 1;
+    let mut out = Vec::with_capacity(output_len);
+
+    for i in 0..output_len {
+        let src_pos = (i as f64) * ratio;
+        let idx0 = (src_pos.floor() as usize).min(last_idx);
+        let idx1 = (idx0 + 1).min(last_idx);
+        let frac = (src_pos - idx0 as f64) as f32;
+        out.push(input[idx0] * (1.0 - frac) + input[idx1] * frac);
+    }
+
+    out
+}
+
 fn encode_pcm_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
     let data_bytes = (samples.len() * 2) as u32;
     let mut out = Vec::with_capacity(44 + data_bytes as usize);
@@ -1040,6 +1069,27 @@ mod tests {
     #[test]
     fn returns_none_when_no_key_present() {
         assert_eq!(resolve_credentials_from(None, None, None, None, None, None, None), None);
+    }
+
+    #[test]
+    fn resample_16k_is_identity() {
+        let input = vec![0.1_f32, -0.2, 0.3, -0.4];
+        assert_eq!(resample_linear_to_16k(&input, 16_000), input);
+    }
+
+    #[test]
+    fn resample_48k_to_16k_reduces_by_three() {
+        let input: Vec<f32> = (0..480).map(|i| (i as f32) / 480.0).collect();
+        let out = resample_linear_to_16k(&input, 48_000);
+        assert_eq!(out.len(), 160);
+        assert!((out[0] - 0.0).abs() < 1e-5);
+        assert!((out[80] - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn resample_empty_returns_empty() {
+        assert!(resample_linear_to_16k(&[], 44_100).is_empty());
+        assert!(resample_linear_to_16k(&[0.5], 0).is_empty());
     }
 }
 }

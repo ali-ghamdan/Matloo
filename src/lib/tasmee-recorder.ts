@@ -1,7 +1,14 @@
+import type { AudioCaptureConstraints } from "./tasmee-audio-pipeline";
+
 export interface RecordedTasmeeAudio {
   readonly bytes: Uint8Array;
   readonly mimeType: string;
   readonly blobUrl: string;
+}
+
+export interface TasmeeRecorderStartOptions {
+  readonly stream?: MediaStream;
+  readonly constraints?: AudioCaptureConstraints;
 }
 
 const PREFERRED_MIME_TYPES = [
@@ -13,12 +20,13 @@ const PREFERRED_MIME_TYPES = [
 
 export class TasmeeVoiceRecorder {
   private stream: MediaStream | null = null;
+  private ownsStream = false;
   private recorder: MediaRecorder | null = null;
   private chunks: BlobPart[] = [];
   private mimeType = "audio/webm";
   private stopped = false;
 
-  async start(): Promise<boolean> {
+  async start(options: TasmeeRecorderStartOptions = {}): Promise<boolean> {
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia ||
@@ -28,7 +36,16 @@ export class TasmeeVoiceRecorder {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const constraints = options.constraints ?? {};
+      const stream =
+        options.stream ??
+        (await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: constraints.echoCancellation ?? true,
+            noiseSuppression: constraints.noiseSuppression ?? true,
+            autoGainControl: constraints.autoGainControl ?? true,
+          },
+        }));
       const supportedMime = PREFERRED_MIME_TYPES.find((mime) =>
         MediaRecorder.isTypeSupported(mime),
       );
@@ -37,6 +54,7 @@ export class TasmeeVoiceRecorder {
         : new MediaRecorder(stream);
 
       this.stream = stream;
+      this.ownsStream = !options.stream;
       this.recorder = recorder;
       this.mimeType = recorder.mimeType || supportedMime || "audio/webm";
       this.chunks = [];
@@ -122,11 +140,12 @@ export class TasmeeVoiceRecorder {
   }
 
   private cleanupStream(): void {
-    if (this.stream) {
+    if (this.stream && this.ownsStream) {
       for (const track of this.stream.getTracks()) {
         track.stop();
       }
-      this.stream = null;
     }
+    this.stream = null;
+    this.ownsStream = false;
   }
 }
