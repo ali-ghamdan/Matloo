@@ -3,6 +3,7 @@ import {
   CheckCircle2Icon,
   PauseIcon,
   PlayIcon,
+  RotateCcwIcon,
   Volume2Icon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,12 +29,178 @@ import {
   phonemeIdsToArabic,
 } from "@/lib/tasmee-phoneme-arabic";
 
+export interface TasmeeRetestMistakesPayload {
+  readonly ayahs: readonly { surah: number; ayah: number; page: number }[];
+  readonly wordKeys: readonly string[];
+}
+
 export interface TasmeeSummaryDialogProps {
   summary: TasmeeSessionSummary | null;
   onClose: () => void;
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
   onFocusWord?: (target: AyahTeleportTarget) => void;
+  onRetestMistakes?: (payload: TasmeeRetestMistakesPayload) => void;
+}
+
+interface SummaryMetrics {
+  accuracyPercent: number;
+  masteredCount: number;
+  selfCorrectedCount: number;
+  skippedCount: number;
+  actualErrorsCount: number;
+  weakAyahs: { surah: number; ayah: number; page: number }[];
+  weakWordKeys: string[];
+}
+
+function computeSummaryMetrics(
+  summary: TasmeeSessionSummary,
+  flagsByWordKey: ReadonlyMap<string, TasmeeFlagItem[]>,
+): SummaryMetrics {
+  const weakAyahMap = new Map<
+    string,
+    { surah: number; ayah: number; page: number }
+  >();
+  const weakWordKeySet = new Set<string>();
+
+  if (summary.ayahs.length > 0) {
+    const seenWords = new Set<string>();
+    let recitedCount = 0;
+    let masteredCount = 0;
+    let selfCorrectedCount = 0;
+    let skippedCount = 0;
+    let errorWordsCount = 0;
+    let hasAnyFullStatus = false;
+    let credit = 0;
+
+    for (const ayah of summary.ayahs) {
+      const ayahKey = `${ayah.surah}:${ayah.ayah}`;
+      for (const word of ayah.words) {
+        if (seenWords.has(word.wordKey)) {
+          continue;
+        }
+        seenWords.add(word.wordKey);
+
+        if (word.fullStatus !== undefined) {
+          hasAnyFullStatus = true;
+        }
+        const isUnrecited =
+          word.fullStatus !== undefined
+            ? word.fullStatus === "hidden"
+            : word.status === "unrecited";
+        if (isUnrecited) {
+          continue;
+        }
+
+        recitedCount += 1;
+        const wordFlags = flagsByWordKey.get(word.wordKey) ?? [];
+        const hasRedFlag = wordFlags.some((f) => f.severity === "red");
+        const isSkipped =
+          word.fullStatus === "skipped" ||
+          wordFlags.some((f) => f.ruleClass === "skipped");
+        const isPeeked = word.fullStatus === "peeked";
+        const isSelfCorrected = word.fullStatus === "self_corrected";
+
+        if (isSkipped) {
+          skippedCount += 1;
+          weakWordKeySet.add(word.wordKey);
+          weakAyahMap.set(ayahKey, {
+            surah: ayah.surah,
+            ayah: ayah.ayah,
+            page: ayah.page,
+          });
+        } else if (hasRedFlag || word.fullStatus === "error") {
+          errorWordsCount += 1;
+          weakWordKeySet.add(word.wordKey);
+          weakAyahMap.set(ayahKey, {
+            surah: ayah.surah,
+            ayah: ayah.ayah,
+            page: ayah.page,
+          });
+        } else if (isPeeked) {
+          credit += 0.5;
+          weakWordKeySet.add(word.wordKey);
+          weakAyahMap.set(ayahKey, {
+            surah: ayah.surah,
+            ayah: ayah.ayah,
+            page: ayah.page,
+          });
+        } else {
+          credit += 1;
+          if (isSelfCorrected) {
+            selfCorrectedCount += 1;
+          } else {
+            masteredCount += 1;
+          }
+        }
+      }
+    }
+
+    if (!hasAnyFullStatus && summary.peeksCount > 0 && recitedCount > 0) {
+      const peekPenalty = Math.min(summary.peeksCount, masteredCount) * 0.5;
+      credit = Math.max(0, credit - peekPenalty);
+      masteredCount = Math.max(0, masteredCount - summary.peeksCount);
+    }
+
+    const resolvedSelfCorrected =
+      summary.selfCorrectedCount !== undefined && !hasAnyFullStatus
+        ? summary.selfCorrectedCount
+        : selfCorrectedCount;
+    const resolvedSkipped =
+      summary.skippedCount !== undefined && !hasAnyFullStatus
+        ? summary.skippedCount
+        : skippedCount;
+    const accuracyPercent =
+      recitedCount > 0
+        ? Math.max(0, Math.min(100, Math.round((credit / recitedCount) * 100)))
+        : summary.totalWords === 0
+          ? 100
+          : 0;
+
+    return {
+      accuracyPercent,
+      masteredCount,
+      selfCorrectedCount: resolvedSelfCorrected,
+      skippedCount: resolvedSkipped,
+      actualErrorsCount: errorWordsCount,
+      weakAyahs: Array.from(weakAyahMap.values()),
+      weakWordKeys: Array.from(weakWordKeySet),
+    };
+  }
+
+  const uniqueRedWords = new Set<string>();
+  for (const flag of summary.flags) {
+    if (flag.severity === "red") {
+      uniqueRedWords.add(flag.wordKey);
+      weakWordKeySet.add(flag.wordKey);
+      weakAyahMap.set(`${flag.surah}:${flag.ayah}`, {
+        surah: flag.surah,
+        ayah: flag.ayah,
+        page: 0,
+      });
+    }
+  }
+
+  const recited = Math.max(0, summary.wordsRecited);
+  const errors = uniqueRedWords.size;
+  const skipped = summary.skippedCount ?? 0;
+  const selfCorrected = summary.selfCorrectedCount ?? 0;
+  const peeks = Math.min(summary.peeksCount, recited);
+  const credit = Math.max(0, recited - errors - skipped - peeks * 0.5);
+  const accuracyPercent =
+    recited > 0
+      ? Math.max(0, Math.min(100, Math.round((credit / recited) * 100)))
+      : summary.accuracyPercent ?? (summary.totalWords === 0 ? 100 : 0);
+
+  return {
+    accuracyPercent,
+    masteredCount: Math.max(0, recited - errors - skipped - peeks - selfCorrected),
+    selfCorrectedCount: selfCorrected,
+    skippedCount: skipped,
+    actualErrorsCount: errors,
+    weakAyahs: Array.from(weakAyahMap.values()),
+    weakWordKeys: Array.from(weakWordKeySet),
+  };
 }
 
 function formatArabicDuration(seconds: number): string {
@@ -118,6 +285,7 @@ export function TasmeeSummaryDialog({
   onDismissFlag,
   onJumpToAyah,
   onFocusWord,
+  onRetestMistakes,
 }: TasmeeSummaryDialogProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const clipEndMsRef = useRef<number | null>(null);
@@ -306,21 +474,14 @@ export function TasmeeSummaryDialog({
     setPlaybackMs(valueSec * 1000);
   }, []);
 
-  if (!summary) {
+  const metrics = useMemo(
+    () => (summary ? computeSummaryMetrics(summary, flagsByWordKey) : null),
+    [summary, flagsByWordKey],
+  );
+
+  if (!summary || !metrics) {
     return null;
   }
-
-  const accuracy =
-    summary.wordsRecited > 0
-      ? Math.max(
-          0,
-          Math.round(
-            ((summary.wordsRecited - summary.mistakesCount) /
-              summary.wordsRecited) *
-              100,
-          ),
-        )
-      : 100;
 
   return (
     <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
@@ -336,30 +497,42 @@ export function TasmeeSummaryDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-4 gap-2 text-center">
+        <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">الدقة</div>
             <div className="mt-0.5 text-lg font-bold text-primary">
-              {toArabicNumbers(accuracy)}٪
+              {toArabicNumbers(metrics.accuracyPercent)}٪
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
-            <div className="text-xs text-muted-foreground">الكلمات</div>
-            <div className="mt-0.5 text-lg font-bold">
-              {toArabicNumbers(summary.wordsRecited)}/
+            <div className="text-xs text-muted-foreground">المتقنة غيباً</div>
+            <div className="mt-0.5 text-base font-bold text-emerald-500">
+              {toArabicNumbers(metrics.masteredCount)}/
               {toArabicNumbers(summary.totalWords)}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
-            <div className="text-xs text-muted-foreground">الملاحظات</div>
-            <div className="mt-0.5 text-lg font-bold">
-              {toArabicNumbers(summary.mistakesCount)}
+            <div className="text-xs text-muted-foreground">تصحيح ذاتي</div>
+            <div className="mt-0.5 text-lg font-bold text-emerald-400">
+              {toArabicNumbers(metrics.selfCorrectedCount)}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
-            <div className="text-xs text-muted-foreground">كشف الكلمات</div>
-            <div className="mt-0.5 text-lg font-bold">
+            <div className="text-xs text-muted-foreground">التلميحات</div>
+            <div className="mt-0.5 text-lg font-bold text-amber-700 dark:text-amber-400">
               {toArabicNumbers(summary.peeksCount)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="text-xs text-muted-foreground">الأخطاء</div>
+            <div className="mt-0.5 text-lg font-bold text-destructive">
+              {toArabicNumbers(metrics.actualErrorsCount)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="text-xs text-muted-foreground">الساقطة</div>
+            <div className="mt-0.5 text-lg font-bold text-muted-foreground">
+              {toArabicNumbers(metrics.skippedCount)}
             </div>
           </div>
         </div>
@@ -458,7 +631,7 @@ export function TasmeeSummaryDialog({
                           ayah: ayah.ayah,
                           page: ayah.page,
                         });
-                        onClose();
+                        handleClose();
                       }}
                       className="text-primary hover:underline"
                     >
@@ -580,7 +753,7 @@ export function TasmeeSummaryDialog({
                                 setHoveredWord(null);
                               }}
                             >
-                              تجاهل
+                              تجاهل / خطأ كاذب
                             </Button>
                           </div>
                         </div>
@@ -667,7 +840,7 @@ export function TasmeeSummaryDialog({
                                   onDismissFlag(flag.wordKey, flag.ruleClass)
                                 }
                               >
-                                تجاهل
+                                تجاهل / خطأ كاذب
                               </Button>
                             </div>
                           </div>
@@ -681,8 +854,26 @@ export function TasmeeSummaryDialog({
           )}
         </div>
 
-        <DialogFooter>
-          <Button type="button" onClick={onClose}>
+        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+          {onRetestMistakes && metrics.weakWordKeys.length > 0 ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                onRetestMistakes({
+                  ayahs: metrics.weakAyahs,
+                  wordKeys: metrics.weakWordKeys,
+                });
+                handleClose();
+              }}
+            >
+              <RotateCcwIcon className="size-4" />
+              <span>اختبرني في مواضع أخطائي فقط</span>
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button type="button" onClick={handleClose}>
             إغلاق
           </Button>
         </DialogFooter>

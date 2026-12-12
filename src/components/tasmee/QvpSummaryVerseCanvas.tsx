@@ -155,9 +155,21 @@ export function QvpSummaryVerseCanvas({
             if (wordIndex < 0) {
               continue;
             }
-            if (word.status === "unrecited") {
+            if (word.status === "unrecited" || word.fullStatus === "hidden") {
               p.style(Sel.wordChars(wordIndex, 0, 999), "#EDEAE455", {
                 layer: LAYER.THEME,
+              });
+            } else if (word.fullStatus === "peeked") {
+              p.style(Sel.wordChars(wordIndex, 0, 999), "#92400E", {
+                layer: LAYER.HIGHLIGHT,
+              });
+            } else if (word.fullStatus === "self_corrected") {
+              p.style(Sel.wordChars(wordIndex, 0, 999), "#10B981", {
+                layer: LAYER.HIGHLIGHT,
+              });
+            } else if (word.fullStatus === "skipped") {
+              p.style(Sel.wordChars(wordIndex, 0, 999), "#9CA3AF", {
+                layer: LAYER.HIGHLIGHT,
               });
             }
             const flag = flagsByWordKey.get(word.wordKey);

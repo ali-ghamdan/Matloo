@@ -125,6 +125,7 @@ export interface TasmeeSummaryAyah {
     readonly textUthmani: string;
     readonly expectedTokenIds: readonly number[];
     readonly status: LiveWordStatus | "unrecited";
+    readonly fullStatus?: WordStatus;
     readonly startMs?: number;
     readonly endMs?: number;
   }[];
@@ -136,6 +137,9 @@ export interface TasmeeSessionSummary {
   readonly totalWords: number;
   readonly mistakesCount: number;
   readonly peeksCount: number;
+  readonly selfCorrectedCount?: number;
+  readonly skippedCount?: number;
+  readonly accuracyPercent?: number;
   readonly flags: readonly TasmeeFlagItem[];
   readonly ayahs: readonly TasmeeSummaryAyah[];
   readonly audioUrl?: string | null;
