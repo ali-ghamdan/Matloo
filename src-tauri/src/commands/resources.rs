@@ -79,32 +79,51 @@ pub struct Manifest {
     pub resources: Vec<ManifestResource>,
 }
 
+fn deserialize_version_u32<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    match val {
+        serde_json::Value::Number(n) => Ok(n.as_u64().unwrap_or(0) as u32),
+        serde_json::Value::String(_) => Ok(0),
+        _ => Ok(0),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManifestResource {
     pub id: String,
     #[serde(rename = "type")]
     pub resource_type: String,
-    pub name_ar: String,
+    #[serde(alias = "name_ar")]
+    pub name: String,
+    #[serde(default, alias = "description_ar")]
+    pub description: String,
+    pub version: u32,
     #[serde(default)]
-    pub description_ar: String,
-    pub version: String,
+    pub upgrade_note: Option<String>,
     #[serde(default)]
-    pub archive: bool,
-    #[serde(default)]
-    pub archive_url: Option<String>,
-    #[serde(default)]
-    pub archive_sha256: Option<String>,
-    #[serde(default)]
-    pub archive_size: Option<u64>,
+    pub metadata: Option<serde_json::Value>,
     pub files: Vec<ManifestFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ManifestFile {
     pub name: String,
-    pub download_url: String,
+    #[serde(default)]
+    pub archive: bool,
+    #[serde(alias = "download_url")]
+    pub url: String,
     pub sha256: String,
     pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct LocalVerifiedFile {
+    pub(crate) name: String,
+    pub(crate) sha256: String,
+    pub(crate) size: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,11 +131,17 @@ pub(crate) struct LocalResourceReceipt {
     pub(crate) id: String,
     #[serde(rename = "type")]
     pub(crate) resource_type: String,
-    pub(crate) name_ar: String,
+    #[serde(alias = "name_ar")]
+    pub(crate) name: String,
+    #[serde(default, alias = "description_ar")]
+    pub(crate) description: String,
+    #[serde(deserialize_with = "deserialize_version_u32")]
+    pub(crate) version: u32,
     #[serde(default)]
-    pub(crate) description_ar: String,
-    pub(crate) version: String,
+    pub(crate) metadata: Option<serde_json::Value>,
     pub(crate) files: Vec<ManifestFile>,
+    #[serde(default)]
+    pub(crate) extracted_files: Vec<LocalVerifiedFile>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,19 +159,17 @@ pub struct ResourceStatusDto {
     pub id: String,
     #[serde(rename = "type")]
     pub resource_type: String,
-    pub name_ar: String,
-    pub description_ar: String,
-    pub version: String,
-    pub installed_version: Option<String>,
-    pub archive: bool,
+    pub name: String,
+    pub description: String,
+    pub version: u32,
+    pub installed_version: Option<u32>,
+    pub upgrade_note: Option<String>,
+    pub metadata: Option<serde_json::Value>,
     pub total_size: u64,
     pub bytes_on_disk: u64,
     pub status: ResourceInstallStatus,
     pub has_tajweed_sidecars: bool,
     pub files: Vec<ManifestFile>,
-    pub archive_url: Option<String>,
-    pub archive_sha256: Option<String>,
-    pub archive_size: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -271,6 +294,37 @@ pub(crate) fn verify_file_list(base_dir: &Path, files: &[ManifestFile]) -> Resul
     Ok(true)
 }
 
+fn verify_extracted_files(base_dir: &Path, files: &[LocalVerifiedFile]) -> Result<bool, AppError> {
+    if files.is_empty() {
+        return Ok(false);
+    }
+    for file in files {
+        let path = resolve_safe_relative_path(base_dir, &file.name)?;
+        if !path.is_file() {
+            return Ok(false);
+        }
+        let actual = compute_file_sha256(&path)?;
+        if !actual.eq_ignore_ascii_case(&file.sha256) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn verify_receipt_on_disk(base_dir: &Path, receipt: &LocalResourceReceipt) -> Result<bool, AppError> {
+    if !receipt.extracted_files.is_empty() {
+        return verify_extracted_files(base_dir, &receipt.extracted_files);
+    }
+    verify_file_list(base_dir, &receipt.files)
+}
+
+fn manifest_files_match(a: &[ManifestFile], b: &[ManifestFile]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.name == y.name && x.archive == y.archive && x.size == y.size && x.sha256.eq_ignore_ascii_case(&y.sha256)
+        })
+}
+
 pub(crate) fn read_receipt(dir: &Path) -> Option<LocalResourceReceipt> {
     let receipt_path = dir.join(RECEIPT_FILENAME);
     let raw = fs::read_to_string(receipt_path).ok()?;
@@ -285,30 +339,27 @@ pub fn evaluate_resource_status(
     let total_size: u64 = resource.files.iter().map(|f| f.size).sum();
     let bytes_on_disk = dir_size_bytes(&dir);
 
-    let mut installed_version: Option<String> = None;
+    let mut installed_version: Option<u32> = None;
+    let all_plain = resource.files.iter().all(|f| !f.archive);
     let status = if !dir.exists() || !dir_has_any_entries(&dir) {
         ResourceInstallStatus::NotDownloaded
     } else if let Some(receipt) = read_receipt(&dir) {
-        let receipt_files_valid = verify_file_list(&dir, &receipt.files).unwrap_or(false);
+        let receipt_files_valid = verify_receipt_on_disk(&dir, &receipt).unwrap_or(false);
         if receipt_files_valid {
-            installed_version = Some(receipt.version.clone());
-            let manifest_files_valid =
-                receipt.version == resource.version && verify_file_list(&dir, &resource.files).unwrap_or(false);
-            if manifest_files_valid {
+            installed_version = Some(receipt.version);
+            if receipt.version == resource.version && manifest_files_match(&receipt.files, &resource.files) {
                 ResourceInstallStatus::Verified
-            } else if receipt.version != resource.version {
-                ResourceInstallStatus::UpdateAvailable
             } else {
-                ResourceInstallStatus::Incomplete
+                ResourceInstallStatus::UpdateAvailable
             }
-        } else if verify_file_list(&dir, &resource.files).unwrap_or(false) {
-            installed_version = Some(resource.version.clone());
+        } else if all_plain && verify_file_list(&dir, &resource.files).unwrap_or(false) {
+            installed_version = Some(resource.version);
             ResourceInstallStatus::Verified
         } else {
             ResourceInstallStatus::Incomplete
         }
-    } else if verify_file_list(&dir, &resource.files).unwrap_or(false) {
-        installed_version = Some(resource.version.clone());
+    } else if all_plain && verify_file_list(&dir, &resource.files).unwrap_or(false) {
+        installed_version = Some(resource.version);
         ResourceInstallStatus::Verified
     } else {
         ResourceInstallStatus::Incomplete
@@ -317,19 +368,17 @@ pub fn evaluate_resource_status(
     Ok(ResourceStatusDto {
         id: resource.id.clone(),
         resource_type: resource.resource_type.clone(),
-        name_ar: resource.name_ar.clone(),
-        description_ar: resource.description_ar.clone(),
-        version: resource.version.clone(),
+        name: resource.name.clone(),
+        description: resource.description.clone(),
+        version: resource.version,
         installed_version,
-        archive: resource.archive,
+        upgrade_note: resource.upgrade_note.clone(),
+        metadata: resource.metadata.clone(),
         total_size,
         bytes_on_disk,
         status,
         has_tajweed_sidecars: resource.resource_type == "mushaf" && has_mushaf_tajweed_sidecars(&dir),
         files: resource.files.clone(),
-        archive_url: resource.archive_url.clone(),
-        archive_sha256: resource.archive_sha256.clone(),
-        archive_size: resource.archive_size,
     })
 }
 
@@ -350,7 +399,7 @@ pub fn scan_local_resources_offline(resources_root: &Path) -> Result<Vec<Resourc
                 continue;
             }
             if let Some(receipt) = read_receipt(&id_path) {
-                let valid = verify_file_list(&id_path, &receipt.files).unwrap_or(false);
+                let valid = verify_receipt_on_disk(&id_path, &receipt).unwrap_or(false);
                 let total_size = receipt.files.iter().map(|f| f.size).sum();
                 let bytes_on_disk = dir_size_bytes(&id_path);
                 let has_tajweed_sidecars =
@@ -358,11 +407,12 @@ pub fn scan_local_resources_offline(resources_root: &Path) -> Result<Vec<Resourc
                 results.push(ResourceStatusDto {
                     id: receipt.id,
                     resource_type: receipt.resource_type,
-                    name_ar: receipt.name_ar,
-                    description_ar: receipt.description_ar,
-                    version: receipt.version.clone(),
+                    name: receipt.name,
+                    description: receipt.description,
+                    version: receipt.version,
                     installed_version: if valid { Some(receipt.version) } else { None },
-                    archive: false,
+                    upgrade_note: None,
+                    metadata: receipt.metadata,
                     total_size,
                     bytes_on_disk,
                     status: if valid {
@@ -372,9 +422,6 @@ pub fn scan_local_resources_offline(resources_root: &Path) -> Result<Vec<Resourc
                     },
                     has_tajweed_sidecars,
                     files: receipt.files,
-                    archive_url: None,
-                    archive_sha256: None,
-                    archive_size: None,
                 });
             }
         }
@@ -392,13 +439,17 @@ fn is_verified_mushaf(resources_root: &Path, mushaf_id: &str) -> Result<bool, Ap
     let Some(receipt) = read_receipt(&dir) else {
         return Ok(false);
     };
-    verify_file_list(&dir, &receipt.files)
+    verify_receipt_on_disk(&dir, &receipt)
 }
 
-pub fn extract_zip_archive(archive_path: &Path, target_dir: &Path) -> Result<(), AppError> {
+pub(crate) fn extract_zip_archive(
+    archive_path: &Path,
+    target_dir: &Path,
+) -> Result<Vec<LocalVerifiedFile>, AppError> {
     let file = File::open(archive_path)?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| AppError::Validation(format!("invalid zip archive: {e}")))?;
+    let mut extracted = Vec::new();
 
     for i in 0..archive.len() {
         let mut entry = archive
@@ -409,7 +460,7 @@ pub fn extract_zip_archive(archive_path: &Path, target_dir: &Path) -> Result<(),
                 "zip archive contains unsafe path traversal".to_string(),
             ));
         };
-        let out_path = target_dir.join(enclosed);
+        let out_path = target_dir.join(&enclosed);
         if entry.is_dir() {
             fs::create_dir_all(&out_path)?;
         } else {
@@ -418,10 +469,17 @@ pub fn extract_zip_archive(archive_path: &Path, target_dir: &Path) -> Result<(),
             }
             let mut out_file = File::create(&out_path)?;
             io::copy(&mut entry, &mut out_file)?;
+            let sha256 = compute_file_sha256(&out_path)?;
+            let size = fs::metadata(&out_path)?.len();
+            extracted.push(LocalVerifiedFile {
+                name: enclosed.to_string_lossy().replace('\\', "/"),
+                sha256,
+                size,
+            });
         }
     }
 
-    Ok(())
+    Ok(extracted)
 }
 
 async fn download_single_file_with_resume<F>(
@@ -594,7 +652,7 @@ pub async fn download_resource(
     let token = registry.register(&key)?;
 
     let is_update = read_receipt(&target_dir)
-        .map(|r| r.version != resource.version)
+        .map(|r| r.version != resource.version || !manifest_files_match(&r.files, &resource.files))
         .unwrap_or(false);
     let staging_base = if is_update {
         target_dir.join(UPDATE_STAGING_DIR)
@@ -604,42 +662,46 @@ pub async fn download_resource(
 
     let client = reqwest::Client::new();
     let total_files = resource.files.len().max(1);
-    let total_bytes: u64 = if resource.archive {
-        resource
-            .archive_size
-            .unwrap_or_else(|| resource.files.iter().map(|f| f.size).sum())
-    } else {
-        resource.files.iter().map(|f| f.size).sum()
-    };
+    let total_bytes: u64 = resource.files.iter().map(|f| f.size).sum();
 
     let result: Result<(), AppError> = async {
         tokio::fs::create_dir_all(&staging_base).await?;
+        let mut completed_bytes = 0u64;
+        let mut staged_paths: Vec<String> = Vec::new();
+        let mut extracted_files: Vec<LocalVerifiedFile> = Vec::new();
 
-        if resource.archive {
-            let archive_url = resource.archive_url.as_deref().ok_or_else(|| {
-                AppError::Validation("archive resource missing archive_url".to_string())
-            })?;
-            let archive_sha = resource.archive_sha256.as_deref().ok_or_else(|| {
-                AppError::Validation("archive resource missing archive_sha256".to_string())
-            })?;
-            let archive_part = staging_base.join(format!("archive.zip{PART_SUFFIX}"));
+        for (idx, file) in resource.files.iter().enumerate() {
+            let final_path = resolve_safe_relative_path(&staging_base, &file.name)?;
+            if !file.archive
+                && final_path.is_file()
+                && compute_file_sha256(&final_path)
+                    .map(|h| h.eq_ignore_ascii_case(&file.sha256))
+                    .unwrap_or(false)
+            {
+                completed_bytes = completed_bytes.saturating_add(file.size);
+                staged_paths.push(file.name.clone());
+                continue;
+            }
+
+            let part_path = PathBuf::from(format!("{}{PART_SUFFIX}", final_path.display()));
+            let base_bytes = completed_bytes;
 
             download_single_file_with_resume(
                 &client,
-                archive_url,
-                &archive_part,
-                archive_sha,
+                &file.url,
+                &part_path,
+                &file.sha256,
                 &token,
-                |downloaded| {
+                |file_downloaded| {
                     let _ = app.emit(
                         PROGRESS_EVENT_NAME,
                         ResourceDownloadProgress {
                             resource_id: resource.id.clone(),
                             resource_type: resource.resource_type.clone(),
-                            file_name: "archive.zip".to_string(),
-                            file_index: 0,
-                            total_files: 1,
-                            bytes_downloaded: downloaded,
+                            file_name: file.name.clone(),
+                            file_index: idx,
+                            total_files,
+                            bytes_downloaded: base_bytes.saturating_add(file_downloaded),
                             total_bytes,
                             state: "downloading".to_string(),
                         },
@@ -648,69 +710,38 @@ pub async fn download_resource(
             )
             .await?;
 
-            extract_zip_archive(&archive_part, &staging_base)?;
-            let _ = fs::remove_file(&archive_part);
-
-            if !verify_file_list(&staging_base, &resource.files)? {
-                return Err(AppError::Validation(
-                    "extracted archive files failed SHA-256 verification".to_string(),
-                ));
-            }
-        } else {
-            let mut completed_bytes = 0u64;
-            for (idx, file) in resource.files.iter().enumerate() {
-                let final_path = resolve_safe_relative_path(&staging_base, &file.name)?;
-                if final_path.is_file()
-                    && compute_file_sha256(&final_path)
-                        .map(|h| h.eq_ignore_ascii_case(&file.sha256))
-                        .unwrap_or(false)
-                {
-                    completed_bytes = completed_bytes.saturating_add(file.size);
-                    continue;
+            if file.archive {
+                let extracted = extract_zip_archive(&part_path, &staging_base)?;
+                let _ = fs::remove_file(&part_path);
+                for item in extracted {
+                    staged_paths.push(item.name.clone());
+                    extracted_files.push(item);
                 }
-
-                let part_path = PathBuf::from(format!("{}{PART_SUFFIX}", final_path.display()));
-                let base_bytes = completed_bytes;
-
-                download_single_file_with_resume(
-                    &client,
-                    &file.download_url,
-                    &part_path,
-                    &file.sha256,
-                    &token,
-                    |file_downloaded| {
-                        let _ = app.emit(
-                            PROGRESS_EVENT_NAME,
-                            ResourceDownloadProgress {
-                                resource_id: resource.id.clone(),
-                                resource_type: resource.resource_type.clone(),
-                                file_name: file.name.clone(),
-                                file_index: idx,
-                                total_files,
-                                bytes_downloaded: base_bytes.saturating_add(file_downloaded),
-                                total_bytes,
-                                state: "downloading".to_string(),
-                            },
-                        );
-                    },
-                )
-                .await?;
-
+            } else {
+                if let Some(parent) = final_path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
                 fs::rename(&part_path, &final_path)?;
-                completed_bytes = completed_bytes.saturating_add(file.size);
+                staged_paths.push(file.name.clone());
             }
+            completed_bytes = completed_bytes.saturating_add(file.size);
         }
 
         if is_update {
             let old_files: HashSet<String> = read_receipt(&target_dir)
-                .map(|r| r.files.into_iter().map(|f| f.name).collect())
+                .map(|r| {
+                    if !r.extracted_files.is_empty() {
+                        r.extracted_files.into_iter().map(|f| f.name).collect()
+                    } else {
+                        r.files.into_iter().map(|f| f.name).collect()
+                    }
+                })
                 .unwrap_or_default();
-            let new_files: HashSet<String> =
-                resource.files.iter().map(|f| f.name.clone()).collect();
+            let new_files: HashSet<String> = staged_paths.iter().cloned().collect();
 
-            for file in &resource.files {
-                let src = resolve_safe_relative_path(&staging_base, &file.name)?;
-                let dst = resolve_safe_relative_path(&target_dir, &file.name)?;
+            for rel in &staged_paths {
+                let src = resolve_safe_relative_path(&staging_base, rel)?;
+                let dst = resolve_safe_relative_path(&target_dir, rel)?;
                 if let Some(parent) = dst.parent() {
                     fs::create_dir_all(parent)?;
                 }
@@ -728,10 +759,12 @@ pub async fn download_resource(
         let receipt = LocalResourceReceipt {
             id: resource.id.clone(),
             resource_type: resource.resource_type.clone(),
-            name_ar: resource.name_ar.clone(),
-            description_ar: resource.description_ar.clone(),
-            version: resource.version.clone(),
+            name: resource.name.clone(),
+            description: resource.description.clone(),
+            version: resource.version,
+            metadata: resource.metadata.clone(),
             files: resource.files.clone(),
+            extracted_files,
         };
         let receipt_json = serde_json::to_string_pretty(&receipt)?;
         let receipt_tmp = target_dir.join(format!("{RECEIPT_FILENAME}.tmp"));
@@ -958,16 +991,15 @@ mod tests {
         let resource_v1 = ManifestResource {
             id: "warsh_madani".to_string(),
             resource_type: "mushaf".to_string(),
-            name_ar: "مصحف ورش".to_string(),
-            description_ar: String::new(),
-            version: "1.0.0".to_string(),
-            archive: false,
-            archive_url: None,
-            archive_sha256: None,
-            archive_size: None,
+            name: "مصحف ورش".to_string(),
+            description: String::new(),
+            version: 1,
+            upgrade_note: None,
+            metadata: None,
             files: vec![ManifestFile {
                 name: "001.qvp".to_string(),
-                download_url: "https://example.com/001.qvp".to_string(),
+                archive: false,
+                url: "https://example.com/001.qvp".to_string(),
                 sha256: hash.clone(),
                 size: payload.len() as u64,
             }],
@@ -989,10 +1021,12 @@ mod tests {
         let receipt = LocalResourceReceipt {
             id: resource_v1.id.clone(),
             resource_type: resource_v1.resource_type.clone(),
-            name_ar: resource_v1.name_ar.clone(),
-            description_ar: String::new(),
-            version: "1.0.0".to_string(),
+            name: resource_v1.name.clone(),
+            description: String::new(),
+            version: 1,
+            metadata: None,
             files: resource_v1.files.clone(),
+            extracted_files: Vec::new(),
         };
         fs::write(
             dir.join(RECEIPT_FILENAME),
@@ -1001,15 +1035,17 @@ mod tests {
         .expect("write receipt");
         let s2 = evaluate_resource_status(&root, &resource_v1).expect("eval verified");
         assert_eq!(s2.status, ResourceInstallStatus::Verified);
-        assert_eq!(s2.installed_version.as_deref(), Some("1.0.0"));
+        assert_eq!(s2.installed_version, Some(1));
         assert!(!s2.has_tajweed_sidecars);
 
         // 4. Newer manifest version -> UpdateAvailable
         let mut resource_v2 = resource_v1.clone();
-        resource_v2.version = "1.1.0".to_string();
+        resource_v2.version = 2;
+        resource_v2.upgrade_note = Some("اضافة مميزة التجويد.".to_string());
         let s3 = evaluate_resource_status(&root, &resource_v2).expect("eval update");
         assert_eq!(s3.status, ResourceInstallStatus::UpdateAvailable);
-        assert_eq!(s3.installed_version.as_deref(), Some("1.0.0"));
+        assert_eq!(s3.installed_version, Some(1));
+        assert_eq!(s3.upgrade_note.as_deref(), Some("اضافة مميزة التجويد."));
 
         // 5. Offline scan discovers verified resource
         let offline = scan_local_resources_offline(&root).expect("offline scan");
@@ -1028,7 +1064,8 @@ mod tests {
         let qvl = b"QVL1";
         let file = |name: &str, data: &[u8]| ManifestFile {
             name: name.to_string(),
-            download_url: format!("https://example.com/{name}"),
+            archive: false,
+            url: format!("https://example.com/{name}"),
             sha256: sha256_bytes(data),
             size: data.len() as u64,
         };
@@ -1040,22 +1077,22 @@ mod tests {
         let resource_v114 = ManifestResource {
             id: "warsh_madani".to_string(),
             resource_type: "mushaf".to_string(),
-            name_ar: "مصحف ورش".to_string(),
-            description_ar: String::new(),
-            version: "1.1.4".to_string(),
-            archive: false,
-            archive_url: None,
-            archive_sha256: None,
-            archive_size: None,
+            name: "مصحف ورش".to_string(),
+            description: String::new(),
+            version: 1,
+            upgrade_note: None,
+            metadata: None,
             files: vec![file("001.qvp", qvp)],
         };
         let receipt_v114 = LocalResourceReceipt {
             id: resource_v114.id.clone(),
             resource_type: resource_v114.resource_type.clone(),
-            name_ar: resource_v114.name_ar.clone(),
-            description_ar: String::new(),
-            version: "1.1.4".to_string(),
+            name: resource_v114.name.clone(),
+            description: String::new(),
+            version: 1,
+            metadata: None,
             files: resource_v114.files.clone(),
+            extracted_files: Vec::new(),
         };
         fs::write(
             dir.join(RECEIPT_FILENAME),
@@ -1068,7 +1105,7 @@ mod tests {
         assert!(!s_old.has_tajweed_sidecars);
 
         let mut resource_v120 = resource_v114.clone();
-        resource_v120.version = "1.2.0".to_string();
+        resource_v120.version = 2;
         resource_v120.files = vec![
             file("001.qvp", qvp),
             file("words/001.words.json", words),
@@ -1083,7 +1120,7 @@ mod tests {
         fs::write(dir.join("words/001.words.json"), words).expect("write words");
         fs::write(dir.join("letters/001.qvl"), qvl).expect("write qvl");
         let receipt_v120 = LocalResourceReceipt {
-            version: "1.2.0".to_string(),
+            version: 2,
             files: resource_v120.files.clone(),
             ..receipt_v114
         };
@@ -1148,6 +1185,78 @@ mod tests {
         let err = read_resource_sidecar_bytes(&root, "warsh_madani", "letters", "001.qvl")
             .expect_err("missing qvl should return NotFound");
         assert!(matches!(err, AppError::NotFound(_)));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn evaluate_archive_resource_and_legacy_receipt_upgrade() {
+        let root = temp_test_dir("archive-legacy");
+        let dir = resource_dir(&root, "mushaf", "douri_madani").expect("dir");
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("001.qvp"), b"page1").expect("write qvp");
+
+        // Legacy .resource.json from v1.2.0 schema deserializes cleanly and triggers UpdateAvailable.
+        let legacy_json = serde_json::json!({
+            "id": "douri_madani",
+            "type": "mushaf",
+            "name_ar": "الدوري عن أبي عمرو",
+            "description_ar": "وصف",
+            "version": "1.2.0",
+            "files": [{
+                "name": "001.qvp",
+                "download_url": "https://example.com/001.qvp",
+                "sha256": sha256_bytes(b"page1"),
+                "size": 5
+            }]
+        });
+        fs::write(dir.join(RECEIPT_FILENAME), legacy_json.to_string()).expect("write legacy");
+
+        let archive_resource = ManifestResource {
+            id: "douri_madani".to_string(),
+            resource_type: "mushaf".to_string(),
+            name: "الدوري عن أبي عمرو".to_string(),
+            description: "وصف".to_string(),
+            version: 3,
+            upgrade_note: Some("اضافة مميزة التجويد.".to_string()),
+            metadata: Some(serde_json::json!({ "preview_url": "https://example.com/preview.webp" })),
+            files: vec![ManifestFile {
+                name: "douri_madani.zip".to_string(),
+                archive: true,
+                url: "https://example.com/douri_madani.zip".to_string(),
+                sha256: sha256_bytes(b"zip-bytes"),
+                size: 99999,
+            }],
+        };
+
+        let s_legacy = evaluate_resource_status(&root, &archive_resource).expect("eval legacy");
+        assert_eq!(s_legacy.status, ResourceInstallStatus::UpdateAvailable);
+        assert_eq!(s_legacy.installed_version, Some(0));
+        assert_eq!(s_legacy.upgrade_note.as_deref(), Some("اضافة مميزة التجويد."));
+
+        // Extracted archive receipt matches archive sha256 + version -> Verified.
+        let receipt = LocalResourceReceipt {
+            id: "douri_madani".to_string(),
+            resource_type: "mushaf".to_string(),
+            name: "الدوري عن أبي عمرو".to_string(),
+            description: "وصف".to_string(),
+            version: 3,
+            metadata: archive_resource.metadata.clone(),
+            files: archive_resource.files.clone(),
+            extracted_files: vec![LocalVerifiedFile {
+                name: "001.qvp".to_string(),
+                sha256: sha256_bytes(b"page1"),
+                size: 5,
+            }],
+        };
+        fs::write(
+            dir.join(RECEIPT_FILENAME),
+            serde_json::to_string(&receipt).expect("serialize"),
+        )
+        .expect("write receipt");
+        let s_verified = evaluate_resource_status(&root, &archive_resource).expect("eval verified");
+        assert_eq!(s_verified.status, ResourceInstallStatus::Verified);
+        assert_eq!(s_verified.installed_version, Some(3));
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -482,7 +482,8 @@ export type ResourceInstallStatus =
 
 export interface ManifestFile {
   name: string;
-  download_url: string;
+  archive: boolean;
+  url: string;
   sha256: string;
   size: number;
 }
@@ -490,32 +491,28 @@ export interface ManifestFile {
 export interface ManifestResource {
   id: string;
   type: string;
-  name_ar: string;
-  description_ar: string;
-  version: string;
-  archive: boolean;
-  archive_url?: string | null;
-  archive_sha256?: string | null;
-  archive_size?: number | null;
+  name: string;
+  description: string;
+  version: number;
+  upgrade_note?: string | null;
+  metadata?: Record<string, unknown> | null;
   files: ManifestFile[];
 }
 
 export interface ResourceStatusDto {
   id: string;
   type: string;
-  nameAr: string;
-  descriptionAr: string;
-  version: string;
-  installedVersion: string | null;
-  archive: boolean;
+  name: string;
+  description: string;
+  version: number;
+  installedVersion: number | null;
+  upgradeNote: string | null;
+  metadata: Record<string, unknown> | null;
   totalSize: number;
   bytesOnDisk: number;
   status: ResourceInstallStatus;
   hasTajweedSidecars: boolean;
   files: ManifestFile[];
-  archiveUrl: string | null;
-  archiveSha256: string | null;
-  archiveSize: number | null;
 }
 
 export interface ResourceDownloadProgress {

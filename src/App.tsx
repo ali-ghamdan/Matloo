@@ -141,7 +141,7 @@ function App() {
             (r.status === "verified" || r.status === "update_available") &&
             r.id !== DEFAULT_HAFS_OPTION.id,
         )
-        .map((r) => ({ id: r.id, nameAr: r.nameAr }));
+        .map((r) => ({ id: r.id, nameAr: r.name }));
       setInstalledMushafs([DEFAULT_HAFS_OPTION, ...verifiedMushafs]);
     } catch {
       // Keep bundled hafs option on inspection failure.

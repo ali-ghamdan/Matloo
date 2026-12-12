@@ -97,13 +97,11 @@ function toManifestResource(dto: ResourceStatusDto): ManifestResource {
   return {
     id: dto.id,
     type: dto.type,
-    name_ar: dto.nameAr,
-    description_ar: dto.descriptionAr,
+    name: dto.name,
+    description: dto.description,
     version: dto.version,
-    archive: dto.archive,
-    archive_url: dto.archiveUrl,
-    archive_sha256: dto.archiveSha256,
-    archive_size: dto.archiveSize,
+    upgrade_note: dto.upgradeNote,
+    metadata: dto.metadata,
     files: dto.files,
   };
 }
@@ -269,8 +267,8 @@ export function ResourcesDialog({
       if (!rawQuery) {
         return true;
       }
-      const normalizedName = normalizeArabicFilter(item.nameAr);
-      const normalizedDesc = normalizeArabicFilter(item.descriptionAr);
+      const normalizedName = normalizeArabicFilter(item.name);
+      const normalizedDesc = normalizeArabicFilter(item.description);
       return (
         (normalizedQuery.length > 0 &&
           (normalizedName.includes(normalizedQuery) ||
@@ -470,7 +468,7 @@ export function ResourcesDialog({
                   <div className="flex flex-col gap-0.5">
                     <div className="flex items-center gap-2">
                       <span className="text-[0.9375rem] font-medium text-foreground">
-                        {item.nameAr}
+                        {item.name}
                       </span>
                       {isActiveMushaf && (
                         <span className="flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[0.75rem] font-medium text-primary">
@@ -479,9 +477,9 @@ export function ResourcesDialog({
                         </span>
                       )}
                     </div>
-                    {item.descriptionAr && (
+                    {item.description && (
                       <p className="text-[0.8125rem] text-muted-foreground">
-                        {item.descriptionAr}
+                        {item.description}
                       </p>
                     )}
                     <p className="text-[0.75rem] tabular-nums text-muted-foreground">
@@ -489,11 +487,19 @@ export function ResourcesDialog({
                       {item.bytesOnDisk > 0 &&
                         ` · على القرص: ${formatBytesAr(item.bytesOnDisk)}`}
                     </p>
-                    {item.type === "mushaf" &&
-                      item.status === "update_available" &&
-                      !item.hasTajweedSidecars && (
+                    {typeof item.metadata?.preview_url === "string" &&
+                      item.metadata.preview_url.trim().length > 0 && (
+                        <img
+                          src={item.metadata.preview_url}
+                          alt={item.name}
+                          loading="lazy"
+                          className="mt-1.5 h-24 w-auto rounded border border-border object-cover"
+                        />
+                      )}
+                    {item.status === "update_available" &&
+                      (item.upgradeNote || (item.type === "mushaf" && !item.hasTajweedSidecars)) && (
                         <p className="text-xs text-amber-400/90 mt-1">
-                          يتوفر تحديث يتضمن بيانات التجويد الملوّن
+                          {item.upgradeNote || "يتوفر تحديث يتضمن بيانات التجويد الملوّن"}
                         </p>
                       )}
                   </div>
@@ -544,7 +550,7 @@ export function ResourcesDialog({
                           size="icon-sm"
                           disabled={isBusy}
                           onClick={() => void handleDelete(item)}
-                          aria-label={`حذف ${item.nameAr}`}
+                          aria-label={`حذف ${item.name}`}
                           className="text-muted-foreground hover:text-destructive"
                         >
                           <Trash2Icon className="size-3.5" />
@@ -583,7 +589,7 @@ export function ResourcesDialog({
                           size="icon-sm"
                           disabled={isBusy}
                           onClick={() => void handleDelete(item)}
-                          aria-label={`حذف ${item.nameAr}`}
+                          aria-label={`حذف ${item.name}`}
                           className="text-muted-foreground hover:text-destructive"
                         >
                           <Trash2Icon className="size-3.5" />
@@ -607,7 +613,7 @@ export function ResourcesDialog({
                           size="icon-sm"
                           disabled={isBusy}
                           onClick={() => void handleCancel(item)}
-                          aria-label={`إلغاء وحذف الملفات الجزئية لـ ${item.nameAr}`}
+                          aria-label={`إلغاء وحذف الملفات الجزئية لـ ${item.name}`}
                           className="text-muted-foreground hover:text-destructive"
                         >
                           <Trash2Icon className="size-3.5" />

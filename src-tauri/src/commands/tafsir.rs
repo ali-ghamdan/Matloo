@@ -158,18 +158,18 @@ pub fn list_installed_tafsirs_in_root(root: &Path) -> Result<Vec<InstalledTafsir
         let name_ar = book_meta
             .name
             .filter(|s| !s.trim().is_empty())
-            .or_else(|| receipt.as_ref().map(|r| r.name_ar.clone()))
+            .or_else(|| receipt.as_ref().map(|r| r.name.clone()))
             .unwrap_or_else(|| id.clone());
         let description_ar = receipt
             .as_ref()
-            .map(|r| r.description_ar.clone())
+            .map(|r| r.description.clone())
             .filter(|s| !s.trim().is_empty())
             .or(book_meta.description)
             .unwrap_or_default();
         let version = receipt
             .as_ref()
-            .map(|r| r.version.clone())
-            .unwrap_or_else(|| "1.0.0".to_string());
+            .map(|r| r.version.to_string())
+            .unwrap_or_else(|| "1".to_string());
 
         items.push(InstalledTafsirDto {
             id,
@@ -321,7 +321,7 @@ pub fn get_ayah_tafsir(
     let dir = resource_dir(&root, "tafsir", trimmed)?;
     let sqlite_path = resolve_tafsir_sqlite_path(&dir, trimmed)?;
     let fallback_name = read_receipt(&dir)
-        .map(|r| r.name_ar)
+        .map(|r| r.name)
         .unwrap_or_else(|| trimmed.to_string());
 
     get_ayah_tafsir_from_path(&sqlite_path, trimmed, &fallback_name, surah, ayah)
