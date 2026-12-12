@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -139,9 +139,12 @@ export function RecitationsResourceTab({
   isOffline,
   currentSurah,
 }: RecitationsResourceTabProps) {
-  const [recitations, setRecitations] = useState<CachedRecitationDto[]>([]);
+  const [recitationsState, setRecitationsState] = useState<{
+    loaded: boolean;
+    items: CachedRecitationDto[];
+    error: string | null;
+  }>({ loaded: false, items: [], error: null });
   const [offline, setOffline] = useState<OfflineRecitationDto[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [reciterFilter, setReciterFilter] = useState<ReciterFilter>("all");
@@ -167,7 +170,10 @@ export function RecitationsResourceTab({
     tier: AudioQualityTier;
   } | null>(null);
 
-  const loadedRef = useRef(false);
+  const recitations = recitationsState.items;
+  const isLoadingRecitations =
+    active && isTauri() && !recitationsState.loaded && !recitationsState.error;
+  const recitationsError = recitationsState.error;
 
   const loadSurahStatuses = useCallback(
     async (recitationCode: string, tier: AudioQualityTier) => {
@@ -197,48 +203,57 @@ export function RecitationsResourceTab({
     }
   }, []);
 
-  useEffect(() => {
-    if (!active || !isTauri()) return;
+  const retryLoadRecitations = useCallback(async () => {
+    if (!isTauri()) return;
+    setRecitationsState((prev) => ({ loaded: false, items: prev.items, error: null }));
+    try {
+      const items = await audioListRecitations();
+      setRecitationsState({ loaded: true, items, error: null });
+    } catch {
+      setRecitationsState((prev) => ({
+        loaded: true,
+        items: prev.items,
+        error: "تعذّر تحميل قائمة القراء.",
+      }));
+    }
+  }, []);
 
+  useEffect(() => {
+    if (!active || !isTauri()) {
+      return;
+    }
     let cancelled = false;
+
     audioListOfflineRecitations()
       .then((rows) => {
         if (!cancelled) {
           setOffline(rows);
         }
       })
-      .catch(() => {
-        // Ignore initial load error; user can retry via actions.
-      });
+      .catch(() => {});
 
-    if (loadedRef.current) {
-      return () => {
-        cancelled = true;
-      };
+    if (!recitationsState.loaded) {
+      audioListRecitations()
+        .then((items) => {
+          if (!cancelled) {
+            setRecitationsState({ loaded: true, items, error: null });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setRecitationsState((prev) => ({
+              loaded: true,
+              items: prev.items,
+              error: "تعذّر تحميل قائمة القراء.",
+            }));
+          }
+        });
     }
-    loadedRef.current = true;
-
-    void audioListRecitations()
-      .then((items) => {
-        if (!cancelled) {
-          setRecitations(items);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setErrorMessage("تعذّر تحميل قائمة التلاوات.");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      });
 
     return () => {
       cancelled = true;
     };
-  }, [active]);
+  }, [active, recitationsState.loaded]);
 
   const offlineByKey = useMemo(() => {
     const map = new Map<string, OfflineRecitationDto>();
@@ -396,11 +411,12 @@ export function RecitationsResourceTab({
     if (!isTauri()) return;
     try {
       const nextFav = await audioToggleFavoriteRecitation(code);
-      setRecitations((prev) =>
-        prev.map((item) =>
+      setRecitationsState((prev) => ({
+        ...prev,
+        items: prev.items.map((item) =>
           item.code === code ? { ...item, isFavorite: nextFav } : item,
         ),
-      );
+      }));
     } catch {
       // Ignore favorite toggle failures.
     }
@@ -550,19 +566,6 @@ export function RecitationsResourceTab({
     }
   };
 
-  if (isLoading && recitations.length === 0) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex flex-1 items-center justify-center gap-2 text-[0.8125rem] text-muted-foreground"
-      >
-        <Loader2Icon className="size-4 animate-spin" />
-        <span>جارٍ تحميل قائمة القراء والتلاوات...</span>
-      </div>
-    );
-  }
-
   const activeKey = activeReciter ? keyFor(activeReciter.code, activeTier) : "";
   const activeOffline = activeKey ? offlineByKey.get(activeKey) : undefined;
   const activeProgress = activeKey ? progress[activeKey] : undefined;
@@ -670,7 +673,33 @@ export function RecitationsResourceTab({
               aria-label="قائمة القراء"
               className="flex flex-col gap-1 p-2"
             >
-              {sortedAndFilteredReciters.length === 0 ? (
+              {isLoadingRecitations ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center justify-center gap-2 px-2 py-6 text-[0.8125rem] text-muted-foreground"
+                >
+                  <Loader2Icon className="size-4 animate-spin" />
+                  <span>جاري تحميل قائمة القراء...</span>
+                </div>
+              ) : recitationsError ? (
+                <div className="flex flex-col items-center gap-2 px-2 py-6 text-center">
+                  <p
+                    role="alert"
+                    className="text-[0.8125rem] text-destructive"
+                  >
+                    {recitationsError}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void retryLoadRecitations()}
+                  >
+                    إعادة المحاولة
+                  </Button>
+                </div>
+              ) : sortedAndFilteredReciters.length === 0 ? (
                 <p className="px-2 py-6 text-center text-[0.8125rem] text-muted-foreground">
                   لا يوجد قراء مطابقون للبحث.
                 </p>
