@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MushafResourceGrid } from "@/components/resources/MushafResourceGrid";
 import { RecitationsResourceTab } from "@/components/audio/RecitationsResourceTab";
 import { normalizeArabicFilter } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
@@ -127,6 +128,7 @@ export function ResourcesDialog({
 }: ResourcesDialogProps) {
   const [activeTab, setActiveTab] = useState<ResourceTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [tafsirFilter, setTafsirFilter] = useState<"all" | "installed" | "available">("all");
   const [resources, setResources] = useState<ResourceStatusDto[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -222,11 +224,12 @@ export function ResourcesDialog({
     wasOpenRef.current = true;
     setActiveTab(initialTab);
     setSearchQuery("");
-    void loadLocalCatalog();
+    setTafsirFilter("all");
+    void loadCatalog();
     if (tasmeeModelStatusRef.current === "idle") {
       onCheckTasmeeModelRef.current();
     }
-  }, [initialTab, loadLocalCatalog, open]);
+  }, [initialTab, loadCatalog, open]);
 
   useEffect(() => {
     if (!open || !isTauri()) {
@@ -278,12 +281,22 @@ export function ResourcesDialog({
     };
 
     for (const item of resources) {
-      if (!matchesQuery(item)) {
-        continue;
-      }
       if (item.type === "mushaf") {
         mushaf.push(item);
       } else if (item.type === "tafsir") {
+        if (!matchesQuery(item)) {
+          continue;
+        }
+        if (
+          tafsirFilter === "installed" &&
+          item.status !== "verified" &&
+          item.status !== "update_available"
+        ) {
+          continue;
+        }
+        if (tafsirFilter === "available" && item.status === "verified") {
+          continue;
+        }
         tafsir.push(item);
       } else if (item.type === "recitations") {
         recitations.push(item);
@@ -291,7 +304,7 @@ export function ResourcesDialog({
     }
 
     return { mushaf, tafsir, recitations };
-  }, [resources, searchQuery]);
+  }, [resources, searchQuery, tafsirFilter]);
 
   const handleDownload = useCallback(
     async (dto: ResourceStatusDto) => {
@@ -666,7 +679,7 @@ export function ResourcesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         dir="rtl"
-        className="flex h-[85vh] max-h-[85vh] flex-col gap-3 overflow-hidden text-start sm:max-w-[1080px]"
+        className="flex h-[90vh] max-h-[90vh] w-[94vw] flex-col gap-3 overflow-hidden text-start sm:max-w-[1240px]"
       >
         <DialogHeader className="shrink-0">
           <div className="flex items-center justify-between gap-2 pe-6">
@@ -746,41 +759,22 @@ export function ResourcesDialog({
             </TabsTrigger>
           </TabsList>
 
-          {activeTab !== "tasmee" && (
-            <div className="relative">
-              <SearchIcon
-                aria-hidden="true"
-                className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ابحث في هذا القسم..."
-                aria-label="ابحث في موارد هذا القسم"
-                className="h-8 ps-8 pe-8 text-sm"
-              />
-              {searchQuery && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="مسح البحث"
-                  className="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  <XIcon className="size-3.5" />
-                </Button>
-              )}
-            </div>
-          )}
-
           <TabsContent value="mushaf" className="mt-0 flex min-h-0 flex-1 flex-col">
-            {renderResourceList(
-              byCategory.mushaf,
-              "لا توجد روايات إضافية متاحة حالياً",
-              "عند توفر روايات إضافية في قائمة الموارد ستظهر هنا للتنزيل والتفعيل.",
-            )}
+            <MushafResourceGrid
+              items={byCategory.mushaf}
+              isLoading={isLoading}
+              isOffline={isOffline}
+              activeMushafId={activeMushafId}
+              activeDownloads={activeDownloads}
+              pausedKeys={pausedKeys}
+              busyKey={busyKey}
+              onDownload={(item) => void handleDownload(item)}
+              onPause={(item) => void handlePause(item)}
+              onCancel={(item) => void handleCancel(item)}
+              onDelete={(item) => void handleDelete(item)}
+              onActivateMushaf={onActivateMushaf}
+              formatBytesAr={formatBytesAr}
+            />
           </TabsContent>
 
           <TabsContent value="tasmee" className="mt-0 flex min-h-0 flex-1 flex-col">
@@ -851,7 +845,54 @@ export function ResourcesDialog({
             </div>
           </TabsContent>
 
-          <TabsContent value="tafsir" className="mt-0 flex min-h-0 flex-1 flex-col">
+          <TabsContent value="tafsir" className="mt-0 flex min-h-0 flex-1 flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[200px] flex-1">
+                <SearchIcon
+                  aria-hidden="true"
+                  className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="ابحث في كتب التفسير..."
+                  aria-label="ابحث في كتب التفسير"
+                  className="h-8 ps-8 pe-8 text-sm"
+                />
+                {searchQuery && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="مسح البحث"
+                    className="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <XIcon className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+              <div className="flex items-center gap-1" role="group" aria-label="تصفية كتب التفسير">
+                {(
+                  [
+                    { id: "all", label: "الكل" },
+                    { id: "installed", label: "المثبتة" },
+                    { id: "available", label: "المتاحة" },
+                  ] as const
+                ).map((chip) => (
+                  <Button
+                    key={chip.id}
+                    type="button"
+                    size="sm"
+                    variant={tafsirFilter === chip.id ? "secondary" : "ghost"}
+                    onClick={() => setTafsirFilter(chip.id)}
+                  >
+                    {chip.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
             {renderResourceList(
               byCategory.tafsir,
               "لا توجد كتب تفسير متاحة حالياً",
