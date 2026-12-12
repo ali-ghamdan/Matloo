@@ -155,6 +155,8 @@ const RECITATION_STYLE_AR: Record<string, string> = {
   tahqiq: "تحقيق",
   tadwir: "تدوير",
   qasr: "بقصر المنفصل",
+  archival: "أرشيفية",
+  featured: "مميزة",
 };
 
 export function formatRecitationStyleAr(

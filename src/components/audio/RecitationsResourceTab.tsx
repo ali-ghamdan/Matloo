@@ -314,6 +314,8 @@ export function RecitationsResourceTab({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [reciterFilter, setReciterFilter] = useState<ReciterFilter>("all");
+  const [styleFilter, setStyleFilter] = useState<string>("all");
+  const [riwayahFilter, setRiwayahFilter] = useState<string>("all");
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [tiers, setTiers] = useState<Record<string, AudioQualityTier>>({});
   const [progress, setProgress] = useState<
@@ -464,6 +466,33 @@ export function RecitationsResourceTab({
     });
   }, [recitationsState.items]);
 
+  const styleOptions = useMemo(() => {
+    const keys = new Set<string>();
+    for (const entry of indexedRecitations) {
+      const key = entry.item.style?.trim().toLowerCase();
+      if (key) {
+        keys.add(key);
+      }
+    }
+    return [...keys]
+      .map((key) => ({
+        value: key,
+        label: formatRecitationStyleAr(key) ?? key,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ar"));
+  }, [indexedRecitations]);
+
+  const riwayahOptions = useMemo(() => {
+    const values = new Set<string>();
+    for (const entry of indexedRecitations) {
+      const value = entry.item.riwayahName.trim();
+      if (value) {
+        values.add(value);
+      }
+    }
+    return [...values].sort((a, b) => a.localeCompare(b, "ar"));
+  }, [indexedRecitations]);
+
   const sortedAndFilteredReciters = useMemo(() => {
     const raw = searchQuery.trim();
     const normalizedQuery = normalizeArabicFilter(raw);
@@ -477,6 +506,18 @@ export function RecitationsResourceTab({
       if (
         reciterFilter === "installed" &&
         !offlineRecitationCodes.has(item.code)
+      ) {
+        return false;
+      }
+      if (
+        styleFilter !== "all" &&
+        (item.style?.trim().toLowerCase() ?? "") !== styleFilter
+      ) {
+        return false;
+      }
+      if (
+        riwayahFilter !== "all" &&
+        item.riwayahName.trim() !== riwayahFilter
       ) {
         return false;
       }
@@ -496,7 +537,27 @@ export function RecitationsResourceTab({
         return a.item.reciterName.localeCompare(b.item.reciterName, "ar");
       })
       .map((entry) => entry.item);
-  }, [indexedRecitations, offlineRecitationCodes, reciterFilter, searchQuery]);
+  }, [
+    indexedRecitations,
+    offlineRecitationCodes,
+    reciterFilter,
+    riwayahFilter,
+    searchQuery,
+    styleFilter,
+  ]);
+
+  const hasActiveFilters =
+    searchQuery.trim() !== "" ||
+    reciterFilter !== "all" ||
+    styleFilter !== "all" ||
+    riwayahFilter !== "all";
+
+  const resetFilters = useCallback(() => {
+    setSearchQuery("");
+    setReciterFilter("all");
+    setStyleFilter("all");
+    setRiwayahFilter("all");
+  }, []);
 
   const activeReciter = useMemo(() => {
     if (sortedAndFilteredReciters.length === 0) return null;
@@ -896,6 +957,75 @@ export function RecitationsResourceTab({
             </Button>
           ))}
         </div>
+
+        <Select
+          value={styleFilter}
+          onValueChange={(value) => {
+            if (value) setStyleFilter(value);
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="نوع التلاوة"
+            className="w-[150px]"
+          >
+            <SelectValue>
+              {styleFilter === "all"
+                ? "كل الأنواع"
+                : (styleOptions.find((o) => o.value === styleFilter)?.label ??
+                  styleFilter)}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="all">كل الأنواع</SelectItem>
+              {styleOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={riwayahFilter}
+          onValueChange={(value) => {
+            if (value) setRiwayahFilter(value);
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="الرواية"
+            className="w-[150px]"
+          >
+            <SelectValue>
+              {riwayahFilter === "all" ? "كل الروايات" : riwayahFilter}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="all">كل الروايات</SelectItem>
+              {riwayahOptions.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+
+        {hasActiveFilters && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={resetFilters}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            مسح الفلاتر
+          </Button>
+        )}
       </div>
 
       {/* Two-Pane RTL Split: Right Vertical Reciter Tabs + Left Main Chapters View */}
@@ -936,9 +1066,21 @@ export function RecitationsResourceTab({
                   </Button>
                 </div>
               ) : sortedAndFilteredReciters.length === 0 ? (
-                <p className="px-2 py-6 text-center text-[0.8125rem] text-muted-foreground">
-                  لا يوجد قراء مطابقون للبحث.
-                </p>
+                <div className="flex flex-col items-center gap-2 px-2 py-6 text-center">
+                  <p className="text-[0.8125rem] text-muted-foreground">
+                    لا يوجد قراء مطابقون للبحث.
+                  </p>
+                  {hasActiveFilters && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={resetFilters}
+                    >
+                      مسح الفلاتر
+                    </Button>
+                  )}
+                </div>
               ) : (
                 sortedAndFilteredReciters.map((item) => (
                   <ReciterSidebarItem

@@ -440,6 +440,7 @@ pub fn upsert_offline_surah(
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn list_offline_surahs(
     conn: &Connection,
     recitation_code: &str,
