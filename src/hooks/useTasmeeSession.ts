@@ -59,6 +59,7 @@ import {
   sliceReferenceByWordRange,
   type TasmeeReferenceSlice,
 } from "@/lib/tasmee-reference";
+import type { WordStatus } from "@/lib/tasmee-state-machine";
 
 export interface TasmeeFlagItem {
   readonly eventId: number | null;
@@ -76,6 +77,8 @@ export interface TasmeeFlagItem {
   readonly siteConsonantOffset?: number;
   readonly startMs?: number;
   readonly endMs?: number;
+  readonly isUncertain?: boolean;
+  readonly snrDb?: number;
 }
 
 export interface TasmeeCanvasOverlay {
@@ -85,6 +88,7 @@ export interface TasmeeCanvasOverlay {
   readonly rangeWords: readonly TasmeeReferenceSlice["words"][number][];
   readonly revealedWordKeySet: ReadonlySet<string>;
   readonly wordStatuses: Readonly<Record<string, LiveWordStatus>>;
+  readonly wordFullStatuses?: Readonly<Record<string, WordStatus>>;
   readonly activeWordKey: string | null;
   readonly pendingWarningWordKey: string | null;
   readonly tempUnmaskedAyahKey: string | null;
@@ -156,6 +160,8 @@ const RULE_LABELS_AR: Readonly<Record<string, string>> = {
   qalqalah: "قلقلة ناقصة (تجريبي)",
   word: "خطأ في الكلمة",
   pending: "تنبيه أثناء التلاوة",
+  low_snr_uncertain: "صوت غير واضح — تأكد",
+  skipped: "كلمة ساقطة سهواً",
 };
 
 export function getRuleLabelAr(ruleClass: string): string {

@@ -21,7 +21,10 @@ import {
   withHexAlpha,
   type SelectedAyah,
 } from "@/hooks/useAyahSelection";
-import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
+import {
+  getRuleLabelAr,
+  type TasmeeCanvasOverlay,
+} from "@/hooks/useTasmeeSession";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { BookmarkWithItems } from "@/lib/ipc";
@@ -50,6 +53,7 @@ import {
   getAyahSegment,
   type ResolvedAyahSegment,
 } from "@/lib/quran-segments";
+import { phonemeIdsToArabic } from "@/lib/tasmee-phoneme-arabic";
 import {
   getAudioActiveColorForTheme,
   getMushafInkHexForTheme,
@@ -140,6 +144,9 @@ const QIRAAT_KHILAF_RING = "#38BDF8";
 const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
+const TASMEE_GREEN_BAND = "#4BB58E30";
+const TASMEE_PEEK_BAND = "#8C6D4645";
+const TASMEE_SKIPPED_BAND = "#D9770628";
 
 function toAlphaHex(alpha: number): string {
   const clamped = Math.max(0, Math.min(1, alpha));
@@ -510,6 +517,15 @@ export function MushafPageCanvas({
     useState<TajweedHoverTooltipState | null>(null);
   const [segmentTooltip, setSegmentTooltip] =
     useState<SegmentHoverTooltipState | null>(null);
+  const [tasmeeWordPopover, setTasmeeWordPopover] = useState<{
+    wordKey: string;
+    x: number;
+    y: number;
+    titleAr: string;
+    expectedAr: string;
+    heardAr: string;
+    severity: "red" | "amber";
+  } | null>(null);
 
   const pageBookmarkHighlights = useMemo(
     () => getPageBookmarkHighlights(bookmarks, safePage),
@@ -874,6 +890,8 @@ export function MushafPageCanvas({
     // Tasmee' word masking & live cursor / mistake overlays (Layers 3 & 4).
     let maskedWordIndices: number[] = [];
     let activeWordIndexOnPage = -1;
+    const selfCorrectedIndices: number[] = [];
+    const skippedIndices: number[] = [];
     if (tasmeeOverlay?.active) {
       if (tasmeeOverlay.maskStyle !== "none") {
         maskedWordIndices = [];
@@ -914,19 +932,37 @@ export function MushafPageCanvas({
         }
       }
 
-      for (const [wordKey, wordStatus] of Object.entries(
-        tasmeeOverlay.wordStatuses,
-      )) {
-        if (wordStatus === "correct" || tasmeeOverlay.flaggedWords.has(wordKey)) {
+      const statusMap =
+        tasmeeOverlay.wordFullStatuses ?? tasmeeOverlay.wordStatuses;
+      for (const [wordKey, wordStatus] of Object.entries(statusMap)) {
+        if (wordStatus === "hidden") {
           continue;
         }
         const parts = wordKey.split(":").map(Number);
         if (parts.length === 3) {
           const idx = page.findWord(parts[0], parts[1], parts[2]);
           if (idx >= 0) {
+            if (wordStatus === "self_corrected") {
+              selfCorrectedIndices.push(idx);
+            } else if (wordStatus === "skipped") {
+              skippedIndices.push(idx);
+            }
+            if (tasmeeOverlay.flaggedWords.has(wordKey)) {
+              continue;
+            }
+            const band =
+              wordStatus === "error"
+                ? TASMEE_RED_BAND
+                : wordStatus === "warning"
+                  ? TASMEE_AMBER_BAND
+                  : wordStatus === "peeked"
+                    ? TASMEE_PEEK_BAND
+                    : wordStatus === "skipped"
+                      ? TASMEE_SKIPPED_BAND
+                      : TASMEE_GREEN_BAND;
             page.highlight([idx], {
               mode: "band",
-              band: wordStatus === "error" ? TASMEE_RED_BAND : TASMEE_AMBER_BAND,
+              band,
               layer: 4,
             });
           }
@@ -1057,6 +1093,40 @@ export function MushafPageCanvas({
           ctx.moveTo((box.x0 + 2) * dpr, y);
           ctx.lineTo((box.x1 - 2) * dpr, y);
           ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    if (
+      tasmeeOverlay?.active &&
+      (selfCorrectedIndices.length > 0 || skippedIndices.length > 0)
+    ) {
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        for (const idx of selfCorrectedIndices) {
+          const box = page.wordBoundsView(idx);
+          if (box.x1 <= box.x0) continue;
+          ctx.fillStyle = "#4BB58E";
+          ctx.beginPath();
+          ctx.arc((box.x0 + 4) * dpr, Math.max(4 * dpr, (box.y0 + 3) * dpr), 3 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (skippedIndices.length > 0) {
+          ctx.strokeStyle = "#D97706";
+          ctx.lineWidth = 1.75 * dpr;
+          ctx.setLineDash([4 * dpr, 3 * dpr]);
+          for (const idx of skippedIndices) {
+            const box = page.wordBoundsView(idx);
+            if (box.x1 <= box.x0) continue;
+            const y = (box.y1 + 1.5) * dpr;
+            ctx.beginPath();
+            ctx.moveTo((box.x0 + 2) * dpr, y);
+            ctx.lineTo((box.x1 - 2) * dpr, y);
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
@@ -1557,23 +1627,51 @@ export function MushafPageCanvas({
     (event: MouseEvent<HTMLCanvasElement>) => {
       event.stopPropagation();
       clearAllHovers();
-      if (tasmeeOverlay?.active && onInspectTasmeeFlag) {
+      if (tasmeeOverlay?.active) {
         const canvas = canvasRef.current;
         const page = pageRef.current;
         const view = viewRef.current;
         if (canvas && page && view) {
           const rect = canvas.getBoundingClientRect();
-          const { x, y } = page.viewToLayout(
-            view,
-            event.clientX - rect.left,
-            event.clientY - rect.top,
-          );
+          const localX = event.clientX - rect.left;
+          const localY = event.clientY - rect.top;
+          const { x, y } = page.viewToLayout(view, localX, localY);
           const hit = page.hitTestView(x, y, { maxDistance: 12 });
-          if (hit && hit.wordKey && tasmeeOverlay.flaggedWords.has(hit.wordKey)) {
-            onInspectTasmeeFlag(hit.wordKey);
+          const statusMap =
+            tasmeeOverlay.wordFullStatuses ?? tasmeeOverlay.wordStatuses;
+          const hitStatus = hit?.wordKey ? statusMap[hit.wordKey] : undefined;
+          const flagged = hit?.wordKey
+            ? tasmeeOverlay.flaggedWords.get(hit.wordKey)
+            : undefined;
+          const isInspectableStatus =
+            hitStatus === "error" ||
+            hitStatus === "warning" ||
+            hitStatus === "skipped";
+
+          if (hit?.wordKey && (flagged || isInspectableStatus)) {
+            const ruleKey = flagged
+              ? flagged.isUncertain
+                ? "low_snr_uncertain"
+                : flagged.ruleClass
+              : (hitStatus ?? "word");
+            setTasmeeWordPopover({
+              wordKey: hit.wordKey,
+              x: localX,
+              y: localY,
+              titleAr: getRuleLabelAr(ruleKey),
+              expectedAr: flagged?.expectedUnits
+                ? phonemeIdsToArabic(flagged.expectedUnits)
+                : "",
+              heardAr: flagged?.predictedUnits
+                ? phonemeIdsToArabic(flagged.predictedUnits)
+                : "",
+              severity: flagged?.severity ?? (hitStatus === "error" ? "red" : "amber"),
+            });
+            onInspectTasmeeFlag?.(hit.wordKey);
             return;
           }
         }
+        setTasmeeWordPopover(null);
       }
       const hitAyah = resolveAyahAtClientPoint(event.clientX, event.clientY);
       if (!hitAyah) {
@@ -1723,6 +1821,52 @@ export function MushafPageCanvas({
           <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
             {visibleSegmentTooltip.segment.description}
           </p>
+        </div>
+      )}
+
+      {tasmeeOverlay?.active && tasmeeWordPopover && (
+        <div
+          dir="rtl"
+          role="dialog"
+          aria-label="تفسير ملاحظة التسميع"
+          className="absolute z-30 w-56 rounded-lg border border-border bg-popover/95 p-2.5 text-xs text-popover-foreground shadow-lg backdrop-blur"
+          style={{
+            left: Math.min(Math.max(tasmeeWordPopover.x, 118), width - 118),
+            top: Math.max(8, tasmeeWordPopover.y - 84),
+            transform: "translateX(-50%)",
+          }}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold">
+              <span
+                className={`size-2 shrink-0 rounded-full ${
+                  tasmeeWordPopover.severity === "red"
+                    ? "bg-destructive"
+                    : "bg-bookmark-multi"
+                }`}
+                aria-hidden="true"
+              />
+              <span>{tasmeeWordPopover.titleAr}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTasmeeWordPopover(null)}
+              aria-label="إغلاق التفسير"
+              className="rounded px-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              ×
+            </button>
+          </div>
+          {(tasmeeWordPopover.expectedAr || tasmeeWordPopover.heardAr) && (
+            <div className="mt-1.5 space-y-0.5 text-[0.75rem] text-muted-foreground">
+              {tasmeeWordPopover.expectedAr && (
+                <p>المتوقع: {tasmeeWordPopover.expectedAr}</p>
+              )}
+              {tasmeeWordPopover.heardAr && (
+                <p>المسموع: {tasmeeWordPopover.heardAr}</p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
