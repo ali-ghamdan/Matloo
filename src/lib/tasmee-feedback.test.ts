@@ -15,11 +15,14 @@ import {
   toDoubleMatrix,
 } from "./tasmee-ctc.ts";
 import {
+  ALL_TAJWEED_HEADS,
+  CORE_TAJWEED_HEADS,
   TasmeeStreamTracker,
   evaluateSnrWindowMap,
   evaluateTakeWithCalibration,
   generateWindowAlternatives,
   inspectCalibrationContext,
+  resolveRequestedHeads,
 } from "./tasmee-feedback.ts";
 import type { WindowSnrSummary } from "./tasmee-vad.ts";
 import {
@@ -1092,4 +1095,184 @@ test("evaluateTakeWithCalibration falls back to options.wordTimings for SNR tagg
   // Direct helper checks: no windows / no span -> not uncertain.
   assert.equal(evaluateSnrWindowMap(undefined, { startMs: 0, endMs: 10 }).isUncertain, false);
   assert.equal(evaluateSnrWindowMap([noisyWindow], undefined).isUncertain, false);
+});
+
+test("resolveRequestedHeads selects core heads by default and all V4 heads with detectTajweed", () => {
+  assert.deepEqual(resolveRequestedHeads(false), [
+    "log_probs",
+    "inter1_log_probs",
+    "timing_log_probs",
+    "conf",
+  ]);
+  assert.equal(resolveRequestedHeads(false), CORE_TAJWEED_HEADS);
+
+  const all = resolveRequestedHeads(true);
+  assert.equal(all, ALL_TAJWEED_HEADS);
+  assert.equal(all.length, 12);
+  for (const head of [
+    "attr_tafkheem",
+    "attr_ghunna",
+    "attr_qalqalah",
+    "attr_face",
+    "gem",
+    "boundary",
+    "conf",
+    "id_log_probs",
+    "inter4_log_probs",
+    "log_probs",
+    "inter1_log_probs",
+    "timing_log_probs",
+  ]) {
+    assert.ok(all.includes(head), `missing head ${head}`);
+  }
+});
+
+test("evaluateTakeWithCalibration reports head diagnostics and opt-in tafkheem/ghunna advisory flags", () => {
+  const classes = 38;
+  const frames = 12;
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [22, 31, 1, 30, 31],
+    [0, 0, 0, 1, 1],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const refPeaks = [
+    { frame: 1, tokenId: 22, boost: 7.0 },
+    { frame: 3, tokenId: 31, boost: 7.0 },
+    { frame: 5, tokenId: 30, boost: 7.0 },
+    { frame: 7, tokenId: 31, boost: 7.0 },
+  ];
+  const logProbs = makeUniformLogProbs(frames, classes, refPeaks);
+  const timingProbs = makeUniformLogProbs(
+    frames,
+    classes,
+    refPeaks.map((p) => ({ ...p, boost: 6 })),
+  );
+  const tafkheemProbs = makeUniformLogProbs(12, 3, [
+    { frame: 0, tokenId: 0, boost: 6 },
+    { frame: 1, tokenId: 0, boost: 6 },
+    { frame: 2, tokenId: 0, boost: 6 },
+    { frame: 3, tokenId: 0, boost: 6 },
+  ]);
+  const ghunnaProbs = makeUniformLogProbs(12, 5, [
+    { frame: 4, tokenId: 0, boost: 6 },
+    { frame: 5, tokenId: 0, boost: 6 },
+    { frame: 6, tokenId: 0, boost: 6 },
+    { frame: 7, tokenId: 0, boost: 6 },
+  ]);
+  const confProbs = makeUniformLogProbs(
+    12,
+    1,
+    Array.from({ length: 12 }, (_, t) => ({ frame: t, tokenId: 0, boost: 0 })),
+  );
+
+  const heads = makeMockHeads({
+    log_probs: {
+      name: "log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+    inter1_log_probs: {
+      name: "inter1_log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+    timing_log_probs: {
+      name: "timing_log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: timingProbs,
+    },
+    attr_tafkheem: {
+      name: "attr_tafkheem",
+      kind: "ctc",
+      frameMs: 40,
+      frames: 12,
+      classes: 3,
+      values: tafkheemProbs,
+    },
+    attr_ghunna: {
+      name: "attr_ghunna",
+      kind: "ctc",
+      frameMs: 40,
+      frames: 12,
+      classes: 5,
+      values: ghunnaProbs,
+    },
+    conf: {
+      name: "conf",
+      kind: "ctc",
+      frameMs: 40,
+      frames: 12,
+      classes: 1,
+      values: confProbs,
+    },
+  });
+
+  const calibration = makeMockCalibration(
+    {
+      fusion: { a: { default: 0.6 }, clip: [-30, 30] },
+      sites: {
+        cons_sub: { status: "validated" },
+        vowel_sub: { status: "validated" },
+        short_to_long: { status: "off" },
+      },
+    },
+    { "cons_sub:strict": 1.0, "vowel_sub:strict": 1.0 },
+  );
+
+  const optedIn = evaluateTakeWithCalibration(heads, calibration, slice, {
+    contextName: "c16_l64",
+    preset: "strict",
+    enabledOptInChecks: ["tafkheem", "ghunna"],
+  });
+  assert.ok(optedIn.headDiagnostics);
+  assert.ok(optedIn.headDiagnostics.headsPresent.includes("conf"));
+  assert.ok(optedIn.headDiagnostics.headsPresent.includes("attr_tafkheem"));
+  assert.equal(typeof optedIn.headDiagnostics.meanConfidence, "number");
+  assert.ok(Math.abs((optedIn.headDiagnostics.meanConfidence ?? -1) - 0.5) < 1e-9);
+
+  const tafkheemFlags = optedIn.flags.filter((f) => f.ruleClass === "tafkheem");
+  assert.equal(tafkheemFlags.length, 1);
+  assert.equal(tafkheemFlags[0].wordKey, "1:1:1");
+  assert.equal(tafkheemFlags[0].severity, "amber");
+  assert.equal(tafkheemFlags[0].status, "experimental");
+  assert.ok((tafkheemFlags[0].score ?? 0) >= 0.85);
+
+  const ghunnaFlags = optedIn.flags.filter((f) => f.ruleClass === "ghunna");
+  assert.equal(ghunnaFlags.length, 1);
+  assert.equal(ghunnaFlags[0].wordKey, "1:1:2");
+  assert.equal(ghunnaFlags[0].severity, "amber");
+  assert.equal(ghunnaFlags[0].status, "experimental");
+  assert.ok((ghunnaFlags[0].score ?? 0) >= 0.85);
+
+  const notOptedIn = evaluateTakeWithCalibration(heads, calibration, slice, {
+    contextName: "c16_l64",
+    preset: "strict",
+  });
+  assert.equal(
+    notOptedIn.flags.filter((f) => f.ruleClass === "tafkheem").length,
+    0,
+  );
+  assert.equal(
+    notOptedIn.flags.filter((f) => f.ruleClass === "ghunna").length,
+    0,
+  );
 });

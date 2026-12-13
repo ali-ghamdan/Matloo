@@ -1,6 +1,7 @@
 import type {
   TajweedCalibration,
   TajweedChunk,
+  TajweedHead,
   TajweedHeads,
 } from "@quran-lab/tajweedformer";
 import {
@@ -36,6 +37,32 @@ export type CalibrationPreset =
   | "very_sensitive";
 
 export type WordReadoutPreset = "strict" | "general" | "beginner";
+
+export const CORE_TAJWEED_HEADS: readonly string[] = [
+  "log_probs",
+  "inter1_log_probs",
+  "timing_log_probs",
+  "conf",
+];
+
+export const ALL_TAJWEED_HEADS: readonly string[] = [
+  "log_probs",
+  "inter1_log_probs",
+  "inter4_log_probs",
+  "id_log_probs",
+  "timing_log_probs",
+  "gem",
+  "attr_tafkheem",
+  "attr_ghunna",
+  "attr_qalqalah",
+  "attr_face",
+  "boundary",
+  "conf",
+];
+
+export function resolveRequestedHeads(detectTajweed: boolean): readonly string[] {
+  return detectTajweed ? ALL_TAJWEED_HEADS : CORE_TAJWEED_HEADS;
+}
 
 export type CalibrationStatus = "validated" | "experimental" | "unverified" | "off";
 
@@ -89,7 +116,13 @@ export interface EvaluateTakeOptions {
   readonly wordTimings?: Readonly<Record<string, WordTimingSpan>>;
 }
 
+export interface TakeHeadDiagnostics {
+  readonly headsPresent: readonly string[];
+  readonly meanConfidence?: number;
+}
+
 export interface TakeEvaluationResult {
+  readonly headDiagnostics?: TakeHeadDiagnostics;
   readonly evaluated: boolean;
   readonly preset: CalibrationPreset;
   readonly contextName: string;
@@ -144,6 +177,7 @@ export interface StreamCursorSnapshot {
 
 /** Qalqalah letters in TajweedFormer's 38-token vocabulary (ids 3, 6, 9, 17, 22). */
 const QALQALAH_TOKEN_IDS = new Set<number>([3, 6, 9, 17, 22]);
+const EMPHATIC_CONSONANT_IDS = new Set<number>([8, 15, 16, 17, 18, 20, 22]);
 
 function isConsonant(id: number): boolean {
   return id >= TOKEN_CONSONANT_MIN && id <= TOKEN_CONSONANT_MAX;
@@ -300,6 +334,67 @@ function incrementCounter(map: Record<string, number>, key: string): void {
  * Returns `evaluated: false` with zero flags when `calibration` is `null` or
  * required heads are missing (per spec: never substitute invented thresholds).
  */
+function computeHeadMeanConfidence(confHead: TajweedHead | null): number | undefined {
+  if (!confHead || confHead.frames <= 0 || confHead.classes <= 0) {
+    return undefined;
+  }
+  let sum = 0;
+  let count = 0;
+  for (let t = 0; t < confHead.frames; t += 1) {
+    const logit = confHead.values[t * confHead.classes];
+    if (logit === undefined || !Number.isFinite(logit)) {
+      continue;
+    }
+    sum += 1 / (1 + Math.exp(-logit));
+    count += 1;
+  }
+  if (count === 0) {
+    return undefined;
+  }
+  const mean = sum / count;
+  return Number.isFinite(mean) ? Math.min(1, Math.max(0, mean)) : undefined;
+}
+
+function meanFrameClassProbability(
+  head: TajweedHead,
+  startFrame: number,
+  endFrame: number,
+  classIndex: number,
+): number | null {
+  const from = Math.max(0, startFrame);
+  const to = Math.min(endFrame, head.frames - 1);
+  if (to < from || head.classes <= 0 || classIndex < 0 || classIndex >= head.classes) {
+    return null;
+  }
+  let sum = 0;
+  let count = 0;
+  for (let t = from; t <= to; t += 1) {
+    const row = t * head.classes;
+    let maxVal = -Infinity;
+    for (let c = 0; c < head.classes; c += 1) {
+      const v = head.values[row + c];
+      if (v !== undefined && v > maxVal) {
+        maxVal = v;
+      }
+    }
+    if (!Number.isFinite(maxVal)) {
+      continue;
+    }
+    let sumExp = 0;
+    for (let c = 0; c < head.classes; c += 1) {
+      const v = head.values[row + c];
+      sumExp += v === undefined ? 0 : Math.exp(v - maxVal);
+    }
+    const target = head.values[row + classIndex];
+    if (target === undefined || sumExp <= 0) {
+      continue;
+    }
+    sum += Math.exp(target - maxVal) / sumExp;
+    count += 1;
+  }
+  return count > 0 ? sum / count : null;
+}
+
 function resolveUnitRangeMs(
   timingSpans: readonly { startFrame: number; endFrame: number; length: number }[] | null,
   startUnitIndex: number,
@@ -440,6 +535,13 @@ export function evaluateTakeWithCalibration(
       )
     : null;
   const timingFrameMs = timingHead && timingHead.frameMs > 0 ? timingHead.frameMs : 20;
+
+  const confHead = heads.get("conf");
+  const meanConfidence = computeHeadMeanConfidence(confHead);
+  const headDiagnostics: TakeHeadDiagnostics = {
+    headsPresent: [...heads.names],
+    ...(meanConfidence !== undefined ? { meanConfidence } : {}),
+  };
 
   const rateTracker = new SpeakingRateTracker();
   if (timingHead && timingSpans) {
@@ -668,6 +770,124 @@ export function evaluateTakeWithCalibration(
     }
   }
 
+  // Conservative opt-in advisory checks (no validated thresholds in V4
+  // calibration; never emit "red", status stays "experimental").
+  const tafkheemHead = heads.get("attr_tafkheem");
+  if (
+    optInSet.has("tafkheem") &&
+    tafkheemHead &&
+    tafkheemHead.classes >= 3 &&
+    timingSpans
+  ) {
+    for (let i = 0; i < slice.units.length; i += 1) {
+      const unit = slice.units[i];
+      if (!EMPHATIC_CONSONANT_IDS.has(unit.tokenId)) {
+        continue;
+      }
+      const span = timingSpans[i];
+      if (!span || span.length === 0) {
+        continue;
+      }
+      const meanPTarqeeq = meanFrameClassProbability(
+        tafkheemHead,
+        span.startFrame,
+        span.endFrame,
+        0,
+      );
+      if (meanPTarqeeq === null) {
+        continue;
+      }
+      incrementCounter(checkedCountByRule, "tafkheem");
+      if (meanPTarqeeq >= 0.85) {
+        incrementCounter(flaggedCountByRule, "tafkheem");
+        const word = slice.words[unit.rangeWordIndex];
+        const timeSpan = {
+          startMs: span.startFrame * timingFrameMs,
+          endMs: (span.endFrame + 1) * timingFrameMs,
+        };
+        const snrCheck = evaluateSnrWindowMap(options.snrWindows, timeSpan);
+        flags.push({
+          kind: "site",
+          wordKey: word.wordKey,
+          surah: unit.surah,
+          ayah: unit.ayah,
+          wordNumber: unit.ayahWordNumber,
+          rangeWordIndex: unit.rangeWordIndex,
+          ruleClass: "tafkheem",
+          status: "experimental",
+          score: meanPTarqeeq,
+          threshold: 0.85,
+          severity: "amber",
+          expectedUnits: [unit.tokenId],
+          predictedUnits: [],
+          siteConsonantOffset: computeConsonantOffsetInWord(word, i),
+          startMs: timeSpan.startMs,
+          endMs: timeSpan.endMs,
+          isUncertain: snrCheck.isUncertain || undefined,
+          snrDb: snrCheck.snrDb,
+        });
+      }
+    }
+  }
+
+  const ghunnaHead = heads.get("attr_ghunna");
+  if (
+    optInSet.has("ghunna") &&
+    ghunnaHead &&
+    ghunnaHead.classes >= 5 &&
+    timingSpans
+  ) {
+    for (let i = 0; i < slice.units.length; i += 1) {
+      const unit = slice.units[i];
+      if (unit.tokenId !== TOKEN_IKHFA_NASAL) {
+        continue;
+      }
+      const span = timingSpans[i];
+      if (!span || span.length === 0) {
+        continue;
+      }
+      const meanPNoGhunna = meanFrameClassProbability(
+        ghunnaHead,
+        span.startFrame,
+        span.endFrame,
+        0,
+      );
+      if (meanPNoGhunna === null) {
+        continue;
+      }
+      incrementCounter(checkedCountByRule, "ghunna");
+      if (meanPNoGhunna >= 0.85) {
+        incrementCounter(flaggedCountByRule, "ghunna");
+        const word = slice.words[unit.rangeWordIndex];
+        const timeSpan = {
+          startMs: span.startFrame * timingFrameMs,
+          endMs: (span.endFrame + 1) * timingFrameMs,
+        };
+        const snrCheck = evaluateSnrWindowMap(options.snrWindows, timeSpan);
+        flags.push({
+          kind: "site",
+          wordKey: word.wordKey,
+          surah: unit.surah,
+          ayah: unit.ayah,
+          wordNumber: unit.ayahWordNumber,
+          rangeWordIndex: unit.rangeWordIndex,
+          ruleClass: "ghunna",
+          status: "experimental",
+          score: meanPNoGhunna,
+          threshold: 0.85,
+          severity: "amber",
+          expectedUnits: [unit.tokenId],
+          predictedUnits: [],
+          siteConsonantOffset: computeConsonantOffsetInWord(word, i),
+          startMs: timeSpan.startMs,
+          endMs: timeSpan.endMs,
+          isUncertain: snrCheck.isUncertain || undefined,
+          snrDb: snrCheck.snrDb,
+        });
+      }
+    }
+  }
+
   const wordBlock = asRecord(ctx.word);
   if (wordBlock) {
     const wordStatus = asStatus(wordBlock.status);
@@ -741,6 +961,7 @@ export function evaluateTakeWithCalibration(
     flags,
     checkedCountByRule,
     flaggedCountByRule,
+    headDiagnostics,
   };
 }
 

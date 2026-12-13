@@ -45,6 +45,7 @@ import {
   ALL_SITE_ERROR_CLASSES,
   evaluateTakeWithCalibration,
   inspectCalibrationContext,
+  resolveRequestedHeads,
   type CalibratedFlag,
   type CalibrationContextSummary,
   type CalibrationStatus,
@@ -203,6 +204,10 @@ const RULE_LABELS_AR: Readonly<Record<string, string>> = {
   pending: "تنبيه أثناء التلاوة",
   low_snr_uncertain: "صوت غير واضح — تأكد",
   skipped: "كلمة ساقطة سهواً",
+  tafkheem: "ملاحظة تفخيم/ترقيق (إرشادي)",
+  ghunna: "ملاحظة غنة (إرشادي)",
+  face: "ملاحظة أداء/إمالة/سكت (إرشادي)",
+  gem: "ملاحظة تشديد (إرشادي)",
 };
 
 export function getRuleLabelAr(ruleClass: string): string {
@@ -525,12 +530,7 @@ export function useTasmeeSession(
         );
         lastAudioActivityAtRef.current = Date.now();
 
-        const requestedHeads = [
-          "log_probs",
-          "inter1_log_probs",
-          "timing_log_probs",
-          ...(config.detectTajweed ? ["attr_qalqalah"] : []),
-        ];
+        const requestedHeads = [...resolveRequestedHeads(config.detectTajweed)];
         const take = await model.listen({
           context: contextName,
           heads: requestedHeads,
@@ -703,7 +703,7 @@ export function useTasmeeSession(
             optInChecks.push(...ALL_SITE_ERROR_CLASSES);
           }
           if (config.detectTajweed) {
-            optInChecks.push("qalqalah");
+            optInChecks.push("qalqalah", "tafkheem", "ghunna");
           }
 
           const snrWindows = vadGateRef.current?.exportSnrWindows();
