@@ -53,6 +53,7 @@ export interface TasmeeSetupDialogProps {
 }
 
 type RangePickerKind = "surah_ayah" | "page_range" | "juz" | "weak_spots";
+type ScopeMode = "auto" | "manual";
 
 const LISP_CANDIDATE_LETTERS = [
   "ر",
@@ -104,6 +105,7 @@ export function TasmeeSetupDialog({
     mode === "strict_hide" ? "hide" : "none";
   const [sensitivity, setSensitivity] = useState<TasmeeSensitivity>("strict");
 
+  const [scopeMode, setScopeMode] = useState<ScopeMode>("manual");
   const [rangeKind, setRangeKind] = useState<RangePickerKind>("surah_ayah");
   const [startSurah, setStartSurah] = useState<number>(1);
   const [startAyah, setStartAyah] = useState<number>(1);
@@ -135,8 +137,10 @@ export function TasmeeSetupDialog({
     if (nextMode === "testing_sheikh") {
       setHoldOnMistake(false);
       setAutoHintOnSilence(false);
+      setDetectTajweed(true);
     } else if (nextMode === "strict_hide") {
       setHoldOnMistake(true);
+      setDetectTajweed(false);
     } else if (nextMode === "follow_along") {
       setHoldOnMistake(false);
       setDetectTajweed(true);
@@ -161,42 +165,6 @@ export function TasmeeSetupDialog({
     const meta = SURAHS[safe - 1] ?? SURAHS[0];
     setEndSurah(safe);
     setEndAyah(meta.ayahCount);
-  };
-
-  const handleFreeRecitation = async () => {
-    setRangeError(null);
-    setIsResolvingRange(true);
-    try {
-      const endPage = Math.min(604, currentPage + 4);
-      const bounds = await resolvePageBoundsToAyahs(currentPage, endPage);
-      onStartSession({
-        mode: "follow_along",
-        rangeType: "page",
-        startPage: currentPage,
-        endPage,
-        startSurah: bounds.startSurah,
-        startAyah: bounds.startAyah,
-        endSurah: bounds.endSurah,
-        endAyah: bounds.endAyah,
-        maskStyle: "none",
-        sensitivity,
-        holdOnMistake: false,
-        detectTajweed: true,
-        includeUnverifiedChecks,
-        soundEnabled: true,
-        autoHintOnSilence: false,
-        exemptLetters,
-        sheikhTestRevealFirstWords: false,
-        freeRecitation: true,
-      });
-      onOpenChange(false);
-    } catch (err) {
-      setRangeError(
-        err instanceof Error ? err.message : "تعذر تجهيز نطاق التسميع الحر.",
-      );
-    } finally {
-      setIsResolvingRange(false);
-    }
   };
 
   const handleFillFromCurrentPage = async () => {
@@ -278,7 +246,17 @@ export function TasmeeSetupDialog({
       let eSurah = endSurah;
       let eAyah = endAyah;
 
-      if (rangeKind === "surah_ayah") {
+      if (scopeMode === "auto") {
+        const endPage = Math.min(604, currentPage + 4);
+        const bounds = await resolvePageBoundsToAyahs(currentPage, endPage);
+        sSurah = bounds.startSurah;
+        sAyah = bounds.startAyah;
+        eSurah = bounds.endSurah;
+        eAyah = bounds.endAyah;
+        resolvedRangeType = "page";
+        resolvedStartPage = currentPage;
+        resolvedEndPage = endPage;
+      } else if (rangeKind === "surah_ayah") {
         sAyah = Math.min(startSurahMeta.ayahCount, Math.max(1, startAyah));
         eSurah = Math.max(sSurah, endSurah);
         const eMeta = SURAHS[eSurah - 1] ?? startSurahMeta;
@@ -342,8 +320,9 @@ export function TasmeeSetupDialog({
         endAyah: eAyah,
         maskStyle: derivedMaskStyle,
         sensitivity,
-        holdOnMistake,
+        holdOnMistake: mode === "follow_along" ? false : holdOnMistake,
         detectTajweed: mode === "follow_along" ? true : detectTajweed,
+        freeRecitation: scopeMode === "auto",
         includeUnverifiedChecks,
         soundEnabled: true,
         autoHintOnSilence,
@@ -397,7 +376,7 @@ export function TasmeeSetupDialog({
                       <label className="flex cursor-pointer flex-col gap-0.5 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]">
                         <div className="flex items-center gap-2 font-medium">
                           <RadioGroupItem value="strict_hide" />
-                          <span>تسميع الحفظ</span>
+                          <span>تسميع محفوظ</span>
                         </div>
                         <span className="ps-6 text-[0.75rem] text-muted-foreground">
                           تدريبي مع تراجع وتلميح
@@ -428,37 +407,62 @@ export function TasmeeSetupDialog({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Label>نطاق التسميع</Label>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
-                          disabled={isResolvingRange}
-                          onClick={() => void handleFreeRecitation()}
-                        >
-                          <SparklesIcon className="size-3.5" />
-                          تسميع حر (من الصفحة الحالية)
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
-                          onClick={() => void handleFillFromCurrentPage()}
-                        >
-                          <CompassIcon className="size-3.5" />
-                          تعبئة من الصفحة الحالية ({toArabicNumbers(currentPage)})
-                        </Button>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={scopeMode === "auto" ? "default" : "secondary"}
+                            className="h-7 px-2.5 text-[0.75rem]"
+                            onClick={() => {
+                              setRangeError(null);
+                              setScopeMode("auto");
+                            }}
+                          >
+                            تلقائي
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={scopeMode === "manual" ? "default" : "secondary"}
+                            className="h-7 px-2.5 text-[0.75rem]"
+                            onClick={() => {
+                              setRangeError(null);
+                              setScopeMode("manual");
+                            }}
+                          >
+                            محدد
+                          </Button>
+                        </div>
+                        {scopeMode === "manual" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
+                            onClick={() => void handleFillFromCurrentPage()}
+                          >
+                            <CompassIcon className="size-3.5" />
+                            تعبئة من الصفحة الحالية ({toArabicNumbers(currentPage)})
+                          </Button>
+                        )}
                       </div>
                     </div>
+
+                    {scopeMode === "auto" ? (
+                      <p className="rounded-md border border-border bg-secondary/20 px-3 py-2 text-[0.8125rem] leading-relaxed text-muted-foreground">
+                        يسمع منك أول الكلمات حتى يجد الآية التي ستبدأ منها (بدءاً من
+                        الصفحة الحالية {toArabicNumbers(currentPage)}).
+                      </p>
+                    ) : (
+                      <>
 
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                       {(
                         [
-                          { id: "surah_ayah", label: "بالسورة والآيات" },
-                          { id: "page_range", label: "بالصفحة" },
-                          { id: "juz", label: "بالجزء" },
-                          { id: "weak_spots", label: "أخطائي السابقة" },
+                          { id: "surah_ayah", label: "بالآيات والسور" },
+                          { id: "page_range", label: "بالصفحات" },
+                          { id: "juz", label: "بالأجزاء" },
+                          { id: "weak_spots", label: "بأخطاء الجلسات السابقة" },
                         ] as const
                       ).map((tab) => (
                         <Button
@@ -645,6 +649,9 @@ export function TasmeeSetupDialog({
                       </div>
                     )}
 
+                      </>
+                    )}
+
                     {rangeError && (
                       <p className="text-[0.75rem] text-destructive" role="alert">
                         {rangeError}
@@ -653,122 +660,35 @@ export function TasmeeSetupDialog({
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="tasmee-sensitivity">
-                      مستوى الصرامة (التتبع الحي والتدقيق اللاحق)
-                    </Label>
-                    <select
-                      id="tasmee-sensitivity"
+                    <Label>مستوى الصرامة (التتبع الحي والتدقيق اللاحق)</Label>
+                    <RadioGroup
                       value={sensitivity}
-                      onChange={(e) =>
-                        setSensitivity(e.target.value as TasmeeSensitivity)
+                      onValueChange={(v) =>
+                        setSensitivity(v as TasmeeSensitivity)
                       }
-                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.875rem] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
                     >
-                      <option value="strict">متساهل — أقل تنبيهات خاطئة (موصى به)</option>
-                      <option value="balanced">متوازن</option>
-                      <option value="sensitive">حساس</option>
-                      <option value="very_sensitive">دقيق جداً</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-2 text-[0.8125rem]">
-                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                      <span>إيقاف المؤشر عند الخطأ (٣ محاولات)</span>
-                      <input
-                        type="checkbox"
-                        checked={holdOnMistake}
-                        onChange={(e) => setHoldOnMistake(e.target.checked)}
-                        className="size-4 accent-primary"
-                      />
-                    </label>
-                    {mode === "strict_hide" && (
-                      <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                        <span>المساعدة التلقائية عند الصمت (٣–٥ ثوانٍ)</span>
-                        <input
-                          type="checkbox"
-                          checked={autoHintOnSilence}
-                          onChange={(e) =>
-                            setAutoHintOnSilence(e.target.checked)
-                          }
-                          className="size-4 accent-primary"
-                        />
-                      </label>
-                    )}
-                    {mode === "testing_sheikh" && (
-                      <>
-                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                          <span>اختبار المقاطع المتفرقة (آيتان لكل موضع)</span>
-                          <input
-                            type="checkbox"
-                            checked={sheikhQuizEnabled}
-                            onChange={(e) =>
-                              setSheikhQuizEnabled(e.target.checked)
-                            }
-                            className="size-4 accent-primary"
+                      {(
+                        [
+                          { value: "strict", label: "متساهل" },
+                          { value: "balanced", label: "متوسط" },
+                          { value: "sensitive", label: "حساس" },
+                          { value: "very_sensitive", label: "حساس جداً" },
+                        ] as const
+                      ).map((opt) => (
+                        <label
+                          key={opt.value}
+                          htmlFor={`tasmee-sensitivity-${opt.value}`}
+                          className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]"
+                        >
+                          <RadioGroupItem
+                            value={opt.value}
+                            id={`tasmee-sensitivity-${opt.value}`}
                           />
+                          <span>{opt.label}</span>
                         </label>
-                        {sheikhQuizEnabled && (
-                          <label className="flex items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                            <span>عدد الأسئلة (٤–١٠)</span>
-                            <Input
-                              type="number"
-                              min={4}
-                              max={10}
-                              value={sheikhQuestionCount}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                if (Number.isFinite(val)) {
-                                  setSheikhQuestionCount(
-                                    Math.min(10, Math.max(4, Math.round(val))),
-                                  );
-                                }
-                              }}
-                              className="h-7 w-16 text-center tabular-nums"
-                            />
-                          </label>
-                        )}
-                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                          <span>كشف أول كلمتين من كل {sheikhQuizEnabled ? "سؤال" : "آية"}</span>
-                          <input
-                            type="checkbox"
-                            checked={sheikhRevealFirstWords}
-                            onChange={(e) =>
-                              setSheikhRevealFirstWords(e.target.checked)
-                            }
-                            className="size-4 accent-primary"
-                          />
-                        </label>
-                      </>
-                    )}
-                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                      <span>تفعيل فحص القلقلة (تجريبي)</span>
-                      <input
-                        type="checkbox"
-                        checked={detectTajweed}
-                        onChange={(e) => setDetectTajweed(e.target.checked)}
-                        className="size-4 accent-primary"
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                      <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
-                      <input
-                        type="checkbox"
-                        checked={includeUnverifiedChecks}
-                        onChange={(e) =>
-                          setIncludeUnverifiedChecks(e.target.checked)
-                        }
-                        className="size-4 accent-primary"
-                      />
-                    </label>
-
-                    {calibrationSummary &&
-                      calibrationSummary.hasCalibration &&
-                      !calibrationSummary.hasValidatedSites && (
-                        <p className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.75rem] leading-relaxed text-amber-200">
-                          إصدار النموذج الحالي يوفّر عتبات تجريبية غير موثّقة بعد؛
-                          لتظهر تنبيهات الأخطاء يلزم تفعيل الخيار التجريبي أعلاه.
-                        </p>
-                      )}
+                      ))}
+                    </RadioGroup>
                   </div>
 
                   <div className="rounded-md border border-border">
@@ -817,6 +737,149 @@ export function TasmeeSetupDialog({
                       </div>
                     )}
                   </div>
+
+
+                  <div className="space-y-2 text-[0.8125rem]">
+                    <Label>إعدادات خاصة لكل وضع تسميع</Label>
+                    {mode === "strict_hide" && (
+                      <>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span className="flex flex-col gap-0.5">
+                            <span>تفعيل التجويد</span>
+                            <span className="text-[0.75rem] text-muted-foreground">
+                              يفعّل رؤوس التجويد المعتمدة (القلقلة، التفخيم، الغنّة)
+                            </span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={detectTajweed}
+                            onChange={(e) => setDetectTajweed(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>إيقاف المؤشر عند الخطأ (٣ محاولات)</span>
+                          <input
+                            type="checkbox"
+                            checked={holdOnMistake}
+                            onChange={(e) => setHoldOnMistake(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>المساعدة التلقائية عند الصمت (٣–٥ ثوانٍ)</span>
+                          <input
+                            type="checkbox"
+                            checked={autoHintOnSilence}
+                            onChange={(e) => setAutoHintOnSilence(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
+                          <input
+                            type="checkbox"
+                            checked={includeUnverifiedChecks}
+                            onChange={(e) => setIncludeUnverifiedChecks(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                      </>
+                    )}
+                    {mode === "testing_sheikh" && (
+                      <>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>تفعيل التجويد</span>
+                          <input
+                            type="checkbox"
+                            checked={detectTajweed}
+                            onChange={(e) => setDetectTajweed(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                    {mode === "testing_sheikh" && (
+                      <>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>اختبار المقاطع المتفرقة (آيتان لكل موضع)</span>
+                          <input
+                            type="checkbox"
+                            checked={sheikhQuizEnabled}
+                            onChange={(e) =>
+                              setSheikhQuizEnabled(e.target.checked)
+                            }
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                        {sheikhQuizEnabled && (
+                          <label className="flex items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                            <span>عدد الأسئلة (٤–١٠)</span>
+                            <Input
+                              type="number"
+                              min={4}
+                              max={10}
+                              value={sheikhQuestionCount}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                if (Number.isFinite(val)) {
+                                  setSheikhQuestionCount(
+                                    Math.min(10, Math.max(4, Math.round(val))),
+                                  );
+                                }
+                              }}
+                              className="h-7 w-16 text-center tabular-nums"
+                            />
+                          </label>
+                        )}
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>كشف أول كلمتين من كل {sheikhQuizEnabled ? "سؤال" : "آية"}</span>
+                          <input
+                            type="checkbox"
+                            checked={sheikhRevealFirstWords}
+                            onChange={(e) =>
+                              setSheikhRevealFirstWords(e.target.checked)
+                            }
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                      </>
+                    )}
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>إيقاف المؤشر عند الخطأ (٣ محاولات)</span>
+                          <input
+                            type="checkbox"
+                            checked={holdOnMistake}
+                            onChange={(e) => setHoldOnMistake(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
+                          <input
+                            type="checkbox"
+                            checked={includeUnverifiedChecks}
+                            onChange={(e) => setIncludeUnverifiedChecks(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                      </>
+                    )}
+                    {mode === "follow_along" && (
+                      <p className="rounded-md border border-border bg-secondary/20 px-3 py-2 text-muted-foreground">
+                        تفعيل التجويد مفعّل دائماً في وضع ضبط التلاوة.
+                      </p>
+                    )}
+                  </div>
+
+                  {mode !== "follow_along" &&
+                    detectTajweed &&
+                    calibrationSummary &&
+                    calibrationSummary.hasCalibration &&
+                    !calibrationSummary.hasValidatedSites && (
+                      <p className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.75rem] leading-relaxed text-amber-200">
+                        إصدار النموذج الحالي يوفّر عتبات تجريبية غير موثّقة بعد؛
+                        لتظهر تنبيهات الأخطاء يلزم تفعيل الخيار التجريبي أعلاه.
+                      </p>
+                    )}
 
                   <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-[0.8125rem] leading-[1.5] text-muted-foreground">
                     <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-bookmark-multi" />
