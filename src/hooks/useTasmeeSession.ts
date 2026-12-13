@@ -632,7 +632,7 @@ export function useTasmeeSession(
             setHeardText(formattedLine);
           }
 
-          if (snap.isComplete) {
+          if (snap.isComplete && !config.freeRecitation) {
             setIsListening(false);
             setSpeechDetected(false);
             setIsProcessing(true);
@@ -772,7 +772,7 @@ export function useTasmeeSession(
           !pauseRequestedRef.current &&
           !stopRequestedRef.current;
 
-        if (canAutoContinue && finalSnap.isComplete) {
+        if (canAutoContinue && finalSnap.isComplete && !config.freeRecitation) {
           setProcessingStage("preparing_summary");
           shouldAutoStop = true;
         } else {
@@ -928,12 +928,14 @@ export function useTasmeeSession(
         setIsActive(true);
 
         lastFollowedPageRef.current = resolvedStartPage;
-        onJumpToAyah({
-          surah: config.startSurah,
-          ayah: config.startAyah,
-          page: resolvedStartPage,
-          wordNumber: 1,
-        });
+        if (!config.freeRecitation) {
+          onJumpToAyah({
+            surah: config.startSurah,
+            ayah: config.startAyah,
+            page: resolvedStartPage,
+            wordNumber: 1,
+          });
+        }
 
         if (isTauri()) {
           const rec = await createTasmeeSession({

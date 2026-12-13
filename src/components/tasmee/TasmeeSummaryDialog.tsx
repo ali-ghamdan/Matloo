@@ -485,8 +485,8 @@ export function TasmeeSummaryDialog({
 
   return (
     <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent dir="rtl" className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <CheckCircle2Icon className="size-5 text-primary" />
             <span>ملخص جلسة التسميع</span>
@@ -497,6 +497,7 @@ export function TasmeeSummaryDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pe-1">
         <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">الدقة</div>
@@ -854,7 +855,9 @@ export function TasmeeSummaryDialog({
           )}
         </div>
 
-        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+        </div>
+
+        <DialogFooter className="shrink-0 flex-wrap gap-2 sm:justify-between">
           {onRetestMistakes && metrics.weakWordKeys.length > 0 ? (
             <Button
               type="button"

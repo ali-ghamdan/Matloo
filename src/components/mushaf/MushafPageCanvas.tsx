@@ -98,6 +98,8 @@ export interface MushafPageCanvasProps {
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
   onPlayFromAyah?: (ayah: SelectedAyah) => void;
   onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
+  onTasmeeFromAyah?: (ayah: SelectedAyah) => void;
+  onTasmeeSelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -475,6 +477,8 @@ export function MushafPageCanvas({
   onPlaySingleAyah,
   onPlayFromAyah,
   onPlaySelectedRange,
+  onTasmeeFromAyah,
+  onTasmeeSelectedRange,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -1069,6 +1073,29 @@ export function MushafPageCanvas({
       }
     }
 
+    if (
+      tasmeeOverlay?.active &&
+      activeWordIndexOnPage >= 0 &&
+      tasmeeOverlay.activeWordKey
+    ) {
+      const activeParts = tasmeeOverlay.activeWordKey.split(":");
+      const activeAyahKey = `${activeParts[0]}:${activeParts[1]}`;
+      const isActiveWordVisible =
+        tasmeeOverlay.maskStyle === "none" ||
+        tasmeeOverlay.revealedWordKeySet.has(tasmeeOverlay.activeWordKey) ||
+        tasmeeOverlay.tempUnmaskedAyahKey === activeAyahKey;
+      if (isActiveWordVisible) {
+        const handle = page.style(
+          Sel.wordChars(activeWordIndexOnPage, 0, 999),
+          getAudioActiveColorForTheme(resolvedTheme),
+          { ms: 0, layer: LAYER.HIGHLIGHT },
+        );
+        if (handle >= 0) {
+          audioStyleHandlesRef.current.push(handle);
+        }
+      }
+    }
+
     page.setDefaultColor(getMushafInkHexForTheme(resolvedTheme));
     rendererRef.current.draw(page, view, dpr);
 
@@ -1082,17 +1109,50 @@ export function MushafPageCanvas({
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.lineCap = "round";
+        const maskedItems: Array<{
+          idx: number;
+          box: { x0: number; y0: number; x1: number; y1: number };
+        }> = [];
         for (const idx of maskedWordIndices) {
           const box = page.wordBoundsView(idx);
-          if (box.x1 <= box.x0) continue;
-          const isActive = idx === activeWordIndexOnPage;
-          const y = (box.y1 + 1) * dpr;
-          ctx.strokeStyle = isActive ? "#4BB58E" : "rgba(75, 181, 142, 0.55)";
-          ctx.lineWidth = (isActive ? 2.5 : 1.75) * dpr;
-          ctx.beginPath();
-          ctx.moveTo((box.x0 + 2) * dpr, y);
-          ctx.lineTo((box.x1 - 2) * dpr, y);
-          ctx.stroke();
+          if (box.x1 <= box.x0 || box.y1 <= box.y0) continue;
+          maskedItems.push({ idx, box });
+        }
+        const sortedHeights = maskedItems
+          .map((item) => item.box.y1 - item.box.y0)
+          .sort((a, b) => a - b);
+        const medianHeight =
+          sortedHeights[Math.floor(sortedHeights.length / 2)] ?? 0;
+        const lineThreshold = Math.max(8, medianHeight * 0.55);
+        const sortedByCenter = [...maskedItems].sort(
+          (a, b) =>
+            (a.box.y0 + a.box.y1) * 0.5 - (b.box.y0 + b.box.y1) * 0.5,
+        );
+        const lineClusters: typeof maskedItems[] = [];
+        for (const item of sortedByCenter) {
+          const center = (item.box.y0 + item.box.y1) * 0.5;
+          const current = lineClusters[lineClusters.length - 1];
+          const anchorCenter = current
+            ? (current[0].box.y0 + current[0].box.y1) * 0.5
+            : null;
+          if (current && anchorCenter !== null && center - anchorCenter <= lineThreshold) {
+            current.push(item);
+          } else {
+            lineClusters.push([item]);
+          }
+        }
+        for (const cluster of lineClusters) {
+          const lineBaselineY =
+            (Math.max(...cluster.map((c) => c.box.y1)) + 2) * dpr;
+          for (const { idx, box } of cluster) {
+            const isActive = idx === activeWordIndexOnPage;
+            ctx.strokeStyle = isActive ? "#4BB58E" : "rgba(75, 181, 142, 0.55)";
+            ctx.lineWidth = (isActive ? 2.5 : 1.75) * dpr;
+            ctx.beginPath();
+            ctx.moveTo((box.x0 + 2) * dpr, lineBaselineY);
+            ctx.lineTo((box.x1 - 2) * dpr, lineBaselineY);
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
@@ -1747,6 +1807,8 @@ export function MushafPageCanvas({
         onPlaySingleAyah={onPlaySingleAyah}
         onPlayFromAyah={onPlayFromAyah}
         onPlaySelectedRange={onPlaySelectedRange}
+        onTasmeeFromAyah={onTasmeeFromAyah}
+        onTasmeeSelectedRange={onTasmeeSelectedRange}
       >
         <canvas
           ref={canvasRef}

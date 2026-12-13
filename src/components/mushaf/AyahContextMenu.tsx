@@ -8,6 +8,7 @@ import {
   ImageIcon,
   InfoIcon,
   LayersIcon,
+  MicIcon,
   PlayIcon,
   PlusIcon,
 } from "lucide-react";
@@ -51,6 +52,8 @@ export interface AyahContextMenuProps {
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
   onPlayFromAyah?: (ayah: SelectedAyah) => void;
   onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
+  onTasmeeFromAyah?: (ayah: SelectedAyah) => void;
+  onTasmeeSelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
 }
 
 export function AyahContextMenu({
@@ -71,6 +74,8 @@ export function AyahContextMenu({
   onPlaySingleAyah,
   onPlayFromAyah,
   onPlaySelectedRange,
+  onTasmeeFromAyah,
+  onTasmeeSelectedRange,
 }: AyahContextMenuProps) {
   const [open, setOpen] = useState(false);
   const allowOpenRef = useRef(false);
@@ -214,7 +219,23 @@ export function AyahContextMenu({
                   <HeadphonesIcon aria-hidden="true" />
                   <span>تشغيل من هذه الآية</span>
                 </ContextMenuItem>
+                {onTasmeeFromAyah && (
+                  <ContextMenuItem
+                    onClick={() => onTasmeeFromAyah(activeSingleAyah)}
+                  >
+                    <MicIcon aria-hidden="true" />
+                    <span>التسميع من هذه الآية</span>
+                  </ContextMenuItem>
+                )}
               </>
+            )}
+            {onTasmeeSelectedRange && selectedAyahs.length >= 1 && (
+              <ContextMenuItem
+                onClick={() => onTasmeeSelectedRange(selectedAyahs)}
+              >
+                <MicIcon aria-hidden="true" />
+                <span>تسميع الآيات المحددة</span>
+              </ContextMenuItem>
             )}
             {isMultiSelected && selectedAyahs.length > 1 && (
               <ContextMenuItem

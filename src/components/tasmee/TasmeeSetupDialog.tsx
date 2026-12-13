@@ -100,7 +100,8 @@ export function TasmeeSetupDialog({
   const [rangeError, setRangeError] = useState<string | null>(null);
 
   const [mode, setMode] = useState<TasmeeMode>("strict_hide");
-  const [maskStyle, setMaskStyle] = useState<TasmeeMaskStyle>("blur");
+  const derivedMaskStyle: TasmeeMaskStyle =
+    mode === "strict_hide" ? "hide" : "none";
   const [sensitivity, setSensitivity] = useState<TasmeeSensitivity>("strict");
 
   const [rangeKind, setRangeKind] = useState<RangePickerKind>("surah_ayah");
@@ -114,7 +115,7 @@ export function TasmeeSetupDialog({
   const [selectedWeakIndex, setSelectedWeakIndex] = useState<number>(0);
 
   const [holdOnMistake, setHoldOnMistake] = useState<boolean>(true);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+
   const [autoHintOnSilence, setAutoHintOnSilence] = useState<boolean>(true);
   const [sheikhRevealFirstWords, setSheikhRevealFirstWords] =
     useState<boolean>(true);
@@ -164,7 +165,7 @@ export function TasmeeSetupDialog({
     setRangeError(null);
     setIsResolvingRange(true);
     try {
-      const endPage = Math.min(604, currentPage + 1);
+      const endPage = Math.min(604, currentPage + 4);
       const bounds = await resolvePageBoundsToAyahs(currentPage, endPage);
       onStartSession({
         mode: "follow_along",
@@ -175,12 +176,12 @@ export function TasmeeSetupDialog({
         startAyah: bounds.startAyah,
         endSurah: bounds.endSurah,
         endAyah: bounds.endAyah,
-        maskStyle,
+        maskStyle: "none",
         sensitivity,
         holdOnMistake: false,
         detectTajweed: true,
         includeUnverifiedChecks,
-        soundEnabled,
+        soundEnabled: true,
         autoHintOnSilence: false,
         exemptLetters,
         sheikhTestRevealFirstWords: false,
@@ -337,12 +338,12 @@ export function TasmeeSetupDialog({
         startAyah: sAyah,
         endSurah: eSurah,
         endAyah: eAyah,
-        maskStyle: mode === "follow_along" ? "none" : maskStyle,
+        maskStyle: derivedMaskStyle,
         sensitivity,
         holdOnMistake,
         detectTajweed: mode === "follow_along" ? true : detectTajweed,
         includeUnverifiedChecks,
-        soundEnabled,
+        soundEnabled: true,
         autoHintOnSilence,
         exemptLetters,
         sheikhTestRevealFirstWords:
@@ -361,16 +362,16 @@ export function TasmeeSetupDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl" dir="rtl">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-xl" dir="rtl">
+          <DialogHeader className="shrink-0">
             <DialogTitle>التسميع الذكي المحلي (حفص — العدّ الكوفي)</DialogTitle>
             <DialogDescription>
               حدّد النطاق ووضع التسميع لبدء جلسة تلاوة محلية عبر TajweedFormer V4.
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs defaultValue="setup" className="space-y-4">
-            <TabsList className="grid w-full grid-cols-2">
+          <Tabs defaultValue="setup" className="flex min-h-0 flex-1 flex-col">
+            <TabsList className="grid w-full shrink-0 grid-cols-2">
               <TabsTrigger value="setup">إعداد الجلسة</TabsTrigger>
               <TabsTrigger value="history">
                 <HistoryIcon className="me-1.5 size-3.5" />
@@ -378,8 +379,7 @@ export function TasmeeSetupDialog({
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="setup" className="space-y-4">
-              <ScrollArea className="max-h-[60vh] pe-2">
+            <TabsContent value="setup" className="min-h-0 flex-1 space-y-4 overflow-y-auto pe-1">
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <Label>وضع التسميع</Label>
@@ -646,34 +646,6 @@ export function TasmeeSetupDialog({
                     )}
                   </div>
 
-                  {mode !== "follow_along" && (
-                    <div className="space-y-2">
-                      <Label>نمط الحجب</Label>
-                      <RadioGroup
-                        value={maskStyle}
-                        onValueChange={(v) => setMaskStyle(v as TasmeeMaskStyle)}
-                        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-                      >
-                        {(
-                          [
-                            { id: "blur", label: "تعتيم السطور" },
-                            { id: "hide", label: "إخفاء كامل" },
-                            { id: "block", label: "إخفاء الأرقام" },
-                            { id: "none", label: "بلا حجب" },
-                          ] as const
-                        ).map((opt) => (
-                          <label
-                            key={opt.id}
-                            className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-2.5 py-2 text-[0.75rem]"
-                          >
-                            <RadioGroupItem value={opt.id} />
-                            <span>{opt.label}</span>
-                          </label>
-                        ))}
-                      </RadioGroup>
-                    </div>
-                  )}
-
                   <div className="space-y-1.5">
                     <Label htmlFor="tasmee-sensitivity">
                       مستوى الصرامة (التتبع الحي والتدقيق اللاحق)
@@ -700,15 +672,6 @@ export function TasmeeSetupDialog({
                         type="checkbox"
                         checked={holdOnMistake}
                         onChange={(e) => setHoldOnMistake(e.target.checked)}
-                        className="size-4 accent-primary"
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                      <span>التنبيه الصوتي عند الخطأ أو التحذير</span>
-                      <input
-                        type="checkbox"
-                        checked={soundEnabled}
-                        onChange={(e) => setSoundEnabled(e.target.checked)}
                         className="size-4 accent-primary"
                       />
                     </label>
@@ -824,10 +787,9 @@ export function TasmeeSetupDialog({
                     </p>
                   </div>
                 </div>
-              </ScrollArea>
             </TabsContent>
 
-            <TabsContent value="history" className="space-y-3">
+            <TabsContent value="history" className="min-h-0 flex-1 space-y-3 overflow-y-auto pe-1">
               {(() => {
                 const sortedSessions = [...recentSessions].sort(
                   (a, b) => b.startedAt - a.startedAt || b.id - a.id,
@@ -909,7 +871,7 @@ export function TasmeeSetupDialog({
             </TabsContent>
           </Tabs>
 
-          <DialogFooter className="gap-2 sm:justify-between">
+          <DialogFooter className="shrink-0 gap-2 sm:justify-between">
             <Button
               type="button"
               variant="ghost"
@@ -932,15 +894,15 @@ export function TasmeeSetupDialog({
       </Dialog>
 
       <Dialog open={confirmDeleteAllOpen} onOpenChange={setConfirmDeleteAllOpen}>
-        <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-          <DialogHeader>
+        <DialogContent dir="rtl" className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-md">
+          <DialogHeader className="shrink-0">
             <DialogTitle>حذف جميع الجلسات</DialogTitle>
             <DialogDescription>
               سيتم حذف جميع جلسات التسميع السابقة وتسجيلاتها الصوتية ومواضع الضعف
               نهائياً. لا يمكن التراجع عن هذه العملية.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:justify-end">
+          <DialogFooter className="shrink-0 gap-2 sm:justify-end">
             <Button
               type="button"
               variant="outline"

@@ -29,6 +29,8 @@ export interface MushafSpreadViewProps {
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
   onPlayFromAyah?: (ayah: SelectedAyah) => void;
   onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
+  onTasmeeFromAyah?: (ayah: SelectedAyah) => void;
+  onTasmeeSelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -81,6 +83,8 @@ export function MushafSpreadView({
   onPlaySingleAyah,
   onPlayFromAyah,
   onPlaySelectedRange,
+  onTasmeeFromAyah,
+  onTasmeeSelectedRange,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -176,6 +180,8 @@ export function MushafSpreadView({
               onPlaySingleAyah={onPlaySingleAyah}
               onPlayFromAyah={onPlayFromAyah}
               onPlaySelectedRange={onPlaySelectedRange}
+              onTasmeeFromAyah={onTasmeeFromAyah}
+              onTasmeeSelectedRange={onTasmeeSelectedRange}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
@@ -244,6 +250,8 @@ export function MushafSpreadView({
               onPlaySingleAyah={onPlaySingleAyah}
               onPlayFromAyah={onPlayFromAyah}
               onPlaySelectedRange={onPlaySelectedRange}
+              onTasmeeFromAyah={onTasmeeFromAyah}
+              onTasmeeSelectedRange={onTasmeeSelectedRange}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}

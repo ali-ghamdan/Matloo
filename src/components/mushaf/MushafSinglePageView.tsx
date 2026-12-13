@@ -48,6 +48,8 @@ export interface MushafSinglePageViewProps {
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
   onPlayFromAyah?: (ayah: SelectedAyah) => void;
   onPlaySelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
+  onTasmeeFromAyah?: (ayah: SelectedAyah) => void;
+  onTasmeeSelectedRange?: (ayahs: readonly SelectedAyah[]) => void;
   bookmarks: readonly BookmarkWithItems[];
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
@@ -100,6 +102,8 @@ export function MushafSinglePageView({
   onPlaySingleAyah,
   onPlayFromAyah,
   onPlaySelectedRange,
+  onTasmeeFromAyah,
+  onTasmeeSelectedRange,
   bookmarks,
   selectedAyahs,
   selectedAyahKeySet,
@@ -380,6 +384,8 @@ export function MushafSinglePageView({
               onPlaySingleAyah={onPlaySingleAyah}
               onPlayFromAyah={onPlayFromAyah}
               onPlaySelectedRange={onPlaySelectedRange}
+              onTasmeeFromAyah={onTasmeeFromAyah}
+              onTasmeeSelectedRange={onTasmeeSelectedRange}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}

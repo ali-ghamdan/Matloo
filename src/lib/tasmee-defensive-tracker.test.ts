@@ -335,4 +335,62 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.skippedCount, 0);
   });
+
+  it("freeRecitation never auto-completes and re-locks onto a later ayah", () => {
+    const words: ReferenceWord[] = [];
+    const ayahTokens: readonly (readonly number[])[][] = [
+      [
+        [3, 31, 4],
+        [5, 32, 6],
+      ],
+      [
+        [7, 33, 8],
+        [9, 31, 10],
+      ],
+    ];
+    let unitCursor = 0;
+    ayahTokens.forEach((ayahWords, ayahIdx) => {
+      ayahWords.forEach((tokenIds, wordIdx) => {
+        words.push({
+          wordKey: `1:${ayahIdx + 1}:${wordIdx + 1}`,
+          surah: 1,
+          ayah: ayahIdx + 1,
+          wordNumber: wordIdx + 1,
+          rangeWordIndex: words.length,
+          unitStart: unitCursor,
+          unitEnd: unitCursor + tokenIds.length,
+          tokenIds: [...tokenIds],
+        });
+        unitCursor += tokenIds.length;
+      });
+    });
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 2 },
+      ayahs: [
+        { surah: 1, ayah: 1 },
+        { surah: 1, ayah: 2 },
+      ],
+      units: [],
+      words,
+    };
+
+    const tracker = new TasmeeDefensiveTracker(slice, {
+      freeRecitation: true,
+    });
+
+    // Recite ayah 2 to the very end of the slice.
+    let snap = tracker.pushChunk(mkChunk([7, 33, 8, 1, 9, 31, 10, 1]));
+    assert.equal(snap.cursorWordIndex, 4);
+    assert.equal(snap.isComplete, false);
+    assert.equal(snap.wordStatuses["1:2:2"], "correct");
+
+    // Switch verses: recite ayah 1 — tracker re-locks and continues.
+    snap = tracker.pushChunk(
+      mkChunk([7, 33, 8, 1, 9, 31, 10, 1, 3, 31, 4, 1, 5, 32, 6, 1]),
+    );
+    assert.equal(snap.isComplete, false);
+    assert.equal(snap.wordStatuses["1:1:1"], "correct");
+    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.accuracy.errorCount, 0);
+  });
 });

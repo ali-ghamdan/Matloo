@@ -228,6 +228,16 @@ export class TasmeeDefensiveTracker {
     const { phonemes, hasBoundaryAfter, tokenSpans } = settled;
     const totalWords = this.slice.words.length;
 
+    if (this.freeRecitation && this.stateMachine.getCursorWordIndex() >= totalWords) {
+      // Slice exhausted in free mode: unlock so the next recited ayah
+      // start re-locks instead of reporting completion.
+      this.hasLockedFreeAyah = false;
+      this.stateMachine.setCursorWordIndex(0);
+      this.backtrackCursor = null;
+      this.stateMachine.setBacktracking(false);
+      this.attemptsOnCurrentWord = 0;
+    }
+
     if (
       phonemes.length === 0 ||
       this.stateMachine.getCursorWordIndex() >= totalWords
@@ -599,6 +609,7 @@ export class TasmeeDefensiveTracker {
     const smSnap = this.stateMachine.getSnapshot();
     return {
       ...smSnap,
+      isComplete: this.freeRecitation ? false : smSnap.isComplete,
       attemptsOnCurrentWord: this.attemptsOnCurrentWord,
       trailingHeardPhonemes: [...this.trailingHeardPhonemes],
       wordTimings: { ...this.wordTimings },

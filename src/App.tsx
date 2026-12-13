@@ -1016,6 +1016,53 @@ function App() {
                   });
                 }
               }}
+              onTasmeeFromAyah={(ayah) => {
+                const endAyah =
+                  SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                  ayah.ayah;
+                void tasmee.startSession({
+                  mode: "strict_hide",
+                  maskStyle: "hide",
+                  rangeType: "ayah_range",
+                  startSurah: ayah.surah,
+                  startAyah: ayah.ayah,
+                  endSurah: ayah.surah,
+                  endAyah,
+                  startPage: ayah.page,
+                  endPage: null,
+                  sensitivity: "strict",
+                  holdOnMistake: true,
+                  detectTajweed: false,
+                  includeUnverifiedChecks: false,
+                  soundEnabled: true,
+                });
+              }}
+              onTasmeeSelectedRange={(ayahs) => {
+                const sorted = [...ayahs].sort((a, b) =>
+                  a.surah !== b.surah ? a.surah - b.surah : a.ayah - b.ayah,
+                );
+                const first = sorted[0];
+                const last = sorted[sorted.length - 1];
+                if (!first || !last) {
+                  return;
+                }
+                void tasmee.startSession({
+                  mode: "strict_hide",
+                  maskStyle: "hide",
+                  rangeType: "ayah_range",
+                  startSurah: first.surah,
+                  startAyah: first.ayah,
+                  endSurah: last.surah,
+                  endAyah: last.ayah,
+                  startPage: first.page,
+                  endPage: last.page,
+                  sensitivity: "strict",
+                  holdOnMistake: true,
+                  detectTajweed: false,
+                  includeUnverifiedChecks: false,
+                  soundEnabled: true,
+                });
+              }}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
               selectedAyahKeySet={selectedAyahKeySet}
@@ -1092,6 +1139,53 @@ function App() {
                     },
                   });
                 }
+              }}
+              onTasmeeFromAyah={(ayah) => {
+                const endAyah =
+                  SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                  ayah.ayah;
+                void tasmee.startSession({
+                  mode: "strict_hide",
+                  maskStyle: "hide",
+                  rangeType: "ayah_range",
+                  startSurah: ayah.surah,
+                  startAyah: ayah.ayah,
+                  endSurah: ayah.surah,
+                  endAyah,
+                  startPage: ayah.page,
+                  endPage: null,
+                  sensitivity: "strict",
+                  holdOnMistake: true,
+                  detectTajweed: false,
+                  includeUnverifiedChecks: false,
+                  soundEnabled: true,
+                });
+              }}
+              onTasmeeSelectedRange={(ayahs) => {
+                const sorted = [...ayahs].sort((a, b) =>
+                  a.surah !== b.surah ? a.surah - b.surah : a.ayah - b.ayah,
+                );
+                const first = sorted[0];
+                const last = sorted[sorted.length - 1];
+                if (!first || !last) {
+                  return;
+                }
+                void tasmee.startSession({
+                  mode: "strict_hide",
+                  maskStyle: "hide",
+                  rangeType: "ayah_range",
+                  startSurah: first.surah,
+                  startAyah: first.ayah,
+                  endSurah: last.surah,
+                  endAyah: last.ayah,
+                  startPage: first.page,
+                  endPage: last.page,
+                  sensitivity: "strict",
+                  holdOnMistake: true,
+                  detectTajweed: false,
+                  includeUnverifiedChecks: false,
+                  soundEnabled: true,
+                });
               }}
               bookmarks={bookmarks}
               selectedAyahs={selectedAyahs}
