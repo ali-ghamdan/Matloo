@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { TajweedChunk } from "@quran-lab/tajweedformer";
+import { TasmeeDefensiveTracker } from "./tasmee-defensive-tracker.ts";
 import {
   DEFAULT_SHORT_VOWEL_MS,
   SpeakingRateTracker,
@@ -11,7 +13,39 @@ import {
   TOKEN_IKHFA_NASAL,
   TOKEN_LONG_VOWEL_MIN,
   TOKEN_SHORT_VOWEL_MIN,
+  type ReferenceWord,
+  type TasmeeReferenceSlice,
 } from "./tasmee-reference.ts";
+
+function mkTimedChunk(
+  entries: readonly { id: number; durationMs: number }[],
+): TajweedChunk {
+  let cursorMs = 0;
+  const tokens = entries.map((e) => {
+    const firstMs = cursorMs;
+    const lastMs = cursorMs + e.durationMs;
+    cursorMs = lastMs;
+    return {
+      id: e.id,
+      name: String(e.id),
+      firstMs,
+      peakMs: Math.round((firstMs + lastMs) / 2),
+      lastMs,
+      confidence: 0.96,
+    };
+  });
+  return {
+    heads: {},
+    decoded: {
+      text: "",
+      tokens,
+      words: [],
+      frames: [],
+      settled: tokens.length,
+      isFinal: true,
+    },
+  } as unknown as TajweedChunk;
+}
 
 describe("tasmee-speaking-rate", () => {
   it("starts at default Tadwir baseline and ignores non-short-vowel or outlier durations", () => {
@@ -83,5 +117,64 @@ describe("tasmee-speaking-rate", () => {
     assert.equal(snap.avgShortVowelMs, 120);
     assert.equal(snap.pace, "tahqiq");
     assert.equal(classifyRecitationPace(80), "tadwir");
+  });
+
+  it("promotes live long_to_short warnings to correct in TasmeeDefensiveTracker when duration fits Hadr pace", () => {
+    // 13-token word for w2 so consSim=1.0 and fullSim=12/13=0.923 >= 0.85
+    const w1Tokens = [3, 31, 4, 32, 5, 33, 6, 31, 7]; // 4 short vowels
+    const w2Tokens = [3, 31, 4, 32, 5, 34, 6, 31, 7, 32, 8, 31, 9]; // expected long vowel (34) at idx 5
+    const words: ReferenceWord[] = [
+      {
+        wordKey: "1:1:1",
+        surah: 1,
+        ayah: 1,
+        wordNumber: 1,
+        rangeWordIndex: 0,
+        unitStart: 0,
+        unitEnd: w1Tokens.length,
+        tokenIds: w1Tokens,
+      },
+      {
+        wordKey: "1:1:2",
+        surah: 1,
+        ayah: 1,
+        wordNumber: 2,
+        rangeWordIndex: 1,
+        unitStart: w1Tokens.length,
+        unitEnd: w1Tokens.length + w2Tokens.length,
+        tokenIds: w2Tokens,
+      },
+    ];
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+      ayahs: [{ surah: 1, ayah: 1 }],
+      units: [],
+      words,
+    };
+
+    const tracker = new TasmeeDefensiveTracker(slice, {
+      detectTajweed: true,
+      sensitivity: "balanced",
+    });
+
+    // Recite w1 in fast Hadr (45ms short vowels) + w2 where idx 5 is decoded as 31 (short)
+    // but held for 85ms (1.89x relative to 45ms harakah).
+    const streamEntries: { id: number; durationMs: number }[] = [
+      ...w1Tokens.map((id) => ({ id, durationMs: 45 })),
+      { id: 1, durationMs: 20 },
+      ...w2Tokens.map((id, idx) => ({
+        id: idx === 5 ? 31 : id,
+        durationMs: idx === 5 ? 85 : 45,
+      })),
+      { id: 1, durationMs: 20 },
+    ];
+
+    const snap = tracker.pushChunk(mkTimedChunk(streamEntries));
+    assert.equal(snap.speakingRate.pace, "hadr");
+    // Avg includes w2's own vowels (held 85ms short vowel observed pre-promotion): (9*45+85)/10 = 49.
+    assert.equal(snap.speakingRate.avgShortVowelMs, 49);
+    assert.equal(snap.wordStatuses["1:1:1"], "correct");
+    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.accuracy.warningCount, 0);
   });
 });

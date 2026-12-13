@@ -21,6 +21,13 @@ import {
   type TasmeeStateMachineOptions,
   type TasmeeStateMachineSnapshot,
 } from "./tasmee-state-machine.ts";
+import {
+  SpeakingRateTracker,
+  evaluateRelativeDuration,
+  isLongVowelToken,
+  isShortVowelToken,
+  type SpeakingRateSnapshot,
+} from "./tasmee-speaking-rate.ts";
 import type { WindowSnrSummary } from "./tasmee-vad.ts";
 
 export interface DefensiveTrackerOptions extends TasmeeStateMachineOptions {
@@ -66,6 +73,7 @@ export interface DefensiveTrackerSnapshot extends TasmeeStateMachineSnapshot {
   readonly trailingHeardPhonemes: readonly number[];
   readonly wordTimings: Readonly<Record<string, WordTimingSpan>>;
   readonly lastEvent: DefensiveRecitationEvent | null;
+  readonly speakingRate: SpeakingRateSnapshot;
 }
 
 export interface SilenceHintResult {
@@ -118,6 +126,43 @@ function isLongDistinctiveAyahStart(word: ReferenceWord): boolean {
     }
   }
   return consonantCount >= BACKTRACK_DISTINCTIVE_START_MIN_CONSONANTS;
+}
+
+function shouldPromoteTimingWarning(
+  heardIds: readonly number[],
+  expectedIds: readonly number[],
+  heardSpans: readonly { readonly firstMs: number; readonly lastMs: number }[],
+  ruleClass: string | undefined,
+  rate: SpeakingRateSnapshot,
+): boolean {
+  if (
+    !rate.hasReliableEstimate ||
+    (ruleClass !== "long_to_short" && ruleClass !== "short_to_long")
+  ) {
+    return false;
+  }
+
+  const expVowels = expectedIds.filter((id) => isShortVowelToken(id) || isLongVowelToken(id));
+  const heardVowelIndices: number[] = [];
+  for (let i = 0; i < heardIds.length && i < heardSpans.length; i += 1) {
+    if (isShortVowelToken(heardIds[i]) || isLongVowelToken(heardIds[i])) {
+      heardVowelIndices.push(i);
+    }
+  }
+  if (expVowels.length === 0 || expVowels.length !== heardVowelIndices.length) {
+    return false;
+  }
+
+  for (let v = 0; v < expVowels.length; v += 1) {
+    const span = heardSpans[heardVowelIndices[v]];
+    const durMs = span ? span.lastMs - span.firstMs : 0;
+    const kind = isLongVowelToken(expVowels[v]) ? "long_vowel" : "short_vowel";
+    const check = evaluateRelativeDuration(kind, durMs, rate);
+    if (!check.confident || !check.isValidForPace) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function findBestWordCandidate(
@@ -207,6 +252,7 @@ export class TasmeeDefensiveTracker {
   private lastEvent: DefensiveRecitationEvent | null = null;
   private nudgedWordKey: string | null = null;
   private autoPeekedWordKey: string | null = null;
+  private readonly speakingRateTracker = new SpeakingRateTracker();
 
   constructor(
     slice: TasmeeReferenceSlice,
@@ -325,6 +371,10 @@ export class TasmeeDefensiveTracker {
 
       if (match.verdict === "correct" && match.isReady) {
         const hadAttempts = this.attemptsOnCurrentWord > 0;
+        this.speakingRateTracker.observeTokens(
+          match.candidate,
+          tokenSpans.slice(this.consumedHeardCount, this.consumedHeardCount + match.bestL),
+        );
         const timing = this.recordWordTiming(
           expected.wordKey,
           tokenSpans,
@@ -356,17 +406,39 @@ export class TasmeeDefensiveTracker {
       }
 
       if (match.verdict === "warning" && match.isReady) {
+        const matchedSpans = tokenSpans.slice(
+          this.consumedHeardCount,
+          this.consumedHeardCount + match.bestL,
+        );
+        this.speakingRateTracker.observeTokens(match.candidate, matchedSpans);
+        const promotedToCorrect = shouldPromoteTimingWarning(
+          match.candidate,
+          expected.tokenIds,
+          matchedSpans,
+          match.ruleClass,
+          this.speakingRateTracker.getSnapshot(),
+        );
+        const hadAttempts = this.attemptsOnCurrentWord > 0;
         const timing = this.recordWordTiming(
           expected.wordKey,
           tokenSpans,
           this.consumedHeardCount,
           this.consumedHeardCount + match.bestL,
         );
-        this.stateMachine.markWord(expected.wordKey, "warning", {
-          ruleClass: match.ruleClass,
-          startMs: timing?.startMs,
-          endMs: timing?.endMs,
-        });
+        const updated = this.stateMachine.markWord(
+          expected.wordKey,
+          promotedToCorrect ? "correct" : "warning",
+          {
+            ruleClass: promotedToCorrect ? undefined : match.ruleClass,
+            startMs: timing?.startMs,
+            endMs: timing?.endMs,
+          },
+        );
+        const resolvedKind: DefensiveRecitationEventKind = promotedToCorrect
+          ? hadAttempts || updated?.status === "self_corrected"
+            ? "self_corrected"
+            : "correct"
+          : "warning";
         this.consumedHeardCount += match.bestL;
         this.attemptsOnCurrentWord = 0;
         this.stateMachine.setCursorWordIndex(cursor + 1);
@@ -374,10 +446,10 @@ export class TasmeeDefensiveTracker {
         this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
         this.lastEvent = {
           seq: ++this.eventSeq,
-          kind: "warning",
+          kind: resolvedKind,
           wordKey: expected.wordKey,
           attempt: 0,
-          ruleClass: match.ruleClass,
+          ruleClass: promotedToCorrect ? undefined : match.ruleClass,
           startMs: timing?.startMs,
           endMs: timing?.endMs,
         };
@@ -611,6 +683,7 @@ export class TasmeeDefensiveTracker {
       trailingHeardPhonemes: [...this.trailingHeardPhonemes],
       wordTimings: { ...this.wordTimings },
       lastEvent: this.lastEvent,
+      speakingRate: this.speakingRateTracker.getSnapshot(),
     };
   }
 

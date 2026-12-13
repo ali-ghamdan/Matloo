@@ -23,6 +23,10 @@ import {
   type ReferenceWord,
   type TasmeeReferenceSlice,
 } from "./tasmee-reference.ts";
+import {
+  SpeakingRateTracker,
+  evaluateRelativeDuration,
+} from "./tasmee-speaking-rate.ts";
 
 export type CalibrationPreset =
   | "strict"
@@ -341,6 +345,29 @@ export function evaluateTakeWithCalibration(
   const sitesBlock = asRecord(ctx.sites);
   const classOrder = calibration.classes;
   const flags: CalibratedFlag[] = [];
+  const timingHead = heads.get("timing_log_probs");
+  const unitWordIndices = slice.units.map((u) => u.rangeWordIndex);
+  const timingSpans = timingHead
+    ? alignTimingViterbi(
+        toDoubleMatrix(timingHead.values, timingHead.frames, timingHead.classes),
+        refSeq,
+        unitWordIndices,
+      )
+    : null;
+
+  const rateTracker = new SpeakingRateTracker();
+  if (timingHead && timingSpans) {
+    for (let uIdx = 0; uIdx < slice.units.length; uIdx += 1) {
+      const span = timingSpans[uIdx];
+      if (span && span.length > 0) {
+        rateTracker.observeToken(
+          slice.units[uIdx].tokenId,
+          span.length * timingHead.frameMs,
+        );
+      }
+    }
+  }
+  const rateSnapshot = rateTracker.getSnapshot();
 
   for (let i = 0; i < slice.units.length; i += 1) {
     const unit: ReferenceUnit = slice.units[i];
@@ -424,6 +451,27 @@ export function evaluateTakeWithCalibration(
       }
     }
 
+    if (
+      winningFlag &&
+      (winningFlag.ruleClass === "short_to_long" ||
+        winningFlag.ruleClass === "long_to_short") &&
+      timingHead &&
+      timingSpans &&
+      rateSnapshot.hasReliableEstimate &&
+      hasNextVowel
+    ) {
+      const vowelSpan = timingSpans[i + 1];
+      if (vowelSpan && vowelSpan.length > 0) {
+        const vowelDurMs = vowelSpan.length * timingHead.frameMs;
+        const expectedKind =
+          winningFlag.ruleClass === "long_to_short" ? "long_vowel" : "short_vowel";
+        const relCheck = evaluateRelativeDuration(expectedKind, vowelDurMs, rateSnapshot);
+        if (relCheck.confident && relCheck.isValidForPace) {
+          winningFlag = null;
+        }
+      }
+    }
+
     if (winningFlag) {
       incrementCounter(flaggedCountByRule, winningFlag.ruleClass);
       flags.push(winningFlag);
@@ -432,7 +480,6 @@ export function evaluateTakeWithCalibration(
 
   const qalqalahCfg = asRecord(ctx.qalqalah);
   const qalqalahStatus = asStatus(qalqalahCfg?.status);
-  const timingHead = heads.get("timing_log_probs");
   const qalqalahHead = heads.get("attr_qalqalah");
   if (
     qalqalahCfg &&
@@ -444,13 +491,7 @@ export function evaluateTakeWithCalibration(
     const tau = asNumber(presetTau?.[preset]) ?? asNumber(qalqalahCfg.tau);
 
     if (tau !== null) {
-      const timingMatrix = toDoubleMatrix(
-        timingHead.values,
-        timingHead.frames,
-        timingHead.classes,
-      );
-      const unitWordIndices = slice.units.map((u) => u.rangeWordIndex);
-      const spans = alignTimingViterbi(timingMatrix, refSeq, unitWordIndices);
+      const spans = timingSpans!;
 
       for (let i = 0; i < slice.units.length; i += 1) {
         const unit = slice.units[i];
