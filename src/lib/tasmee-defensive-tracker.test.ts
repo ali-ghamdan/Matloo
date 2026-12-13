@@ -624,4 +624,104 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap2.lastEvent?.kind, "correct");
     assert.equal(snap2.lastEvent?.wordKey, "1:1:5");
   });
+
+  it("defers freeRecitation lock across Top-3 mutashabihat candidates until a distinguishing 3rd word arrives", () => {
+    const words: ReferenceWord[] = [];
+    const ayahTokens: readonly (readonly number[])[][] = [
+      [[3, 31, 4], [5, 32, 6], [7, 33, 8]],
+      [[3, 31, 4], [5, 32, 6], [9, 31, 10]],
+      [[3, 31, 4], [5, 32, 6], [11, 32, 12]],
+    ];
+    let unitCursor = 0;
+    ayahTokens.forEach((ayahWords, ayahIdx) => {
+      ayahWords.forEach((tokenIds, wordIdx) => {
+        words.push({
+          wordKey: `1:${ayahIdx + 1}:${wordIdx + 1}`,
+          surah: 1,
+          ayah: ayahIdx + 1,
+          wordNumber: wordIdx + 1,
+          rangeWordIndex: words.length,
+          unitStart: unitCursor,
+          unitEnd: unitCursor + tokenIds.length,
+          tokenIds: [...tokenIds],
+        });
+        unitCursor += tokenIds.length;
+      });
+    });
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 3 },
+      ayahs: [{ surah: 1, ayah: 1 }, { surah: 1, ayah: 2 }, { surah: 1, ayah: 3 }],
+      units: [],
+      words,
+    };
+
+    const tracker = new TasmeeDefensiveTracker(slice, { freeRecitation: true });
+
+    // Words 1-2 match all 3 ayahs: lock must be deferred while streaming.
+    let snap = tracker.pushChunk(mkChunk([3, 31, 4, 1, 5, 32, 6, 1], false));
+    assert.equal(snap.cursorWordIndex, 0);
+    assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(snap.wordStatuses["1:3:1"], "hidden");
+
+    // Word 3 matches only ayah 3: locks onto ayah 3 cleanly.
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 11, 32, 12, 1], true),
+    );
+    assert.equal(snap.cursorWordIndex, 9);
+    assert.equal(snap.wordStatuses["1:3:1"], "correct");
+    assert.equal(snap.wordStatuses["1:3:2"], "correct");
+    assert.equal(snap.wordStatuses["1:3:3"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(snap.wordStatuses["1:2:1"], "hidden");
+    assert.equal(snap.accuracy.errorCount, 0);
+  });
+
+  it("defers freeRecitation lock until the 4th word when two ayahs share the first three words", () => {
+    const words: ReferenceWord[] = [];
+    const ayahTokens: readonly (readonly number[])[][] = [
+      [[3, 31, 4], [5, 32, 6], [7, 33, 8], [9, 31, 10]],
+      [[3, 31, 4], [5, 32, 6], [7, 33, 8], [13, 33, 14]],
+    ];
+    let unitCursor = 0;
+    ayahTokens.forEach((ayahWords, ayahIdx) => {
+      ayahWords.forEach((tokenIds, wordIdx) => {
+        words.push({
+          wordKey: `1:${ayahIdx + 1}:${wordIdx + 1}`,
+          surah: 1,
+          ayah: ayahIdx + 1,
+          wordNumber: wordIdx + 1,
+          rangeWordIndex: words.length,
+          unitStart: unitCursor,
+          unitEnd: unitCursor + tokenIds.length,
+          tokenIds: [...tokenIds],
+        });
+        unitCursor += tokenIds.length;
+      });
+    });
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 2 },
+      ayahs: [{ surah: 1, ayah: 1 }, { surah: 1, ayah: 2 }],
+      units: [],
+      words,
+    };
+
+    const tracker = new TasmeeDefensiveTracker(slice, { freeRecitation: true });
+
+    // Words 1-3 match both ayahs -> still deferred.
+    let snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1], false),
+    );
+    assert.equal(snap.cursorWordIndex, 0);
+    assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+
+    // Word 4 resolves to ayah 2.
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 13, 33, 14, 1], true),
+    );
+    assert.equal(snap.cursorWordIndex, 8);
+    assert.equal(snap.wordStatuses["1:2:1"], "correct");
+    assert.equal(snap.wordStatuses["1:2:4"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(snap.accuracy.errorCount, 0);
+  });
 });

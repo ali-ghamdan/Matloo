@@ -93,6 +93,18 @@ const BACKTRACK_SECOND_WORD_MIN_CONS_SIM = 0.75;
 const BACKTRACK_DISTINCTIVE_START_MIN_TOKENS = 6;
 const BACKTRACK_DISTINCTIVE_START_MIN_CONSONANTS = 3;
 const BACKTRACK_DISTINCTIVE_START_MIN_CONS_SIM = 0.85;
+const FREE_LOCK_MAX_CANDIDATES = 3;
+const FREE_LOCK_CONTINUATION_MIN_CONS_SIM = 0.75;
+
+interface FreeAyahCandidate {
+  readonly sIdx: number;
+  readonly startSurah: number;
+  readonly startAyah: number;
+  matchedWords: number;
+  heardPos: number;
+  totalScore: number;
+  eliminated: boolean;
+}
 
 function isLongDistinctiveAyahStart(word: ReferenceWord): boolean {
   if (word.wordNumber !== 1 || word.tokenIds.length < BACKTRACK_DISTINCTIVE_START_MIN_TOKENS) {
@@ -608,6 +620,9 @@ export class TasmeeDefensiveTracker {
     isFinal: boolean,
   ): "none" | "wait" | "locked" {
     const words = this.slice.words;
+    const candidates: FreeAyahCandidate[] = [];
+    let hasWaitCandidate = false;
+
     for (let sIdx = 0; sIdx < words.length; sIdx += 1) {
       const startWord = words[sIdx];
       const prev = words[sIdx - 1];
@@ -638,7 +653,7 @@ export class TasmeeDefensiveTracker {
       }
       if (!m.isReady) {
         if (!isFinal) {
-          return "wait";
+          hasWaitCandidate = true;
         }
         continue;
       }
@@ -648,11 +663,16 @@ export class TasmeeDefensiveTracker {
         nextWord !== undefined &&
         nextWord.surah === startWord.surah &&
         nextWord.ayah === startWord.ayah;
+      let matchedWords = 1;
+      let heardPos = m.bestL;
+      let totalScore = m.consSim;
+
       if (hasSameAyahNext) {
         const after = tail.slice(m.bestL);
         if (after.length === 0) {
           if (!isFinal) {
-            return "wait";
+            hasWaitCandidate = true;
+            continue;
           }
           if (m.consSim < 0.9) {
             continue;
@@ -671,17 +691,136 @@ export class TasmeeDefensiveTracker {
               isAyahEnd: isAyahEndWord(this.slice, sIdx + 1),
             },
           );
-          if (mNext.consSim < 0.75) {
+          if (mNext.consSim < FREE_LOCK_CONTINUATION_MIN_CONS_SIM) {
+            if (
+              !isFinal &&
+              after.length < nextWord.tokenIds.length &&
+              tokenSimilarity(after, nextWord.tokenIds.slice(0, after.length)) >=
+                0.65
+            ) {
+              hasWaitCandidate = true;
+            }
             continue;
           }
+          if (!mNext.isReady) {
+            if (!isFinal) {
+              hasWaitCandidate = true;
+            }
+            continue;
+          }
+          matchedWords = 2;
+          heardPos = m.bestL + mNext.bestL;
+          totalScore = m.consSim + mNext.consSim;
         }
       }
 
+      candidates.push({
+        sIdx,
+        startSurah: startWord.surah,
+        startAyah: startWord.ayah,
+        matchedWords,
+        heardPos,
+        totalScore,
+        eliminated: false,
+      });
+    }
+
+    if (candidates.length === 0) {
+      return hasWaitCandidate ? "wait" : "none";
+    }
+
+    candidates.sort(
+      (a, b) =>
+        b.totalScore / b.matchedWords - a.totalScore / a.matchedWords ||
+        a.sIdx - b.sIdx,
+    );
+    const topCandidates = candidates.slice(0, FREE_LOCK_MAX_CANDIDATES);
+
+    if (topCandidates.length === 1) {
+      if (hasWaitCandidate && !isFinal) {
+        return "wait";
+      }
       this.hasLockedFreeAyah = true;
-      this.stateMachine.setCursorWordIndex(sIdx);
+      this.stateMachine.setCursorWordIndex(topCandidates[0].sIdx);
       return "locked";
     }
-    return "none";
+
+    let needsMoreAudio = hasWaitCandidate;
+    for (const cand of topCandidates) {
+      while (!cand.eliminated) {
+        const wIdx = cand.sIdx + cand.matchedWords;
+        const nextWord = words[wIdx];
+        if (
+          !nextWord ||
+          nextWord.surah !== cand.startSurah ||
+          nextWord.ayah !== cand.startAyah
+        ) {
+          break;
+        }
+        const rem = tail.slice(cand.heardPos);
+        if (rem.length === 0) {
+          if (!isFinal) {
+            needsMoreAudio = true;
+          }
+          break;
+        }
+        const m = findBestWordCandidate(
+          rem,
+          nextWord,
+          hasBoundaryAfter,
+          this.consumedHeardCount + cand.heardPos,
+          isFinal,
+          {
+            sensitivity: this.sensitivity,
+            detectTajweed: this.detectTajweed,
+            exemptLetters: this.exemptLetters,
+            isAyahEnd: isAyahEndWord(this.slice, wIdx),
+          },
+        );
+        if (m.consSim < FREE_LOCK_CONTINUATION_MIN_CONS_SIM) {
+          if (
+            !isFinal &&
+            rem.length < nextWord.tokenIds.length &&
+            tokenSimilarity(rem, nextWord.tokenIds.slice(0, rem.length)) >= 0.65
+          ) {
+            needsMoreAudio = true;
+          } else {
+            cand.eliminated = true;
+          }
+          break;
+        }
+        if (!m.isReady) {
+          if (!isFinal) {
+            needsMoreAudio = true;
+          }
+          break;
+        }
+        cand.matchedWords += 1;
+        cand.heardPos += m.bestL;
+        cand.totalScore += m.consSim;
+      }
+    }
+
+    const alive = topCandidates.filter((c) => !c.eliminated);
+    if (alive.length === 1) {
+      this.hasLockedFreeAyah = true;
+      this.stateMachine.setCursorWordIndex(alive[0].sIdx);
+      return "locked";
+    }
+    if (needsMoreAudio && !isFinal) {
+      return "wait";
+    }
+
+    const pool = alive.length > 0 ? alive : topCandidates;
+    pool.sort(
+      (a, b) =>
+        b.matchedWords - a.matchedWords ||
+        b.totalScore - a.totalScore ||
+        a.sIdx - b.sIdx,
+    );
+    this.hasLockedFreeAyah = true;
+    this.stateMachine.setCursorWordIndex(pool[0].sIdx);
+    return "locked";
   }
 
   private tryNearestRecitedBacktrack(
