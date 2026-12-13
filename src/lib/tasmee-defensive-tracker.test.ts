@@ -1,8 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { TajweedChunk } from "@quran-lab/tajweedformer";
-import { TasmeeDefensiveTracker } from "./tasmee-defensive-tracker.ts";
-import type { ReferenceWord, TasmeeReferenceSlice } from "./tasmee-reference.ts";
+import {
+  TasmeeDefensiveTracker,
+  matchUniqueStartingAyah,
+} from "./tasmee-defensive-tracker.ts";
+import {
+  sliceReferenceByWordRange,
+  type AyahStartPrefix,
+  type ReferenceWord,
+  type TasmeeReferenceSlice,
+} from "./tasmee-reference.ts";
 
 function buildSlice(wordTokens: readonly (readonly number[])[]): TasmeeReferenceSlice {
   let unitCursor = 0;
@@ -722,6 +730,98 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.wordStatuses["1:2:1"], "correct");
     assert.equal(snap.wordStatuses["1:2:4"], "correct");
     assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(snap.accuracy.errorCount, 0);
+  });
+
+  it("matchUniqueStartingAyah defers on ambiguous mutashabihat prefix and resolves on distinguishing word", () => {
+    const makePrefix = (
+      ayah: number,
+      wordTokenLists: readonly (readonly number[])[],
+    ): AyahStartPrefix => ({
+      surah: 1,
+      ayah,
+      words: wordTokenLists.map((tokenIds, idx) => ({
+        wordKey: `1:${ayah}:${idx + 1}`,
+        surah: 1,
+        ayah,
+        wordNumber: idx + 1,
+        rangeWordIndex: idx,
+        unitStart: idx * 3,
+        unitEnd: idx * 3 + tokenIds.length,
+        tokenIds: [...tokenIds],
+      })),
+    });
+    const prefixes: AyahStartPrefix[] = [
+      makePrefix(1, [[3, 31, 4], [5, 32, 6], [7, 33, 8]]),
+      makePrefix(2, [[3, 31, 4], [5, 32, 6], [9, 31, 10]]),
+    ];
+    const options = {
+      sensitivity: "balanced" as const,
+      detectTajweed: false,
+      exemptLetters: [] as readonly string[],
+    };
+
+    // Two identical opening words while streaming: ambiguous -> wait.
+    const ambiguous = matchUniqueStartingAyah(
+      [3, 31, 4, 5, 32, 6],
+      [false, false, true, false, false, true],
+      false,
+      prefixes,
+      options,
+    );
+    assert.equal(ambiguous.status, "wait");
+
+    // Distinguishing third word resolves uniquely to ayah 2.
+    const unique = matchUniqueStartingAyah(
+      [3, 31, 4, 5, 32, 6, 9, 31, 10],
+      [false, false, true, false, false, true, false, false, true],
+      true,
+      prefixes,
+      options,
+    );
+    assert.deepEqual(unique, { status: "unique", surah: 1, ayah: 2 });
+
+    // No match at all.
+    const none = matchUniqueStartingAyah(
+      [20, 31, 21],
+      [false, false, true],
+      true,
+      prefixes,
+      options,
+    );
+    assert.equal(none.status, "none");
+  });
+
+  it("appendSlice extends the slice seamlessly without resetting cursor", () => {
+    const base = buildSlice([
+      [3, 31, 4],
+      [5, 32, 6],
+      [7, 33, 8],
+      [9, 31, 10],
+      [11, 32, 12],
+    ]);
+    const firstSlice = sliceReferenceByWordRange(base, 0, 3);
+    const extraSlice = sliceReferenceByWordRange(base, 3, 5);
+    const tracker = new TasmeeDefensiveTracker(firstSlice);
+
+    let snap = tracker.pushChunk(mkChunk([3, 31, 4, 1, 5, 32, 6, 1]));
+    assert.equal(snap.cursorWordIndex, 2);
+
+    tracker.appendSlice(extraSlice);
+    snap = tracker.snapshot();
+    assert.equal(snap.cursorWordIndex, 2);
+    assert.equal(snap.words.length, 5);
+    assert.equal(snap.wordStatuses["1:1:4"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:5"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:1"], "correct");
+
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1]),
+    );
+    assert.equal(snap.cursorWordIndex, 5);
+    assert.equal(snap.wordStatuses["1:1:3"], "correct");
+    assert.equal(snap.wordStatuses["1:1:4"], "correct");
+    assert.equal(snap.wordStatuses["1:1:5"], "correct");
     assert.equal(snap.accuracy.errorCount, 0);
   });
 });

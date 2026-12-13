@@ -1,6 +1,13 @@
 import type { TajweedReference } from "@quran-lab/tajweedformer";
 import { SURAHS } from "../data/quran-metadata.ts";
 
+function isTauriEnv(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    "__TAURI_INTERNALS__" in (window as unknown as Record<string, unknown>)
+  );
+}
+
 export const TOKEN_BLANK = 0;
 export const TOKEN_WORD_BAR = 1;
 export const TOKEN_CONSONANT_MIN = 2;
@@ -214,6 +221,124 @@ export async function loadTasmeeReferenceSlice(
     ayahs,
     units: allUnits,
     words: allWords,
+  };
+}
+
+export interface AyahStartPrefix {
+  readonly surah: number;
+  readonly ayah: number;
+  readonly words: readonly ReferenceWord[];
+}
+
+let ayahPrefixesCache: Promise<readonly AyahStartPrefix[]> | null = null;
+
+/**
+ * Loads the first-4-words prefix of every ayah (6236 entries) once and caches
+ * it for Quran-wide auto-detect matching. Native uses the fast Rust bulk
+ * loader; Web falls back to per-ayah `reference.units` calls.
+ */
+export function loadAllAyahStartPrefixes(
+  reference: TajweedReference,
+): Promise<readonly AyahStartPrefix[]> {
+  if (!ayahPrefixesCache) {
+    ayahPrefixesCache = (async () => {
+      const prefixes: AyahStartPrefix[] = [];
+      if (isTauriEnv()) {
+        try {
+          const { nativeTajweedReferenceAyahPrefixes } = await import("./ipc.ts");
+          const records = await nativeTajweedReferenceAyahPrefixes();
+          for (const rec of records) {
+            const { words } = buildAyahReferenceEntries(
+              rec.surah,
+              rec.ayah,
+              rec.ids,
+              rec.word,
+              0,
+              0,
+            );
+            prefixes.push({
+              surah: rec.surah,
+              ayah: rec.ayah,
+              words: words.slice(0, 4),
+            });
+          }
+          return prefixes;
+        } catch {
+          // Fall through to the per-ayah Web loader below.
+        }
+      }
+      if (!reference.isDownloaded) {
+        await reference.fetch();
+      }
+      for (const meta of SURAHS) {
+        for (let ayah = 1; ayah <= meta.ayahCount; ayah += 1) {
+          const payload = await reference.units(meta.number, ayah);
+          const { words } = buildAyahReferenceEntries(
+            meta.number,
+            ayah,
+            payload.units,
+            payload.words,
+            0,
+            0,
+          );
+          prefixes.push({
+            surah: meta.number,
+            ayah,
+            words: words.slice(0, 4),
+          });
+        }
+      }
+      return prefixes;
+    })();
+  }
+  return ayahPrefixesCache;
+}
+
+export function getNextAyahAfter(surah: number, ayah: number): AyahRef | null {
+  const meta = SURAHS[surah - 1];
+  if (!meta) {
+    return null;
+  }
+  if (ayah < meta.ayahCount) {
+    return { surah, ayah: ayah + 1 };
+  }
+  if (surah < 114) {
+    return { surah: surah + 1, ayah: 1 };
+  }
+  return null;
+}
+
+export function buildRollingRangeFromAyah(
+  startSurah: number,
+  startAyah: number,
+  maxAyahs = 40,
+): TasmeeRangeSpec {
+  const safeSurah = Math.min(114, Math.max(1, startSurah));
+  const startMeta = SURAHS[safeSurah - 1];
+  const safeAyah = Math.min(
+    startMeta?.ayahCount ?? 1,
+    Math.max(1, startAyah),
+  );
+  let remaining = Math.max(1, Math.round(maxAyahs));
+  let endSurah = safeSurah;
+  let endAyah = safeAyah;
+  let cursor: AyahRef = { surah: safeSurah, ayah: safeAyah };
+  remaining -= 1;
+  while (remaining > 0) {
+    const next = getNextAyahAfter(cursor.surah, cursor.ayah);
+    if (!next) {
+      break;
+    }
+    cursor = next;
+    endSurah = cursor.surah;
+    endAyah = cursor.ayah;
+    remaining -= 1;
+  }
+  return {
+    startSurah: safeSurah,
+    startAyah: safeAyah,
+    endSurah,
+    endAyah,
   };
 }
 

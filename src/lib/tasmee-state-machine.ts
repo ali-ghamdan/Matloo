@@ -207,7 +207,7 @@ export function computeFairAccuracy(
 export class TasmeeStateMachine {
   private readonly slice: TasmeeReferenceSlice;
   private readonly weights: AccuracyWeights;
-  private readonly wordIndexByKey: ReadonlyMap<string, number>;
+  private readonly wordIndexByKey: Map<string, number>;
 
   private lifecycle: SessionLifecycleState = "idle";
   private cursorWordIndex = 0;
@@ -254,6 +254,24 @@ export class TasmeeStateMachine {
 
   getCursorWordIndex(): number {
     return this.cursorWordIndex;
+  }
+
+  appendWords(words: readonly ReferenceWord[]): void {
+    for (const word of words) {
+      const idx = this.records.length;
+      this.wordIndexByKey.set(word.wordKey, idx);
+      this.records.push({
+        wordKey: word.wordKey,
+        surah: word.surah,
+        ayah: word.ayah,
+        wordNumber: word.wordNumber,
+        rangeWordIndex: word.rangeWordIndex,
+        expectedTokenIds: word.tokenIds,
+        status: "hidden",
+        attempts: 0,
+        hadPriorError: false,
+      });
+    }
   }
 
   getWordRecord(wordKey: string): WordEvaluationRecord | null {

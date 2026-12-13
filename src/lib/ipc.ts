@@ -445,6 +445,21 @@ export function nativeTajweedOpenModel(): Promise<NativeModelInfoRecord> {
   return invoke<NativeModelInfoRecord>("native_tajweed_open_model");
 }
 
+export interface NativeAyahPrefixRecord {
+  surah: number;
+  ayah: number;
+  ids: number[];
+  word: number[];
+}
+
+export function nativeTajweedReferenceAyahPrefixes(): Promise<
+  NativeAyahPrefixRecord[]
+> {
+  return invoke<NativeAyahPrefixRecord[]>(
+    "native_tajweed_reference_ayah_prefixes",
+  );
+}
+
 export function nativeTajweedReferenceUnits(
   surah: number,
   ayah: number,

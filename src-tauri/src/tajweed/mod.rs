@@ -61,6 +61,15 @@ pub struct NativeReferenceUnits {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NativeAyahPrefix {
+    pub surah: i32,
+    pub ayah: i32,
+    pub ids: Vec<i32>,
+    pub word: Vec<i32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NativeTokenPayload {
     pub id: i32,
     pub name: String,
@@ -370,6 +379,63 @@ impl NativeTajweedManager {
             word,
             n_words: out.n_words,
         })
+    }
+
+    pub fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
+        let guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
+        let model = guard
+            .model
+            .as_ref()
+            .ok_or_else(|| structured_error("model_missing", "النموذج غير مفتوح", None, None))?
+            .0;
+        let reference = unsafe { ffi::tf_model_reference(model) };
+        if reference.is_null() {
+            return Err(structured_error(
+                "reference_missing",
+                "بيانات المرجع غير متوفرة",
+                None,
+                None,
+            ));
+        }
+
+        let mut prefixes = Vec::with_capacity(6236);
+        for surah in 1..=114i32 {
+            for ayah in 1..=300i32 {
+                let mut out = ffi::TfUnits {
+                    n: 0,
+                    ids: std::ptr::null(),
+                    word: std::ptr::null(),
+                    n_words: 0,
+                };
+                let rc = unsafe { ffi::tf_reference_units(reference, surah, ayah, &mut out) };
+                if rc != 0 {
+                    break;
+                }
+                let len = out.n.max(0) as usize;
+                if len == 0 || out.ids.is_null() || out.word.is_null() {
+                    break;
+                }
+                let ids_slice =
+                    unsafe { std::slice::from_raw_parts(out.ids, len) };
+                let word_slice =
+                    unsafe { std::slice::from_raw_parts(out.word, len) };
+                let mut ids: Vec<i32> = Vec::new();
+                let mut word: Vec<i32> = Vec::new();
+                for i in 0..len {
+                    if word_slice[i] < 4 {
+                        ids.push(ids_slice[i]);
+                        word.push(word_slice[i]);
+                    }
+                }
+                prefixes.push(NativeAyahPrefix {
+                    surah,
+                    ayah,
+                    ids,
+                    word,
+                });
+            }
+        }
+        Ok(prefixes)
     }
 
     pub fn remove_models(&self) -> Result<(), AppError> {
@@ -1214,6 +1280,10 @@ mod stub_backend {
             _surah: i32,
             _ayah: i32,
         ) -> Result<NativeReferenceUnits, AppError> {
+            Err(Self::unsupported())
+        }
+
+        pub fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
             Err(Self::unsupported())
         }
 

@@ -6,6 +6,7 @@ import {
 } from "./tasmee-feedback.ts";
 import {
   classifyWordWithHafsRules,
+  getLiveThresholdsForSensitivity,
   isAyahEndWord,
   resolveSnrUncertainty,
   type TasmeeSensitivityPreset,
@@ -13,6 +14,8 @@ import {
 import {
   TOKEN_CONSONANT_MAX,
   TOKEN_CONSONANT_MIN,
+  type AyahStartPrefix,
+  type ReferenceUnit,
   type ReferenceWord,
   type TasmeeReferenceSlice,
 } from "./tasmee-reference.ts";
@@ -223,6 +226,129 @@ function findBestWordCandidate(
   };
 }
 
+export type UniqueAyahMatch =
+  | { status: "none" }
+  | { status: "wait" }
+  | { status: "unique"; surah: number; ayah: number };
+
+/**
+ * Quran-wide auto-detect: matches settled phonemes against every ayah-start
+ * prefix and returns the starting ayah only when exactly one candidate
+ * survives. Ambiguous mutashabihat openings defer ("wait") while streaming.
+ */
+export function matchUniqueStartingAyah(
+  phonemes: readonly number[],
+  hasBoundaryAfter: readonly boolean[],
+  isFinal: boolean,
+  prefixes: readonly AyahStartPrefix[],
+  options: {
+    sensitivity: TasmeeSensitivityPreset;
+    detectTajweed: boolean;
+    exemptLetters: readonly string[];
+  },
+): UniqueAyahMatch {
+  if (phonemes.length < 3) {
+    return isFinal ? { status: "none" } : { status: "wait" };
+  }
+
+  const thresholds = getLiveThresholdsForSensitivity(
+    options.sensitivity,
+    options.detectTajweed,
+  );
+  const firstWindow = new Set(phonemes.slice(0, 8));
+  let hasWaitCandidate = false;
+  const alive: { surah: number; ayah: number; score: number; readyAll: boolean }[] =
+    [];
+
+  for (const prefix of prefixes) {
+    const firstWord = prefix.words[0];
+    if (!firstWord) {
+      continue;
+    }
+    const firstConsonant = firstWord.tokenIds.find(
+      (id) => id >= TOKEN_CONSONANT_MIN && id <= TOKEN_CONSONANT_MAX,
+    );
+    if (firstConsonant !== undefined && !firstWindow.has(firstConsonant)) {
+      continue;
+    }
+
+    let offset = 0;
+    let score = 0;
+    let matched = true;
+    let readyAll = true;
+    const wordLimit = Math.min(4, prefix.words.length);
+    for (let wi = 0; wi < wordLimit; wi += 1) {
+      const word = prefix.words[wi];
+      const tail = phonemes.slice(offset);
+      if (tail.length === 0) {
+        if (!isFinal) {
+          hasWaitCandidate = true;
+        }
+        break;
+      }
+      const cand = findBestWordCandidate(
+        tail,
+        word,
+        hasBoundaryAfter,
+        offset,
+        isFinal,
+        {
+          sensitivity: options.sensitivity,
+          detectTajweed: options.detectTajweed,
+          exemptLetters: options.exemptLetters,
+          isAyahEnd: false,
+        },
+      );
+      if (cand.consSim < thresholds.consSimThreshold) {
+        if (
+          !isFinal &&
+          tail.length < word.tokenIds.length &&
+          tokenSimilarity(tail, word.tokenIds.slice(0, tail.length)) >= 0.65
+        ) {
+          hasWaitCandidate = true;
+        }
+        matched = false;
+        break;
+      }
+      if (!cand.isReady) {
+        readyAll = false;
+        if (!isFinal) {
+          hasWaitCandidate = true;
+        }
+      }
+      score += cand.consSim;
+      offset += cand.bestL;
+      if (offset >= phonemes.length) {
+        if (!isFinal) {
+          hasWaitCandidate = true;
+        }
+        break;
+      }
+    }
+
+    if (matched) {
+      alive.push({
+        surah: prefix.surah,
+        ayah: prefix.ayah,
+        score,
+        readyAll,
+      });
+    }
+  }
+
+  if (alive.length === 0) {
+    return hasWaitCandidate && !isFinal ? { status: "wait" } : { status: "none" };
+  }
+  if (alive.length === 1 && (alive[0].readyAll || isFinal)) {
+    return { status: "unique", surah: alive[0].surah, ayah: alive[0].ayah };
+  }
+  if (!isFinal) {
+    return { status: "wait" };
+  }
+  alive.sort((a, b) => b.score - a.score);
+  return { status: "unique", surah: alive[0].surah, ayah: alive[0].ayah };
+}
+
 export class TasmeeDefensiveTracker {
   private readonly slice: TasmeeReferenceSlice;
   private readonly stateMachine: TasmeeStateMachine;
@@ -345,12 +471,10 @@ export class TasmeeDefensiveTracker {
           hasBoundaryAfter,
           chunk.decoded.isFinal,
         );
-        if (lockResult === "wait") {
+        if (lockResult !== "locked") {
           break;
         }
-        if (lockResult === "locked") {
-          continue;
-        }
+        continue;
       }
 
       const expected = this.slice.words[cursor];
@@ -674,6 +798,42 @@ export class TasmeeDefensiveTracker {
     };
   }
 
+  appendSlice(extraSlice: TasmeeReferenceSlice): void {
+    if (extraSlice.words.length === 0) {
+      return;
+    }
+    const wordsBase = this.slice.words.length;
+    const reindexedWords: ReferenceWord[] = [];
+    let unitCursor = this.slice.units.length;
+    for (const w of extraSlice.words) {
+      reindexedWords.push({
+        ...w,
+        rangeWordIndex: wordsBase + reindexedWords.length,
+        unitStart: unitCursor,
+        unitEnd: unitCursor + w.tokenIds.length,
+      });
+      unitCursor += w.tokenIds.length;
+    }
+    const reindexedUnits: ReferenceUnit[] = extraSlice.units.map((u) => ({
+      ...u,
+      rangeWordIndex: u.rangeWordIndex + wordsBase,
+    }));
+
+    (this.slice.words as ReferenceWord[]).push(...reindexedWords);
+    (this.slice.units as ReferenceUnit[]).push(...reindexedUnits);
+    const seenAyahs = new Set(
+      this.slice.ayahs.map((a) => `${a.surah}:${a.ayah}`),
+    );
+    for (const ayah of extraSlice.ayahs) {
+      const key = `${ayah.surah}:${ayah.ayah}`;
+      if (!seenAyahs.has(key)) {
+        seenAyahs.add(key);
+        (this.slice.ayahs as TasmeeReferenceSlice["ayahs"][number][]).push(ayah);
+      }
+    }
+    this.stateMachine.appendWords(reindexedWords);
+  }
+
   snapshot(): DefensiveTrackerSnapshot {
     const smSnap = this.stateMachine.getSnapshot();
     return {
@@ -879,6 +1039,9 @@ export class TasmeeDefensiveTracker {
       this.hasLockedFreeAyah = true;
       this.stateMachine.setCursorWordIndex(alive[0].sIdx);
       return "locked";
+    }
+    if (alive.length > 1 && !isFinal) {
+      return "wait";
     }
     if (needsMoreAudio && !isFinal) {
       return "wait";

@@ -43,6 +43,7 @@ export interface TasmeeHudBarProps {
   isLowSnr?: boolean;
   currentAyah?: number | null;
   sheikhQuizProgress?: { current: number; total: number } | null;
+  readonly isDetectingAyah?: boolean;
   activeDurationMs?: number;
   soundEnabled?: boolean;
   heardText: string;
@@ -80,6 +81,7 @@ export function TasmeeHudBar({
   isLowSnr = false,
   currentAyah = null,
   sheikhQuizProgress = null,
+  isDetectingAyah = false,
   activeDurationMs = 0,
   soundEnabled = true,
   heardText,
@@ -319,7 +321,11 @@ export function TasmeeHudBar({
               aria-live="polite"
               className="min-w-0 flex-1 truncate whitespace-nowrap text-start font-medium text-foreground"
             >
-              {heardText.length > 0 ? (
+              {isDetectingAyah ? (
+                <span className="text-[0.8125rem] font-normal text-muted-foreground">
+                  جارٍ الاستماع لتحديد الآية التي بدأت بها...
+                </span>
+              ) : heardText.length > 0 ? (
                 <span>{heardText}</span>
               ) : (
                 <span className="text-[0.8125rem] font-normal text-muted-foreground">
@@ -338,7 +344,7 @@ export function TasmeeHudBar({
                 ضجيج مرتفع
               </span>
             )}
-            {attemptsOnCurrentWord > 0 && (
+            {!isDetectingAyah && attemptsOnCurrentWord > 0 && (
               <span className="shrink-0 rounded bg-destructive/15 px-2 py-0.5 text-[0.75rem] font-medium text-destructive tabular-nums">
                 محاولة {toArabicNumbers(attemptsOnCurrentWord)} /{" "}
                 {toArabicNumbers(3)}
@@ -403,6 +409,8 @@ export function TasmeeHudBar({
           </div>
 
           <div className="flex items-center gap-1 border-s border-border ps-2">
+            {!isDetectingAyah && (
+              <>
             <Button
               type="button"
               variant="ghost"
@@ -436,7 +444,8 @@ export function TasmeeHudBar({
                 </Kbd>
               </Button>
             )}
-
+              </>
+            )}
             {onToggleSound && (
               <Button
                 type="button"
