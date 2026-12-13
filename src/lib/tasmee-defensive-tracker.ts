@@ -32,6 +32,7 @@ export interface DefensiveTrackerOptions extends TasmeeStateMachineOptions {
   readonly backtrackConsonantThreshold?: number;
   readonly autoNudgeOnSilenceMs?: number;
   readonly autoPeekOnSilenceMs?: number;
+  readonly freeRecitation?: boolean;
 }
 
 export type DefensiveRecitationEventKind =
@@ -156,6 +157,8 @@ export class TasmeeDefensiveTracker {
   private readonly backtrackConsonantThreshold: number;
   private readonly autoNudgeOnSilenceMs: number;
   private readonly autoPeekOnSilenceMs: number;
+  private readonly freeRecitation: boolean;
+  private hasLockedFreeAyah = false;
 
   private takeStartWordIndex = 0;
   private consumedHeardCount = 0;
@@ -198,6 +201,8 @@ export class TasmeeDefensiveTracker {
       options.backtrackConsonantThreshold ?? 0.78;
     this.autoNudgeOnSilenceMs = Math.max(0, options.autoNudgeOnSilenceMs ?? 0);
     this.autoPeekOnSilenceMs = Math.max(0, options.autoPeekOnSilenceMs ?? 0);
+    this.freeRecitation = options.freeRecitation ?? false;
+    this.hasLockedFreeAyah = !this.freeRecitation;
   }
 
   getStateMachine(): TasmeeStateMachine {
@@ -239,6 +244,21 @@ export class TasmeeDefensiveTracker {
       const tail = phonemes.slice(this.consumedHeardCount);
       if (tail.length === 0) {
         break;
+      }
+
+      // 0. Free recitation: lock onto whichever ayah is recited first
+      if (this.freeRecitation && !this.hasLockedFreeAyah) {
+        const lockResult = this.tryLockFreeAyah(
+          tail,
+          hasBoundaryAfter,
+          chunk.decoded.isFinal,
+        );
+        if (lockResult === "wait") {
+          break;
+        }
+        if (lockResult === "locked") {
+          continue;
+        }
       }
 
       // 1. Continue active silent backtrack resync if engaged
@@ -586,13 +606,95 @@ export class TasmeeDefensiveTracker {
     };
   }
 
+  private tryLockFreeAyah(
+    tail: readonly number[],
+    hasBoundaryAfter: readonly boolean[],
+    isFinal: boolean,
+  ): "none" | "wait" | "locked" {
+    const words = this.slice.words;
+    for (let sIdx = 0; sIdx < words.length; sIdx += 1) {
+      const startWord = words[sIdx];
+      const prev = words[sIdx - 1];
+      const isAyahStart =
+        sIdx === 0 ||
+        !prev ||
+        prev.surah !== startWord.surah ||
+        prev.ayah !== startWord.ayah;
+      if (!isAyahStart) {
+        continue;
+      }
+
+      const m = findBestWordCandidate(
+        tail,
+        startWord,
+        hasBoundaryAfter,
+        this.consumedHeardCount,
+        isFinal,
+        {
+          sensitivity: this.sensitivity,
+          detectTajweed: this.detectTajweed,
+          exemptLetters: this.exemptLetters,
+          isAyahEnd: isAyahEndWord(this.slice, sIdx),
+        },
+      );
+      if (m.consSim < this.lookaheadConsonantThreshold) {
+        continue;
+      }
+      if (!m.isReady) {
+        if (!isFinal) {
+          return "wait";
+        }
+        continue;
+      }
+
+      const nextWord = words[sIdx + 1];
+      const hasSameAyahNext =
+        nextWord !== undefined &&
+        nextWord.surah === startWord.surah &&
+        nextWord.ayah === startWord.ayah;
+      if (hasSameAyahNext) {
+        const after = tail.slice(m.bestL);
+        if (after.length === 0) {
+          if (!isFinal) {
+            return "wait";
+          }
+          if (m.consSim < 0.9) {
+            continue;
+          }
+        } else {
+          const mNext = findBestWordCandidate(
+            after,
+            nextWord,
+            hasBoundaryAfter,
+            this.consumedHeardCount + m.bestL,
+            isFinal,
+            {
+              sensitivity: this.sensitivity,
+              detectTajweed: this.detectTajweed,
+              exemptLetters: this.exemptLetters,
+              isAyahEnd: isAyahEndWord(this.slice, sIdx + 1),
+            },
+          );
+          if (mNext.consSim < 0.75) {
+            continue;
+          }
+        }
+      }
+
+      this.hasLockedFreeAyah = true;
+      this.stateMachine.setCursorWordIndex(sIdx);
+      return "locked";
+    }
+    return "none";
+  }
+
   private tryStartBacktrack(
     cursor: number,
     tail: readonly number[],
     hasBoundaryAfter: readonly boolean[],
     isFinal: boolean,
   ): "none" | "wait" | "resynced" {
-    if (cursor < 2) {
+    if (cursor < 1) {
       return "none";
     }
     const activeWord = this.slice.words[cursor];
@@ -605,9 +707,57 @@ export class TasmeeDefensiveTracker {
       ayahStart -= 1;
     }
 
+    // 1-word ayah-start restart: re-reciting word 1 (even from word 2)
+    // silently resyncs without counting as a failed attempt.
+    if (cursor > ayahStart) {
+      const startWord = this.slice.words[ayahStart];
+      const mStart = findBestWordCandidate(
+        tail,
+        startWord,
+        hasBoundaryAfter,
+        this.consumedHeardCount,
+        isFinal,
+        {
+          sensitivity: this.sensitivity,
+          detectTajweed: this.detectTajweed,
+          exemptLetters: this.exemptLetters,
+          isAyahEnd: isAyahEndWord(this.slice, ayahStart),
+        },
+      );
+      if (
+        mStart.consSim >= this.backtrackConsonantThreshold &&
+        mStart.isReady
+      ) {
+        this.consumedHeardCount += mStart.bestL;
+        const nextBtCursor = ayahStart + 1;
+        if (nextBtCursor < cursor) {
+          this.backtrackCursor = nextBtCursor;
+          this.stateMachine.setBacktracking(true);
+        } else {
+          this.backtrackCursor = null;
+          this.stateMachine.setBacktracking(false);
+        }
+        this.lastEvent = {
+          seq: ++this.eventSeq,
+          kind: "backtrack_resync",
+          wordKey: startWord.wordKey,
+          attempt: 0,
+        };
+        return "resynced";
+      }
+      if (
+        !isFinal &&
+        tail.length > 0 &&
+        tail.length < startWord.tokenIds.length &&
+        tokenSimilarity(tail, startWord.tokenIds.slice(0, tail.length)) >= 0.65
+      ) {
+        return "wait";
+      }
+    }
+
     const searchStart = Math.max(
-      ayahStart,
-      cursor - this.backtrackLookbackWords,
+      0,
+      Math.min(ayahStart - 12, cursor - this.backtrackLookbackWords),
     );
 
     for (let k = searchStart; k <= cursor - 2; k += 1) {

@@ -102,6 +102,7 @@ export function TasmeeHudBar({
 }: TasmeeHudBarProps) {
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
     const el = transcriptScrollRef.current;
@@ -109,6 +110,21 @@ export function TasmeeHudBar({
       el.scrollTop = el.scrollHeight;
     }
   }, [heardText]);
+
+  // Local 1 Hz tick isolated to this HUD: elapsed display and the cancel
+  // confirmation threshold never re-render App/Mushaf at 1 Hz.
+  useEffect(() => {
+    if (!isListening || isPaused) {
+      return;
+    }
+    const timer = setInterval(() => setElapsedSec((v) => v + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isListening, isPaused]);
+
+  const effectiveDurationMs = Math.max(activeDurationMs, elapsedSec * 1000);
+  const elapsedLabel = `${Math.floor(effectiveDurationMs / 60000)}:${String(
+    Math.floor(effectiveDurationMs / 1000) % 60,
+  ).padStart(2, "0")}`;
 
   const processingDetails: Record<
     TasmeeProcessingStage,
@@ -153,7 +169,7 @@ export function TasmeeHudBar({
     if (!onCancel) {
       return;
     }
-    if (activeDurationMs >= CANCEL_CONFIRM_THRESHOLD_MS) {
+    if (effectiveDurationMs >= CANCEL_CONFIRM_THRESHOLD_MS) {
       setConfirmCancelOpen(true);
       return;
     }
@@ -366,6 +382,11 @@ export function TasmeeHudBar({
               · {toArabicNumbers(wordsRecited)}/{toArabicNumbers(totalWords)} (
               {toArabicNumbers(progressPercent)}٪)
             </span>
+            {(isListening || isPaused) && (
+              <span className="text-muted-foreground tabular-nums">
+                · {toArabicNumbers(elapsedLabel)}
+              </span>
+            )}
             {mistakesCount > 0 && (
               <span className="text-destructive tabular-nums">
                 · {toArabicNumbers(mistakesCount)} تنبيه

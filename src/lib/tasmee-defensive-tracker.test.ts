@@ -217,4 +217,122 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(nextAyahPeek.snapshot.wordStatuses["1:2:1"], "peeked");
     assert.equal(nextAyahPeek.snapshot.wordStatuses["1:1:2"], "hidden");
   });
+
+  it("silently resyncs when re-reciting from word 1 while at word 2", () => {
+    const slice = buildSlice([
+      [3, 31, 4],
+      [5, 32, 6],
+      [7, 33, 8],
+    ]);
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    let snap = tracker.pushChunk(mkChunk([3, 31, 4, 1]));
+    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.wordStatuses["1:1:1"], "correct");
+
+    // Partial replay of word 1 (still arriving): must wait, never error.
+    snap = tracker.pushChunk(mkChunk([3, 31, 4, 1, 3, 31], false));
+    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.attemptsOnCurrentWord, 0);
+    assert.equal(snap.accuracy.errorCount, 0);
+
+    // Complete replay of word 1, then continue with words 2-3 cleanly.
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1]),
+    );
+    assert.equal(snap.cursorWordIndex, 3);
+    assert.equal(snap.wordStatuses["1:1:1"], "correct");
+    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:3"], "correct");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.attemptsOnCurrentWord, 0);
+  });
+
+  it("resyncs silently on cross-ayah recent lookback replay", () => {
+    const slice = buildMultiAyahSlice();
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    // Recite ayah 1 fully + first word of ayah 2 (cursor = index 3, ayah 2 word 2).
+    let snap = tracker.pushChunk(
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1]),
+    );
+    assert.equal(snap.cursorWordIndex, 3);
+
+    // Replay the last two words of ayah 1 + first word of ayah 2.
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 4, 32, 1, 5, 33, 1], false),
+    );
+    assert.equal(snap.isBacktracking, false);
+    assert.equal(snap.cursorWordIndex, 3);
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.attemptsOnCurrentWord, 0);
+
+    // Finish ayah 2 cleanly.
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 4, 32, 1, 5, 33, 1, 6, 31, 1]),
+    );
+    assert.equal(snap.cursorWordIndex, 4);
+    assert.equal(snap.wordStatuses["1:2:2"], "correct");
+    assert.equal(snap.accuracy.errorCount, 0);
+  });
+
+  it("freeRecitation locks onto the ayah recited first without penalizing earlier ayahs", () => {
+    const words: ReferenceWord[] = [];
+    const ayahTokens: readonly (readonly number[])[][] = [
+      [
+        [3, 31, 4],
+        [5, 32, 6],
+      ],
+      [
+        [7, 33, 8],
+        [9, 31, 10],
+      ],
+      [
+        [11, 32, 12],
+        [13, 33, 14],
+      ],
+    ];
+    let unitCursor = 0;
+    ayahTokens.forEach((ayahWords, ayahIdx) => {
+      ayahWords.forEach((tokenIds, wordIdx) => {
+        words.push({
+          wordKey: `1:${ayahIdx + 1}:${wordIdx + 1}`,
+          surah: 1,
+          ayah: ayahIdx + 1,
+          wordNumber: wordIdx + 1,
+          rangeWordIndex: words.length,
+          unitStart: unitCursor,
+          unitEnd: unitCursor + tokenIds.length,
+          tokenIds: [...tokenIds],
+        });
+        unitCursor += tokenIds.length;
+      });
+    });
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 3 },
+      ayahs: [
+        { surah: 1, ayah: 1 },
+        { surah: 1, ayah: 2 },
+        { surah: 1, ayah: 3 },
+      ],
+      units: [],
+      words,
+    };
+
+    const tracker = new TasmeeDefensiveTracker(slice, {
+      freeRecitation: true,
+    });
+
+    // User starts directly at ayah 3.
+    const snap = tracker.pushChunk(
+      mkChunk([11, 32, 12, 1, 13, 33, 14, 1]),
+    );
+    assert.equal(snap.cursorWordIndex, 6);
+    assert.equal(snap.wordStatuses["1:3:1"], "correct");
+    assert.equal(snap.wordStatuses["1:3:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(snap.wordStatuses["1:2:1"], "hidden");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.accuracy.skippedCount, 0);
+  });
 });

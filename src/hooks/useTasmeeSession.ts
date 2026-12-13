@@ -128,6 +128,7 @@ export interface TasmeeStartConfig {
   readonly autoHintOnSilence?: boolean;
   readonly exemptLetters?: readonly string[];
   readonly sheikhTestRevealFirstWords?: boolean;
+  readonly freeRecitation?: boolean;
 }
 
 export interface TasmeeSummaryAyah {
@@ -253,6 +254,9 @@ export function useTasmeeSession(
   const isLowSnrRef = useRef<boolean>(false);
   const soundEnabledRef = useRef<boolean>(true);
   const lastVadUiAtRef = useRef<number>(0);
+  const lastSpeechDetectedRef = useRef<boolean>(false);
+  const lastSnrEmitAtRef = useRef<number>(0);
+  const lastVadPhaseRef = useRef<string>("calibrating_noise");
   const flagsRef = useRef<TasmeeFlagItem[]>([]);
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
@@ -473,6 +477,7 @@ export function useTasmeeSession(
             exemptLetters: [...(config.exemptLetters ?? [])],
             autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
             autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
+            freeRecitation: config.freeRecitation,
           });
           defensiveTrackerRef.current = tracker;
           stateMachineRef.current = tracker.getStateMachine();
@@ -518,7 +523,10 @@ export function useTasmeeSession(
             lastAudioActivityAtRef.current = Date.now();
           }
 
-          setSpeechDetected(Boolean(chunk.speech));
+          if (Boolean(chunk.speech) !== lastSpeechDetectedRef.current) {
+            lastSpeechDetectedRef.current = Boolean(chunk.speech);
+            setSpeechDetected(Boolean(chunk.speech));
+          }
           const snap = tracker.pushChunk(chunk);
           applyDefensiveSnapshot(snap);
 
@@ -882,6 +890,7 @@ export function useTasmeeSession(
           exemptLetters: [...(config.exemptLetters ?? [])],
           autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
           autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
+          freeRecitation: config.freeRecitation,
           evaluateWindowSnr: (startMs, endMs) =>
             vadGateRef.current?.evaluateWindowSnr(startMs, endMs) ?? {
               startMs,
@@ -925,20 +934,28 @@ export function useTasmeeSession(
               if (result.isSpeech) {
                 lastAudioActivityAtRef.current = Date.now();
               }
-              const now = Date.now();
-              if (now - lastVadUiAtRef.current < 100) {
-                return;
+              if (result.isSpeech !== lastSpeechDetectedRef.current) {
+                lastSpeechDetectedRef.current = result.isSpeech;
+                setSpeechDetected(result.isSpeech);
               }
-              lastVadUiAtRef.current = now;
-              setSnrDb(Math.round(vadSnap.currentSnrDb * 10) / 10);
-              isLowSnrRef.current = vadSnap.isUncertainSignal;
-              setIsLowSnr(vadSnap.isUncertainSignal);
-              transitionLifecycle(
-                vadSnap.phase === "calibrating_noise"
-                  ? "calibrating_noise"
-                  : "listening",
-              );
-              setSpeechDetected(result.isSpeech);
+              const now = Date.now();
+              const snrFlipped =
+                vadSnap.isUncertainSignal !== isLowSnrRef.current;
+              if (snrFlipped || now - lastSnrEmitAtRef.current >= 300) {
+                lastSnrEmitAtRef.current = now;
+                lastVadUiAtRef.current = now;
+                isLowSnrRef.current = vadSnap.isUncertainSignal;
+                setIsLowSnr(vadSnap.isUncertainSignal);
+                setSnrDb(Math.round(vadSnap.currentSnrDb * 10) / 10);
+              }
+              if (vadSnap.phase !== lastVadPhaseRef.current) {
+                lastVadPhaseRef.current = vadSnap.phase;
+                transitionLifecycle(
+                  vadSnap.phase === "calibrating_noise"
+                    ? "calibrating_noise"
+                    : "listening",
+                );
+              }
             },
           });
           if (pipelineStarted) {
@@ -1067,19 +1084,6 @@ export function useTasmeeSession(
       silenceTimerRef.current = null;
     };
   }, [isListening, isPaused, activeConfig, applyDefensiveSnapshot]);
-
-  useEffect(() => {
-    if (!isListening) {
-      return;
-    }
-    const timer = setInterval(() => {
-      const tracker = defensiveTrackerRef.current;
-      if (tracker) {
-        setActiveDurationMs(tracker.getStateMachine().getActiveDurationMs());
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [isListening]);
 
   useEffect(() => {
     if (!isActive) {

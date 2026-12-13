@@ -160,6 +160,42 @@ export function TasmeeSetupDialog({
     setEndAyah(meta.ayahCount);
   };
 
+  const handleFreeRecitation = async () => {
+    setRangeError(null);
+    setIsResolvingRange(true);
+    try {
+      const endPage = Math.min(604, currentPage + 1);
+      const bounds = await resolvePageBoundsToAyahs(currentPage, endPage);
+      onStartSession({
+        mode: "follow_along",
+        rangeType: "page",
+        startPage: currentPage,
+        endPage,
+        startSurah: bounds.startSurah,
+        startAyah: bounds.startAyah,
+        endSurah: bounds.endSurah,
+        endAyah: bounds.endAyah,
+        maskStyle,
+        sensitivity,
+        holdOnMistake: false,
+        detectTajweed: true,
+        includeUnverifiedChecks,
+        soundEnabled,
+        autoHintOnSilence: false,
+        exemptLetters,
+        sheikhTestRevealFirstWords: false,
+        freeRecitation: true,
+      });
+      onOpenChange(false);
+    } catch (err) {
+      setRangeError(
+        err instanceof Error ? err.message : "تعذر تجهيز نطاق التسميع الحر.",
+      );
+    } finally {
+      setIsResolvingRange(false);
+    }
+  };
+
   const handleFillFromCurrentPage = async () => {
     setRangeError(null);
     setRangeKind("page_range");
@@ -385,16 +421,29 @@ export function TasmeeSetupDialog({
                   <div className="space-y-2.5 rounded-md border border-border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Label>نطاق التسميع</Label>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
-                        onClick={() => void handleFillFromCurrentPage()}
-                      >
-                        <CompassIcon className="size-3.5" />
-                        تعبئة من الصفحة الحالية ({toArabicNumbers(currentPage)})
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
+                          disabled={isResolvingRange}
+                          onClick={() => void handleFreeRecitation()}
+                        >
+                          <SparklesIcon className="size-3.5" />
+                          تسميع حر (من الصفحة الحالية)
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
+                          onClick={() => void handleFillFromCurrentPage()}
+                        >
+                          <CompassIcon className="size-3.5" />
+                          تعبئة من الصفحة الحالية ({toArabicNumbers(currentPage)})
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
