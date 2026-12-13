@@ -220,25 +220,25 @@ describe("tasmee-defensive-tracker", () => {
 
   it("silently resyncs when re-reciting from word 1 while at word 2", () => {
     const slice = buildSlice([
-      [3, 31, 4],
+      [3, 31, 4, 32, 5, 33],
       [5, 32, 6],
       [7, 33, 8],
     ]);
     const tracker = new TasmeeDefensiveTracker(slice);
 
-    let snap = tracker.pushChunk(mkChunk([3, 31, 4, 1]));
+    let snap = tracker.pushChunk(mkChunk([3, 31, 4, 32, 5, 33, 1]));
     assert.equal(snap.cursorWordIndex, 1);
     assert.equal(snap.wordStatuses["1:1:1"], "correct");
 
     // Partial replay of word 1 (still arriving): must wait, never error.
-    snap = tracker.pushChunk(mkChunk([3, 31, 4, 1, 3, 31], false));
+    snap = tracker.pushChunk(mkChunk([3, 31, 4, 32, 5, 33, 1, 3, 31], false));
     assert.equal(snap.cursorWordIndex, 1);
     assert.equal(snap.attemptsOnCurrentWord, 0);
     assert.equal(snap.accuracy.errorCount, 0);
 
     // Complete replay of word 1, then continue with words 2-3 cleanly.
     snap = tracker.pushChunk(
-      mkChunk([3, 31, 4, 1, 3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1]),
+      mkChunk([3, 31, 4, 32, 5, 33, 1, 3, 31, 4, 32, 5, 33, 1, 5, 32, 6, 1, 7, 33, 8, 1]),
     );
     assert.equal(snap.cursorWordIndex, 3);
     assert.equal(snap.wordStatuses["1:1:1"], "correct");
@@ -248,31 +248,55 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.attemptsOnCurrentWord, 0);
   });
 
-  it("resyncs silently on cross-ayah recent lookback replay", () => {
-    const slice = buildMultiAyahSlice();
+  it("resyncs silently on within-ayah replay in the current ayah", () => {
+    const words: ReferenceWord[] = [
+      [1, 1, 1, [3, 31]],
+      [1, 1, 2, [4, 32]],
+      [1, 2, 1, [5, 33]],
+      [1, 2, 2, [6, 31]],
+      [1, 2, 3, [7, 32]],
+    ].map(([surah, ayah, wordNumber, tokenIds], idx) => ({
+      wordKey: `${surah}:${ayah}:${wordNumber}`,
+      surah: surah as number,
+      ayah: ayah as number,
+      wordNumber: wordNumber as number,
+      rangeWordIndex: idx,
+      unitStart: idx * 2,
+      unitEnd: idx * 2 + 2,
+      tokenIds: tokenIds as number[],
+    }));
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 2 },
+      ayahs: [
+        { surah: 1, ayah: 1 },
+        { surah: 1, ayah: 2 },
+      ],
+      units: [],
+      words,
+    };
     const tracker = new TasmeeDefensiveTracker(slice);
 
-    // Recite ayah 1 fully + first word of ayah 2 (cursor = index 3, ayah 2 word 2).
+    // Recite ayah 1 fully + first two words of ayah 2 (cursor = index 4, on 1:2:3).
     let snap = tracker.pushChunk(
-      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1]),
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 6, 31, 1]),
     );
-    assert.equal(snap.cursorWordIndex, 3);
+    assert.equal(snap.cursorWordIndex, 4);
 
-    // Replay the last two words of ayah 1 + first word of ayah 2.
+    // Replay the first two words of the current ayah.
     snap = tracker.pushChunk(
-      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 4, 32, 1, 5, 33, 1], false),
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 6, 31, 1, 5, 33, 1, 6, 31, 1], false),
     );
     assert.equal(snap.isBacktracking, false);
-    assert.equal(snap.cursorWordIndex, 3);
+    assert.equal(snap.cursorWordIndex, 4);
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.attemptsOnCurrentWord, 0);
 
     // Finish ayah 2 cleanly.
     snap = tracker.pushChunk(
-      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 4, 32, 1, 5, 33, 1, 6, 31, 1]),
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 6, 31, 1, 5, 33, 1, 6, 31, 1, 7, 32, 1]),
     );
-    assert.equal(snap.cursorWordIndex, 4);
-    assert.equal(snap.wordStatuses["1:2:2"], "correct");
+    assert.equal(snap.cursorWordIndex, 5);
+    assert.equal(snap.wordStatuses["1:2:3"], "correct");
     assert.equal(snap.accuracy.errorCount, 0);
   });
 
@@ -336,7 +360,7 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.accuracy.skippedCount, 0);
   });
 
-  it("moves cursor back to the nearest previously recited word on a single-word backtrack and ignores unrecited hidden words", () => {
+  it("requires two consecutive words for short-word backtrack and allows a single long distinctive word at ayah start", () => {
     const slice = buildSlice([
       [3, 31, 4],
       [5, 32, 6],
@@ -348,9 +372,30 @@ describe("tasmee-defensive-tracker", () => {
     tracker.pushChunk(mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1]));
     assert.equal(tracker.snapshot().cursorWordIndex, 3);
 
-    // Replay only word 1: cursor jumps back to index 0 + 1.
-    const snap = tracker.pushChunk(
-      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 3, 31, 4, 1], false),
+    // Single short word replay must NOT trigger backtrack.
+    const rejectedSnap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 3, 31, 4, 1], true),
+    );
+    assert.equal(rejectedSnap.isBacktracking, false);
+    assert.notEqual(rejectedSnap.lastEvent?.kind, "backtrack_resync");
+
+    // Long distinctive word at wordNumber === 1 (>= 6 tokens, >= 3 consonants)
+    // triggers backtrack even as a single word.
+    const longStartSlice = buildSlice([
+      [3, 31, 4, 32, 5, 33],
+      [7, 31, 8],
+      [9, 32, 10],
+      [11, 33, 12],
+    ]);
+    const longStartTracker = new TasmeeDefensiveTracker(longStartSlice);
+    longStartTracker.pushChunk(
+      mkChunk([3, 31, 4, 32, 5, 33, 1, 7, 31, 8, 1, 9, 32, 10, 1]),
+    );
+    const snap = longStartTracker.pushChunk(
+      mkChunk(
+        [3, 31, 4, 32, 5, 33, 1, 7, 31, 8, 1, 9, 32, 10, 1, 3, 31, 4, 32, 5, 33, 1],
+        false,
+      ),
     );
     assert.equal(snap.cursorWordIndex, 1);
     assert.equal(snap.isBacktracking, true);
@@ -450,21 +495,21 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(snap.cursorWordIndex, 5);
 
-    // Backtrack to w1 (cursor 1, still backtracking).
+    // Backtrack via w1, w2 (cursor moves to 2, still backtracking).
     snap = tracker.pushChunk(
       mkChunk([
         3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1,
-        3, 31, 4, 1,
+        3, 31, 4, 1, 5, 32, 6, 1,
       ], false),
     );
-    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.cursorWordIndex, 2);
     assert.equal(snap.isBacktracking, true);
 
     // Jump straight to w6 at the high-water frontier.
     snap = tracker.pushChunk(
       mkChunk([
         3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1,
-        3, 31, 4, 1, 13, 33, 14, 1,
+        3, 31, 4, 1, 5, 32, 6, 1, 13, 33, 14, 1,
       ]),
     );
     assert.equal(snap.cursorWordIndex, 6);
@@ -493,11 +538,11 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(tracker.snapshot().cursorWordIndex, 4);
 
-    // Backtrack to w1.
+    // Backtrack via w1, w2 (cursor moves to 2).
     let snap = tracker.pushChunk(
-      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 3, 31, 4, 1], false),
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 3, 31, 4, 1, 5, 32, 6, 1], false),
     );
-    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.cursorWordIndex, 2);
     assert.equal(snap.isBacktracking, true);
 
     // Jump forward to w3 (index 2, already recited): resume there,
@@ -505,16 +550,78 @@ describe("tasmee-defensive-tracker", () => {
     snap = tracker.pushChunk(
       mkChunk([
         3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1,
-        3, 31, 4, 1, 7, 33, 8, 1,
+        3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1,
       ], false),
     );
     assert.equal(snap.cursorWordIndex, 3);
     assert.equal(snap.isBacktracking, true);
-    assert.equal(snap.lastEvent?.kind, "backtrack_resync");
+    assert.equal(snap.lastEvent?.kind, "correct");
+    assert.equal(snap.lastEvent?.wordKey, "1:1:3");
     assert.equal(snap.wordStatuses["1:1:2"], "correct");
     assert.equal(snap.wordStatuses["1:1:3"], "correct");
     assert.equal(snap.wordStatuses["1:1:4"], "correct");
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.skippedCount, 0);
+  });
+
+  it("never backtracks into a previous ayah even when two consecutive words match", () => {
+    const slice = buildMultiAyahSlice();
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    // Recite all of ayah 1 and first word of ayah 2 (cursor = 3, on 1:2:2).
+    let snap = tracker.pushChunk(
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1], false),
+    );
+    assert.equal(snap.cursorWordIndex, 3);
+
+    // Repeat ayah 1 words while cursor is on 1:2:2 -> must not cross ayah boundary.
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 3, 31, 1, 4, 32, 1], true),
+    );
+    assert.equal(snap.isBacktracking, false);
+    assert.notEqual(snap.lastEvent?.kind, "backtrack_resync");
+  });
+
+  it("caps backtrack search to backtrackLookbackWords (default 12) within a long ayah", () => {
+    const words: readonly (readonly number[])[] = Array.from(
+      { length: 16 },
+      (_, idx) => {
+        const base = 3 + (idx % 12) * 2;
+        return [base, 31 + (idx % 3), base + 1];
+      },
+    );
+    // Make w1 and w2 unique and outside the 12-word lookback when cursor is at 14.
+    const customWords: (readonly number[])[] = [
+      [2, 31, 3, 32, 4, 33], // w1 (index 0): long distinctive ayah start, 14 words back from 14
+      [5, 32, 6],             // w2 (index 1): 13 words back from 14
+      ...words.slice(2),
+    ];
+    const slice = buildSlice(customWords);
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    const prefixIds: number[] = [];
+    for (let i = 0; i < 14; i += 1) {
+      prefixIds.push(...customWords[i], 1);
+    }
+    let snap = tracker.pushChunk(mkChunk(prefixIds, false));
+    assert.equal(snap.cursorWordIndex, 14);
+
+    // Replaying w1, w2 when cursor is 14 (14 & 13 words back > 12) must not backtrack.
+    snap = tracker.pushChunk(
+      mkChunk([...prefixIds, ...customWords[0], 1, ...customWords[1], 1], true),
+    );
+    assert.equal(snap.isBacktracking, false);
+    assert.notEqual(snap.lastEvent?.kind, "backtrack_resync");
+
+    // Replaying w4, w5 (indices 3, 4 -> within 12 words of cursor 14) DOES backtrack.
+    const tracker2 = new TasmeeDefensiveTracker(slice);
+    tracker2.pushChunk(mkChunk(prefixIds, false));
+    const snap2 = tracker2.pushChunk(
+      mkChunk([...prefixIds, ...customWords[3], 1, ...customWords[4], 1], false),
+    );
+    assert.equal(snap2.isBacktracking, true);
+    assert.equal(snap2.cursorWordIndex, 5);
+    assert.equal(snap2.lastEvent?.kind, "correct");
+    assert.equal(snap2.lastEvent?.wordKey, "1:1:5");
   });
 });

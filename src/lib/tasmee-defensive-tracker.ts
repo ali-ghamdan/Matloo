@@ -10,7 +10,12 @@ import {
   resolveSnrUncertainty,
   type TasmeeSensitivityPreset,
 } from "./tasmee-hafs-rules.ts";
-import type { ReferenceWord, TasmeeReferenceSlice } from "./tasmee-reference.ts";
+import {
+  TOKEN_CONSONANT_MAX,
+  TOKEN_CONSONANT_MIN,
+  type ReferenceWord,
+  type TasmeeReferenceSlice,
+} from "./tasmee-reference.ts";
 import {
   TasmeeStateMachine,
   type TasmeeStateMachineOptions,
@@ -83,6 +88,26 @@ interface WordMatchCandidate {
   readonly isReady: boolean;
 }
 
+const DEFAULT_BACKTRACK_LOOKBACK_WORDS = 12;
+const BACKTRACK_SECOND_WORD_MIN_CONS_SIM = 0.75;
+const BACKTRACK_DISTINCTIVE_START_MIN_TOKENS = 6;
+const BACKTRACK_DISTINCTIVE_START_MIN_CONSONANTS = 3;
+const BACKTRACK_DISTINCTIVE_START_MIN_CONS_SIM = 0.85;
+
+function isLongDistinctiveAyahStart(word: ReferenceWord): boolean {
+  if (word.wordNumber !== 1 || word.tokenIds.length < BACKTRACK_DISTINCTIVE_START_MIN_TOKENS) {
+    return false;
+  }
+  let consonantCount = 0;
+  for (let i = 0; i < word.tokenIds.length; i += 1) {
+    const id = word.tokenIds[i];
+    if (id >= TOKEN_CONSONANT_MIN && id <= TOKEN_CONSONANT_MAX) {
+      consonantCount += 1;
+    }
+  }
+  return consonantCount >= BACKTRACK_DISTINCTIVE_START_MIN_CONSONANTS;
+}
+
 function findBestWordCandidate(
   tail: readonly number[],
   expected: ReferenceWord,
@@ -151,6 +176,7 @@ export class TasmeeDefensiveTracker {
   private readonly holdOnMistake: boolean;
   private readonly maxAttempts: number;
   private readonly lookaheadWindowWords: number;
+  private readonly backtrackLookbackWords: number;
   private readonly lookaheadConsonantThreshold: number;
   private readonly backtrackConsonantThreshold: number;
   private readonly autoNudgeOnSilenceMs: number;
@@ -188,6 +214,10 @@ export class TasmeeDefensiveTracker {
     this.lookaheadWindowWords = Math.max(
       1,
       Math.min(3, options.lookaheadWindowWords ?? 3),
+    );
+    this.backtrackLookbackWords = Math.max(
+      1,
+      options.backtrackLookbackWords ?? DEFAULT_BACKTRACK_LOOKBACK_WORDS,
     );
     this.lookaheadConsonantThreshold =
       options.lookaheadConsonantThreshold ?? 0.85;
@@ -660,6 +690,11 @@ export class TasmeeDefensiveTracker {
     hasBoundaryAfter: readonly boolean[],
     isFinal: boolean,
   ): "none" | "wait" | "resynced" {
+    const currentWord = this.slice.words[cursor];
+    if (!currentWord) {
+      return "none";
+    }
+
     let best: {
       k: number;
       word: ReferenceWord;
@@ -667,9 +702,13 @@ export class TasmeeDefensiveTracker {
       sim: number;
     } | null = null;
     let hasPartialPrefix = false;
+    const minLookbackIndex = Math.max(0, cursor - this.backtrackLookbackWords);
 
-    for (let k = cursor - 1; k >= 0; k -= 1) {
+    for (let k = cursor - 1; k >= minLookbackIndex; k -= 1) {
       const w = this.slice.words[k];
+      if (w.surah !== currentWord.surah || w.ayah !== currentWord.ayah) {
+        break;
+      }
       const record = this.stateMachine.getWordRecord(w.wordKey);
       if (!record || record.status === "hidden") {
         continue;
@@ -698,6 +737,73 @@ export class TasmeeDefensiveTracker {
       if (cand.consSim < this.backtrackConsonantThreshold) {
         continue;
       }
+
+      if (!cand.isReady) {
+        if (!isFinal) {
+          hasPartialPrefix = true;
+        }
+        continue;
+      }
+
+      let confirmed = false;
+      if (k + 1 < cursor) {
+        const nextWord = this.slice.words[k + 1];
+        const nextRecord = this.stateMachine.getWordRecord(nextWord.wordKey);
+        if (
+          nextWord.surah === currentWord.surah &&
+          nextWord.ayah === currentWord.ayah &&
+          nextRecord &&
+          nextRecord.status !== "hidden"
+        ) {
+          const after = tail.slice(cand.bestL);
+          if (after.length === 0) {
+            if (!isFinal) {
+              hasPartialPrefix = true;
+            }
+          } else {
+            const mNext = findBestWordCandidate(
+              after,
+              nextWord,
+              hasBoundaryAfter,
+              this.consumedHeardCount + cand.bestL,
+              isFinal,
+              {
+                sensitivity: this.sensitivity,
+                detectTajweed: this.detectTajweed,
+                exemptLetters: this.exemptLetters,
+                isAyahEnd: isAyahEndWord(this.slice, k + 1),
+              },
+            );
+            if (mNext.consSim >= BACKTRACK_SECOND_WORD_MIN_CONS_SIM) {
+              if (mNext.isReady) {
+                confirmed = true;
+              } else if (!isFinal) {
+                hasPartialPrefix = true;
+              }
+            } else if (
+              !isFinal &&
+              after.length < nextWord.tokenIds.length &&
+              tokenSimilarity(after, nextWord.tokenIds.slice(0, after.length)) >=
+                0.65
+            ) {
+              hasPartialPrefix = true;
+            }
+          }
+        }
+      }
+
+      if (
+        !confirmed &&
+        isLongDistinctiveAyahStart(w) &&
+        cand.consSim >= BACKTRACK_DISTINCTIVE_START_MIN_CONS_SIM
+      ) {
+        confirmed = true;
+      }
+
+      if (!confirmed) {
+        continue;
+      }
+
       const sim = tokenSimilarity(cand.candidate, w.tokenIds);
       if (!best || sim > best.sim + 1e-9) {
         best = { k, word: w, cand, sim };
