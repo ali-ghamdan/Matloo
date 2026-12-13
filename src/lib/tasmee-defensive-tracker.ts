@@ -1,6 +1,5 @@
 import type { TajweedChunk } from "@quran-lab/tajweedformer";
 import {
-  consonantSimilarity,
   extractStreamPhonemes,
   tokenSimilarity,
   type WordTimingSpan,
@@ -151,7 +150,6 @@ export class TasmeeDefensiveTracker {
   private readonly evaluateWindowSnr?: (startMs: number, endMs: number) => WindowSnrSummary;
   private readonly holdOnMistake: boolean;
   private readonly maxAttempts: number;
-  private readonly backtrackLookbackWords: number;
   private readonly lookaheadWindowWords: number;
   private readonly lookaheadConsonantThreshold: number;
   private readonly backtrackConsonantThreshold: number;
@@ -163,7 +161,7 @@ export class TasmeeDefensiveTracker {
   private takeStartWordIndex = 0;
   private consumedHeardCount = 0;
   private attemptsOnCurrentWord = 0;
-  private backtrackCursor: number | null = null;
+  private highWaterCursor = 0;
   private takeTimeOffsetMs = 0;
   private trailingHeardPhonemes: number[] = [];
   private readonly wordTimings: Record<string, WordTimingSpan> = {};
@@ -187,10 +185,6 @@ export class TasmeeDefensiveTracker {
     this.evaluateWindowSnr = options.evaluateWindowSnr;
     this.holdOnMistake = options.holdOnMistake ?? true;
     this.maxAttempts = Math.max(1, options.maxAttempts ?? 3);
-    this.backtrackLookbackWords = Math.max(
-      2,
-      options.backtrackLookbackWords ?? 10,
-    );
     this.lookaheadWindowWords = Math.max(
       1,
       Math.min(3, options.lookaheadWindowWords ?? 3),
@@ -233,7 +227,7 @@ export class TasmeeDefensiveTracker {
       // start re-locks instead of reporting completion.
       this.hasLockedFreeAyah = false;
       this.stateMachine.setCursorWordIndex(0);
-      this.backtrackCursor = null;
+      this.highWaterCursor = 0;
       this.stateMachine.setBacktracking(false);
       this.attemptsOnCurrentWord = 0;
     }
@@ -271,52 +265,6 @@ export class TasmeeDefensiveTracker {
         }
       }
 
-      // 1. Continue active silent backtrack resync if engaged
-      if (this.backtrackCursor !== null) {
-        if (this.backtrackCursor >= cursor) {
-          this.backtrackCursor = null;
-          this.stateMachine.setBacktracking(false);
-          continue;
-        }
-        const btWord = this.slice.words[this.backtrackCursor];
-        const btMatch = findBestWordCandidate(
-          tail,
-          btWord,
-          hasBoundaryAfter,
-          this.consumedHeardCount,
-          chunk.decoded.isFinal,
-          {
-            sensitivity: this.sensitivity,
-            detectTajweed: this.detectTajweed,
-            exemptLetters: this.exemptLetters,
-            isAyahEnd: isAyahEndWord(this.slice, this.backtrackCursor),
-          },
-        );
-        if (
-          (btMatch.verdict !== "wrong" ||
-            btMatch.consSim >= this.backtrackConsonantThreshold) &&
-          btMatch.isReady
-        ) {
-          this.consumedHeardCount += btMatch.bestL;
-          this.backtrackCursor += 1;
-          if (this.backtrackCursor >= cursor) {
-            this.backtrackCursor = null;
-            this.stateMachine.setBacktracking(false);
-          }
-          continue;
-        }
-        if (
-          !chunk.decoded.isFinal &&
-          tail.length < btWord.tokenIds.length &&
-          tokenSimilarity(tail, btWord.tokenIds.slice(0, tail.length)) >= 0.65
-        ) {
-          break;
-        }
-        // Backtrack stream diverged; exit resync mode and evaluate normally at cursor
-        this.backtrackCursor = null;
-        this.stateMachine.setBacktracking(false);
-      }
-
       const expected = this.slice.words[cursor];
       const expectedLen = expected.tokenIds.length;
       const match = findBestWordCandidate(
@@ -352,6 +300,8 @@ export class TasmeeDefensiveTracker {
         this.consumedHeardCount += match.bestL;
         this.attemptsOnCurrentWord = 0;
         this.stateMachine.setCursorWordIndex(cursor + 1);
+        this.highWaterCursor = Math.max(this.highWaterCursor, cursor + 1);
+        this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
         this.lastEvent = {
           seq: ++this.eventSeq,
           kind: eventKind,
@@ -378,6 +328,8 @@ export class TasmeeDefensiveTracker {
         this.consumedHeardCount += match.bestL;
         this.attemptsOnCurrentWord = 0;
         this.stateMachine.setCursorWordIndex(cursor + 1);
+        this.highWaterCursor = Math.max(this.highWaterCursor, cursor + 1);
+        this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
         this.lastEvent = {
           seq: ++this.eventSeq,
           kind: "warning",
@@ -390,8 +342,9 @@ export class TasmeeDefensiveTracker {
         continue;
       }
 
-      // 2. Backtrack Window: check 2 consecutive previously-recited words in current ayah
-      const backtrackHit = this.tryStartBacktrack(
+      // 2. Nearest-recited-word backtrack: any previously recited word,
+      // nearest (largest k) wins; cursor moves back to matchedIndex + 1.
+      const backtrackHit = this.tryNearestRecitedBacktrack(
         cursor,
         tail,
         hasBoundaryAfter,
@@ -402,22 +355,6 @@ export class TasmeeDefensiveTracker {
       }
       if (backtrackHit === "resynced") {
         continue;
-      }
-
-      // 3. Single-word accidental repeat of immediately preceding word
-      if (cursor > 0) {
-        const prevWord = this.slice.words[cursor - 1];
-        const prevLen = prevWord.tokenIds.length;
-        if (tail.length >= Math.max(2, prevLen - 1)) {
-          const prevSlice = tail.slice(0, Math.min(tail.length, prevLen));
-          if (
-            consonantSimilarity(prevSlice, prevWord.tokenIds) >=
-            this.backtrackConsonantThreshold
-          ) {
-            this.consumedHeardCount += prevSlice.length;
-            continue;
-          }
-        }
       }
 
       // 4. Lookahead Smart Skip (1..3 words ahead with next-word confirmation)
@@ -520,6 +457,8 @@ export class TasmeeDefensiveTracker {
       const finalAttempt = this.attemptsOnCurrentWord;
       this.attemptsOnCurrentWord = 0;
       this.stateMachine.setCursorWordIndex(cursor + 1);
+      this.highWaterCursor = Math.max(this.highWaterCursor, cursor + 1);
+      this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
       this.lastEvent = {
         seq: ++this.eventSeq,
         kind: snrCheck.isUncertain ? "warning" : "wrong_skip",
@@ -699,84 +638,37 @@ export class TasmeeDefensiveTracker {
     return "none";
   }
 
-  private tryStartBacktrack(
+  private tryNearestRecitedBacktrack(
     cursor: number,
     tail: readonly number[],
     hasBoundaryAfter: readonly boolean[],
     isFinal: boolean,
   ): "none" | "wait" | "resynced" {
-    if (cursor < 1) {
-      return "none";
-    }
-    const activeWord = this.slice.words[cursor];
-    let ayahStart = cursor;
-    while (
-      ayahStart > 0 &&
-      this.slice.words[ayahStart - 1].surah === activeWord.surah &&
-      this.slice.words[ayahStart - 1].ayah === activeWord.ayah
-    ) {
-      ayahStart -= 1;
-    }
+    let best: {
+      k: number;
+      word: ReferenceWord;
+      cand: WordMatchCandidate;
+      sim: number;
+    } | null = null;
+    let hasPartialPrefix = false;
 
-    // 1-word ayah-start restart: re-reciting word 1 (even from word 2)
-    // silently resyncs without counting as a failed attempt.
-    if (cursor > ayahStart) {
-      const startWord = this.slice.words[ayahStart];
-      const mStart = findBestWordCandidate(
-        tail,
-        startWord,
-        hasBoundaryAfter,
-        this.consumedHeardCount,
-        isFinal,
-        {
-          sensitivity: this.sensitivity,
-          detectTajweed: this.detectTajweed,
-          exemptLetters: this.exemptLetters,
-          isAyahEnd: isAyahEndWord(this.slice, ayahStart),
-        },
-      );
-      if (
-        mStart.consSim >= this.backtrackConsonantThreshold &&
-        mStart.isReady
-      ) {
-        this.consumedHeardCount += mStart.bestL;
-        const nextBtCursor = ayahStart + 1;
-        if (nextBtCursor < cursor) {
-          this.backtrackCursor = nextBtCursor;
-          this.stateMachine.setBacktracking(true);
-        } else {
-          this.backtrackCursor = null;
-          this.stateMachine.setBacktracking(false);
-        }
-        this.lastEvent = {
-          seq: ++this.eventSeq,
-          kind: "backtrack_resync",
-          wordKey: startWord.wordKey,
-          attempt: 0,
-        };
-        return "resynced";
+    for (let k = cursor - 1; k >= 0; k -= 1) {
+      const w = this.slice.words[k];
+      const record = this.stateMachine.getWordRecord(w.wordKey);
+      if (!record || record.status === "hidden") {
+        continue;
       }
       if (
         !isFinal &&
         tail.length > 0 &&
-        tail.length < startWord.tokenIds.length &&
-        tokenSimilarity(tail, startWord.tokenIds.slice(0, tail.length)) >= 0.65
+        tail.length < w.tokenIds.length &&
+        tokenSimilarity(tail, w.tokenIds.slice(0, tail.length)) >= 0.65
       ) {
-        return "wait";
+        hasPartialPrefix = true;
       }
-    }
-
-    const searchStart = Math.max(
-      0,
-      Math.min(ayahStart - 12, cursor - this.backtrackLookbackWords),
-    );
-
-    for (let k = searchStart; k <= cursor - 2; k += 1) {
-      const w1 = this.slice.words[k];
-      const w2 = this.slice.words[k + 1];
-      const m1 = findBestWordCandidate(
+      const cand = findBestWordCandidate(
         tail,
-        w1,
+        w,
         hasBoundaryAfter,
         this.consumedHeardCount,
         isFinal,
@@ -787,56 +679,35 @@ export class TasmeeDefensiveTracker {
           isAyahEnd: isAyahEndWord(this.slice, k),
         },
       );
-      if (m1.consSim < this.backtrackConsonantThreshold) {
+      if (cand.consSim < this.backtrackConsonantThreshold) {
         continue;
       }
-
-      const remainingTail = tail.slice(m1.bestL);
-      if (remainingTail.length === 0) {
-        if (!isFinal) {
-          return "wait";
-        }
-        continue;
-      }
-
-      const m2 = findBestWordCandidate(
-        remainingTail,
-        w2,
-        hasBoundaryAfter,
-        this.consumedHeardCount + m1.bestL,
-        isFinal,
-        {
-          sensitivity: this.sensitivity,
-          detectTajweed: this.detectTajweed,
-          exemptLetters: this.exemptLetters,
-          isAyahEnd: isAyahEndWord(this.slice, k + 1),
-        },
-      );
-      if (
-        m2.consSim >= this.backtrackConsonantThreshold &&
-        m1.isReady &&
-        m2.isReady
-      ) {
-        this.consumedHeardCount += m1.bestL + m2.bestL;
-        const nextBtCursor = k + 2;
-        if (nextBtCursor < cursor) {
-          this.backtrackCursor = nextBtCursor;
-          this.stateMachine.setBacktracking(true);
-        } else {
-          this.backtrackCursor = null;
-          this.stateMachine.setBacktracking(false);
-        }
-        this.lastEvent = {
-          seq: ++this.eventSeq,
-          kind: "backtrack_resync",
-          wordKey: w1.wordKey,
-          attempt: 0,
-        };
-        return "resynced";
+      const sim = tokenSimilarity(cand.candidate, w.tokenIds);
+      if (!best || sim > best.sim + 1e-9) {
+        best = { k, word: w, cand, sim };
       }
     }
 
-    return "none";
+    if (!best) {
+      return hasPartialPrefix ? "wait" : "none";
+    }
+    if (!best.cand.isReady) {
+      return !isFinal ? "wait" : "none";
+    }
+
+    this.consumedHeardCount += best.cand.bestL;
+    this.attemptsOnCurrentWord = 0;
+    const nextCursor = best.k + 1;
+    this.highWaterCursor = Math.max(this.highWaterCursor, cursor);
+    this.stateMachine.setCursorWordIndex(nextCursor);
+    this.stateMachine.setBacktracking(nextCursor < this.highWaterCursor);
+    this.lastEvent = {
+      seq: ++this.eventSeq,
+      kind: "backtrack_resync",
+      wordKey: best.word.wordKey,
+      attempt: 0,
+    };
+    return "resynced";
   }
 
   private tryLookaheadSkip(
@@ -931,6 +802,8 @@ export class TasmeeDefensiveTracker {
       this.consumedHeardCount += mTarget.bestL;
       this.attemptsOnCurrentWord = 0;
       this.stateMachine.setCursorWordIndex(targetIdx + 1);
+      this.highWaterCursor = Math.max(this.highWaterCursor, targetIdx + 1);
+      this.stateMachine.setBacktracking(targetIdx + 1 < this.highWaterCursor);
       this.lastEvent = {
         seq: ++this.eventSeq,
         kind: "lookahead_skip",

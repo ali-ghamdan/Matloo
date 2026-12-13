@@ -143,7 +143,6 @@ const SHINE_PEAK_ALPHA = 0.42;
 const SHINE_DURATION_MS = 1800;
 const SHINE_REDUCED_DURATION_MS = 1200;
 const QIRAAT_KHILAF_RING = "#38BDF8";
-const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
 const TASMEE_GREEN_BAND = "#4BB58E30";
@@ -927,11 +926,6 @@ export function MushafPageCanvas({
           const activeIdx = page.findWord(parts[0], parts[1], parts[2]);
           if (activeIdx >= 0) {
             activeWordIndexOnPage = activeIdx;
-            page.highlight([activeIdx], {
-              mode: "band",
-              band: TASMEE_CURSOR_BAND,
-              layer: 3,
-            });
           }
         }
       }

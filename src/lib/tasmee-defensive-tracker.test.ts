@@ -127,7 +127,7 @@ describe("tasmee-defensive-tracker", () => {
       ], false),
     );
     assert.equal(snap.isBacktracking, true);
-    assert.equal(snap.cursorWordIndex, 3);
+    assert.equal(snap.cursorWordIndex, 2);
     assert.equal(snap.accuracy.errorCount, 0);
 
     // Finish w3, w4 -> exits backtracking and completes w4 cleanly
@@ -334,6 +334,45 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.wordStatuses["1:2:1"], "hidden");
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.skippedCount, 0);
+  });
+
+  it("moves cursor back to the nearest previously recited word on a single-word backtrack and ignores unrecited hidden words", () => {
+    const slice = buildSlice([
+      [3, 31, 4],
+      [5, 32, 6],
+      [7, 33, 8],
+      [9, 31, 10],
+    ]);
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    tracker.pushChunk(mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1]));
+    assert.equal(tracker.snapshot().cursorWordIndex, 3);
+
+    // Replay only word 1: cursor jumps back to index 0 + 1.
+    const snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 3, 31, 4, 1], false),
+    );
+    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.isBacktracking, true);
+    assert.equal(snap.lastEvent?.kind, "backtrack_resync");
+    assert.equal(snap.lastEvent?.wordKey, "1:1:1");
+    assert.equal(snap.accuracy.errorCount, 0);
+
+    // Free recitation locked onto ayah 2: replaying a hidden ayah 1 word
+    // must never be matched as a backtrack candidate.
+    const freeTracker = new TasmeeDefensiveTracker(buildMultiAyahSlice(), {
+      freeRecitation: true,
+    });
+    let freeSnap = freeTracker.pushChunk(mkChunk([5, 33, 1]));
+    assert.equal(freeSnap.cursorWordIndex, 3);
+    assert.equal(freeSnap.wordStatuses["1:2:1"], "correct");
+    assert.equal(freeSnap.wordStatuses["1:1:1"], "hidden");
+
+    freeSnap = freeTracker.pushChunk(mkChunk([5, 33, 1, 3, 31, 1], false));
+    assert.equal(freeSnap.cursorWordIndex, 3);
+    assert.equal(freeSnap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(freeSnap.wordStatuses["1:1:2"], "hidden");
+    assert.notEqual(freeSnap.lastEvent?.kind, "backtrack_resync");
   });
 
   it("freeRecitation never auto-completes and re-locks onto a later ayah", () => {

@@ -146,7 +146,7 @@ describe("tasmee-integration", () => {
       ),
     );
     assert.equal(trackerSnap.isBacktracking, true);
-    assert.equal(trackerSnap.cursorWordIndex, 3);
+    assert.equal(trackerSnap.cursorWordIndex, 2);
     assert.equal(trackerSnap.accuracy.errorCount, 0);
 
     trackerSnap = tracker.pushChunk(

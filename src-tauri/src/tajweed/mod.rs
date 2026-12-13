@@ -575,10 +575,12 @@ impl NativeTajweedManager {
         let session_addr = session as usize;
         let worker = std::thread::spawn(move || {
             let sess_ptr = session_addr as *mut ffi::TfSession;
-            while let Ok(buf) = rx.recv() {
+            let mut dc_blocker = DcBlocker::new();
+            while let Ok(mut buf) = rx.recv() {
                 if buf.is_empty() {
                     continue;
                 }
+                dc_blocker.process(&mut buf);
                 let resampled = resample_linear_to_16k(&buf, sample_rate);
                 if resampled.is_empty() {
                     continue;
@@ -962,6 +964,29 @@ fn last_ffi_error(fallback_code: &str) -> AppError {
     )
 }
 
+struct DcBlocker {
+    prev_x: f32,
+    prev_y: f32,
+}
+
+impl DcBlocker {
+    fn new() -> Self {
+        Self {
+            prev_x: 0.0,
+            prev_y: 0.0,
+        }
+    }
+
+    fn process(&mut self, samples: &mut [f32]) {
+        for s in samples.iter_mut() {
+            let y = *s - self.prev_x + 0.995 * self.prev_y;
+            self.prev_x = *s;
+            self.prev_y = y;
+            *s = y;
+        }
+    }
+}
+
 fn resample_linear_to_16k(input: &[f32], source_sample_rate: u32) -> Vec<f32> {
     if input.is_empty() || source_sample_rate == 0 {
         return Vec::new();
@@ -970,17 +995,46 @@ fn resample_linear_to_16k(input: &[f32], source_sample_rate: u32) -> Vec<f32> {
         return input.to_vec();
     }
 
+    const SINC_HALF_TAPS: isize = 16;
     let ratio = source_sample_rate as f64 / TARGET_SAMPLE_RATE as f64;
+    let cutoff = (0.92 * TARGET_SAMPLE_RATE as f64 / source_sample_rate as f64).min(1.0);
     let output_len = ((input.len() as f64) / ratio).round().max(1.0) as usize;
-    let last_idx = input.len() - 1;
+    let last_idx = (input.len() - 1) as isize;
     let mut out = Vec::with_capacity(output_len);
 
+    let sinc = |x: f64| -> f64 {
+        if x.abs() < 1e-12 {
+            1.0
+        } else {
+            (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+        }
+    };
+    let hann_window = |t: f64| -> f64 {
+        if t.abs() >= 1.0 {
+            0.0
+        } else {
+            0.5 * (1.0 + (std::f64::consts::PI * t).cos())
+        }
+    };
+
     for i in 0..output_len {
-        let src_pos = (i as f64) * ratio;
-        let idx0 = (src_pos.floor() as usize).min(last_idx);
-        let idx1 = (idx0 + 1).min(last_idx);
-        let frac = (src_pos - idx0 as f64) as f32;
-        out.push(input[idx0] * (1.0 - frac) + input[idx1] * frac);
+        let center = (i as f64) * ratio;
+        let center_idx = center.floor() as isize;
+        let mut weighted_sum = 0.0_f64;
+        let mut weight_total = 0.0_f64;
+        for m in (center_idx - SINC_HALF_TAPS)..=(center_idx + SINC_HALF_TAPS) {
+            let clamped = m.clamp(0, last_idx);
+            let d = m as f64 - center;
+            let w = sinc(cutoff * d) * hann_window(d / SINC_HALF_TAPS as f64);
+            weighted_sum += input[clamped as usize] as f64 * w;
+            weight_total += w;
+        }
+        let value = if weight_total.abs() < 1e-12 {
+            0.0
+        } else {
+            weighted_sum / weight_total
+        };
+        out.push(value as f32);
     }
 
     out
@@ -1082,8 +1136,23 @@ mod tests {
         let input: Vec<f32> = (0..480).map(|i| (i as f32) / 480.0).collect();
         let out = resample_linear_to_16k(&input, 48_000);
         assert_eq!(out.len(), 160);
-        assert!((out[0] - 0.0).abs() < 1e-5);
+        assert!((out[0] - 0.0).abs() < 2e-3);
         assert!((out[80] - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn resample_attenuates_high_frequency_aliasing() {
+        let input: Vec<f32> = (0..4800)
+            .map(|i| {
+                (2.0 * std::f64::consts::PI * 18_000.0 * i as f64 / 48_000.0).sin() as f32
+            })
+            .collect();
+        let out = resample_linear_to_16k(&input, 48_000);
+        assert!(!out.is_empty());
+        let rms = (out.iter().map(|s| (*s as f64) * (*s as f64)).sum::<f64>()
+            / out.len() as f64)
+            .sqrt();
+        assert!(rms < 0.15, "18 kHz sine RMS after resampling was {rms}");
     }
 
     #[test]
