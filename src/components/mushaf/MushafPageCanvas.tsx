@@ -147,7 +147,7 @@ const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
 const TASMEE_GREEN_BAND = "#4BB58E30";
-const TASMEE_PEEK_BAND = "#8C6D4645";
+const TASMEE_PEEK_BAND = "#9333EA45";
 const TASMEE_SKIPPED_BAND = "#D9770628";
 
 function toAlphaHex(alpha: number): string {

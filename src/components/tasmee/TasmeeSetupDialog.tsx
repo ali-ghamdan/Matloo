@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangleIcon,
   ChevronDownIcon,
-  CompassIcon,
   DownloadIcon,
   HistoryIcon,
   MicIcon,
@@ -35,11 +34,17 @@ import type {
   TasmeeSessionRecord,
   WeakSpotRecord,
 } from "@/lib/ipc";
-import { getAdjacentAyah, getFirstAyahOnPage } from "@/lib/quran-search";
+import { getSpreadPages } from "@/hooks/useReadingMode";
+import {
+  getAdjacentAyah,
+  getFirstAyahOnPage,
+  getSurahsOnPage,
+} from "@/lib/quran-search";
 import type { CalibrationContextSummary } from "@/lib/tasmee-feedback";
 
 export interface TasmeeSetupDialogProps {
   open: boolean;
+  readonly isSpreadMode?: boolean;
   currentPage: number;
   modelStatus: ModelStatus;
   calibrationSummary?: CalibrationContextSummary | null;
@@ -84,9 +89,9 @@ function formatSessionDateAr(unixSecs: number): string {
 
 export function TasmeeSetupDialog({
   open,
+  isSpreadMode = false,
   currentPage,
   modelStatus,
-  calibrationSummary = null,
   recentSessions,
   weakSpots = [],
   onOpenChange,
@@ -124,18 +129,105 @@ export function TasmeeSetupDialog({
   const [sheikhQuizEnabled, setSheikhQuizEnabled] = useState<boolean>(true);
   const [sheikhQuestionCount, setSheikhQuestionCount] = useState<number>(5);
   const [detectTajweed, setDetectTajweed] = useState<boolean>(false);
-  const [includeUnverifiedChecks, setIncludeUnverifiedChecks] =
-    useState<boolean>(false);
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [exemptLetters, setExemptLetters] = useState<string[]>([]);
 
   const startSurahMeta = SURAHS[startSurah - 1] ?? SURAHS[0];
   const endSurahMeta = SURAHS[endSurah - 1] ?? startSurahMeta;
 
+  const sortedWeakSpots = useMemo(
+    () =>
+      [...weakSpots].sort((a, b) => {
+        const pageOf = (spot: WeakSpotRecord) =>
+          spot.pageNumber ?? SURAHS[spot.surah - 1]?.startPage ?? 1;
+        const distA = Math.abs(pageOf(a) - currentPage);
+        const distB = Math.abs(pageOf(b) - currentPage);
+        if (distA !== distB) {
+          return distA - distB;
+        }
+        if (a.surah !== b.surah) {
+          return a.surah - b.surah;
+        }
+        return a.ayah - b.ayah;
+      }),
+    [weakSpots, currentPage],
+  );
+
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open && !prevOpen) {
+    setPrevOpen(true);
+    const { rightPage, leftPage } = isSpreadMode
+      ? getSpreadPages(currentPage)
+      : { rightPage: currentPage, leftPage: currentPage };
+    setStartPageInput(rightPage);
+    setEndPageInput(leftPage);
+
+    const fallbackSurahForPage = (page: number): number => {
+      let found = SURAHS[0]?.number ?? 1;
+      for (const meta of SURAHS) {
+        if (meta.startPage !== undefined && meta.startPage <= page) {
+          found = meta.number;
+        }
+      }
+      return found;
+    };
+    const firstSurah = fallbackSurahForPage(rightPage);
+    const lastSurah = fallbackSurahForPage(leftPage);
+    setStartSurah(firstSurah);
+    setStartAyah(1);
+    setEndSurah(lastSurah);
+    setEndAyah(SURAHS[lastSurah - 1]?.ayahCount ?? 7);
+
+    let currentJuz = JUZ_LIST[0];
+    for (const juz of JUZ_LIST) {
+      if (juz.startPage <= currentPage) {
+        currentJuz = juz;
+      }
+    }
+    if (currentJuz) {
+      setSelectedJuz(currentJuz.number);
+    }
+    setSelectedWeakIndex(0);
+  } else if (!open && prevOpen) {
+    setPrevOpen(false);
+  }
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const visiblePages = isSpreadMode
+      ? (() => {
+          const { rightPage, leftPage } = getSpreadPages(currentPage);
+          return [rightPage, leftPage];
+        })()
+      : [currentPage];
+    let cancelled = false;
+    void (async () => {
+      try {
+        const lists = await Promise.all(
+          visiblePages.map((pg) => getSurahsOnPage(pg).catch(() => [] as number[])),
+        );
+        const all = lists.flat();
+        if (!cancelled && all.length > 0) {
+          setStartSurah(all[0]);
+          setStartAyah(1);
+          setEndSurah(all[all.length - 1]);
+          setEndAyah(SURAHS[all[all.length - 1] - 1]?.ayahCount ?? 7);
+        }
+      } catch {
+        // Keep the synchronous fallback range.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, currentPage, isSpreadMode]);
+
   const handleModeChange = (nextMode: TasmeeMode) => {
     setMode(nextMode);
     if (nextMode === "testing_sheikh") {
-      setHoldOnMistake(false);
+      setHoldOnMistake(true);
       setAutoHintOnSilence(false);
       setDetectTajweed(true);
     } else if (nextMode === "strict_hide") {
@@ -165,18 +257,6 @@ export function TasmeeSetupDialog({
     const meta = SURAHS[safe - 1] ?? SURAHS[0];
     setEndSurah(safe);
     setEndAyah(meta.ayahCount);
-  };
-
-  const handleFillFromCurrentPage = async () => {
-    setRangeError(null);
-    setRangeKind("page_range");
-    setStartPageInput(currentPage);
-    setEndPageInput(currentPage);
-    const first = await getFirstAyahOnPage(currentPage).catch(() => null);
-    if (first) {
-      setStartSurah(first.surah);
-      setStartAyah(first.ayah);
-    }
   };
 
   const toggleExemptLetter = (letter: string) => {
@@ -295,7 +375,7 @@ export function TasmeeSetupDialog({
         resolvedStartPage = pFrom;
         resolvedEndPage = pTo;
       } else if (rangeKind === "weak_spots") {
-        const spot = weakSpots[selectedWeakIndex];
+        const spot = sortedWeakSpots[selectedWeakIndex];
         if (!spot) {
           setRangeError("لا توجد أخطاء مسجلة للمراجعة بعد.");
           return;
@@ -323,9 +403,9 @@ export function TasmeeSetupDialog({
         holdOnMistake: mode === "follow_along" ? false : holdOnMistake,
         detectTajweed: mode === "follow_along" ? true : detectTajweed,
         freeRecitation: scopeMode === "auto",
-        includeUnverifiedChecks,
+        includeUnverifiedChecks: true,
         soundEnabled: true,
-        autoHintOnSilence,
+        autoHintOnSilence: mode === "strict_hide" ? autoHintOnSilence : false,
         exemptLetters,
         sheikhTestRevealFirstWords:
           mode === "testing_sheikh" ? sheikhRevealFirstWords : false,
@@ -433,18 +513,6 @@ export function TasmeeSetupDialog({
                             محدد
                           </Button>
                         </div>
-                        {scopeMode === "manual" && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 gap-1.5 px-2.5 text-[0.75rem]"
-                            onClick={() => void handleFillFromCurrentPage()}
-                          >
-                            <CompassIcon className="size-3.5" />
-                            تعبئة من الصفحة الحالية ({toArabicNumbers(currentPage)})
-                          </Button>
-                        )}
                       </div>
                     </div>
 
@@ -620,7 +688,7 @@ export function TasmeeSetupDialog({
 
                     {rangeKind === "weak_spots" && (
                       <div className="space-y-1.5 pt-1">
-                        {weakSpots.length === 0 ? (
+                        {sortedWeakSpots.length === 0 ? (
                           <p className="text-[0.8125rem] text-muted-foreground">
                             لا توجد مواضع أخطاء مسجلة للمراجعة بعد.
                           </p>
@@ -633,7 +701,7 @@ export function TasmeeSetupDialog({
                             }
                             className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground"
                           >
-                            {weakSpots.map((spot, idx) => {
+                            {sortedWeakSpots.map((spot, idx) => {
                               const surahName =
                                 SURAHS[spot.surah - 1]?.nameAr ??
                                 `سورة ${toArabicNumbers(spot.surah)}`;
@@ -757,31 +825,13 @@ export function TasmeeSetupDialog({
                             className="size-4 accent-primary"
                           />
                         </label>
-                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                          <span>إيقاف المؤشر عند الخطأ (٣ محاولات)</span>
-                          <input
-                            type="checkbox"
-                            checked={holdOnMistake}
-                            onChange={(e) => setHoldOnMistake(e.target.checked)}
-                            className="size-4 accent-primary"
-                          />
-                        </label>
-                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border-purple-500/40 bg-purple-500/10 px-3 py-2 text-purple-700 dark:text-purple-300">
                           <span>المساعدة التلقائية عند الصمت (٣–٥ ثوانٍ)</span>
                           <input
                             type="checkbox"
                             checked={autoHintOnSilence}
                             onChange={(e) => setAutoHintOnSilence(e.target.checked)}
-                            className="size-4 accent-primary"
-                          />
-                        </label>
-                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                          <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
-                          <input
-                            type="checkbox"
-                            checked={includeUnverifiedChecks}
-                            onChange={(e) => setIncludeUnverifiedChecks(e.target.checked)}
-                            className="size-4 accent-primary"
+                            className="size-4 accent-purple-600"
                           />
                         </label>
                       </>
@@ -843,24 +893,6 @@ export function TasmeeSetupDialog({
                         </label>
                       </>
                     )}
-                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                          <span>إيقاف المؤشر عند الخطأ (٣ محاولات)</span>
-                          <input
-                            type="checkbox"
-                            checked={holdOnMistake}
-                            onChange={(e) => setHoldOnMistake(e.target.checked)}
-                            className="size-4 accent-primary"
-                          />
-                        </label>
-                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                          <span>فحص التلاوة المتقدم بعد كل آية (تجريبي)</span>
-                          <input
-                            type="checkbox"
-                            checked={includeUnverifiedChecks}
-                            onChange={(e) => setIncludeUnverifiedChecks(e.target.checked)}
-                            className="size-4 accent-primary"
-                          />
-                        </label>
                       </>
                     )}
                     {mode === "follow_along" && (
@@ -869,17 +901,6 @@ export function TasmeeSetupDialog({
                       </p>
                     )}
                   </div>
-
-                  {mode !== "follow_along" &&
-                    detectTajweed &&
-                    calibrationSummary &&
-                    calibrationSummary.hasCalibration &&
-                    !calibrationSummary.hasValidatedSites && (
-                      <p className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[0.75rem] leading-relaxed text-amber-200">
-                        إصدار النموذج الحالي يوفّر عتبات تجريبية غير موثّقة بعد؛
-                        لتظهر تنبيهات الأخطاء يلزم تفعيل الخيار التجريبي أعلاه.
-                      </p>
-                    )}
 
                   <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-[0.8125rem] leading-[1.5] text-muted-foreground">
                     <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-bookmark-multi" />

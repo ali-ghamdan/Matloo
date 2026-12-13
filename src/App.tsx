@@ -1346,6 +1346,7 @@ function App() {
 
         <TasmeeSetupDialog
           open={isTasmeeSetupOpen}
+          isSpreadMode={mode === "spread"}
           currentPage={currentPage}
           modelStatus={tasmee.modelStatus}
           calibrationSummary={tasmee.calibrationSummary}
