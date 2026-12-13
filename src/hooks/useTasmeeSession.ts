@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import type { TajweedHeads, TajweedSession } from "@quran-lab/tajweedformer";
+import type {
+  TajweedCalibration,
+  TajweedHeads,
+  TajweedSession,
+} from "@quran-lab/tajweedformer";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { SURAHS } from "@/data/quran-metadata";
 import {
@@ -45,6 +49,8 @@ import {
   type CalibrationContextSummary,
   type CalibrationStatus,
   type LiveWordStatus,
+  type EvaluateTakeOptions,
+  type TakeEvaluationResult,
   type StreamCursorSnapshot,
   type WordTimingSpan,
 } from "@/lib/tasmee-feedback";
@@ -68,13 +74,14 @@ import {
   TasmeeDefensiveTracker,
   type DefensiveTrackerSnapshot,
 } from "@/lib/tasmee-defensive-tracker";
-import { TasmeeAudioPipeline } from "@/lib/tasmee-audio-pipeline";
-import { TasmeeVadGate } from "@/lib/tasmee-vad";
 import {
   filterPostTakeFlagsWithHafsRules,
-  resolveSnrUncertainty,
 } from "@/lib/tasmee-hafs-rules";
 import type { TasmeeRetestMistakesPayload } from "@/components/tasmee/TasmeeSummaryDialog";
+import type {
+  SerializedHeadBuffer,
+  TasmeeEvalWorkerResponse,
+} from "@/workers/tasmee-eval.worker";
 
 export interface TasmeeFlagItem {
   readonly eventId: number | null;
@@ -242,8 +249,6 @@ export function useTasmeeSession(
   const sessionRecordIdRef = useRef<number | null>(null);
   const sdkSessionRef = useRef<TajweedSession | null>(null);
   const defensiveTrackerRef = useRef<TasmeeDefensiveTracker | null>(null);
-  const pipelineRef = useRef<TasmeeAudioPipeline | null>(null);
-  const vadGateRef = useRef<TasmeeVadGate | null>(null);
   const stateMachineRef = useRef<ReturnType<
     TasmeeDefensiveTracker["getStateMachine"]
   > | null>(null);
@@ -253,10 +258,7 @@ export function useTasmeeSession(
   const lastSnrDbRef = useRef<number | null>(null);
   const isLowSnrRef = useRef<boolean>(false);
   const soundEnabledRef = useRef<boolean>(true);
-  const lastVadUiAtRef = useRef<number>(0);
   const lastSpeechDetectedRef = useRef<boolean>(false);
-  const lastSnrEmitAtRef = useRef<number>(0);
-  const lastVadPhaseRef = useRef<string>("calibrating_noise");
   const flagsRef = useRef<TasmeeFlagItem[]>([]);
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
@@ -509,10 +511,7 @@ export function useTasmeeSession(
         isStartingRef.current = false;
         setIsStarting(false);
         setIsListening(true);
-        transitionLifecycle("calibrating_noise");
-        if (await isNativeTajweedBackend()) {
-          transitionLifecycle("listening");
-        }
+        transitionLifecycle("listening");
 
         for await (const chunk of take.chunks) {
           if (abortTakeRef.current) {
@@ -673,7 +672,7 @@ export function useTasmeeSession(
             optInChecks.push("qalqalah");
           }
 
-          const evaluation = evaluateTakeWithCalibration(
+          const evaluation = await evaluateTakeOffThread(
             heads,
             model.calibration,
             evalSlice,
@@ -692,45 +691,14 @@ export function useTasmeeSession(
               exemptLetters: config.exemptLetters ?? [],
             },
           );
-          const takeWordTimings = tracker.snapshot().wordTimings;
-          const sessionElapsedMs =
-            sessionStartedAtRef.current > 0
-              ? Date.now() - sessionStartedAtRef.current
-              : 0;
           const newFlags = await Promise.all(
-            hafsFilteredFlags.map(async (f) => {
-              const timing = takeWordTimings[f.wordKey];
-              const snrSummary = vadGateRef.current
-                ? vadGateRef.current.evaluateWindowSnr(
-                    timing?.startMs ?? 0,
-                    timing?.endMs ?? sessionElapsedMs,
-                  )
-                : null;
-              const uncertainty = resolveSnrUncertainty(snrSummary);
-              const persisted = await persistCalibratedFlag(
+            hafsFilteredFlags.map((f) =>
+              persistCalibratedFlag(
                 sessionRecordIdRef.current,
                 f,
                 config.startPage,
-                {
-                  isUncertain: uncertainty.isUncertain || undefined,
-                  snrDb: uncertainty.snrDb,
-                },
-              );
-              if (uncertainty.isUncertain && persisted.severity === "red") {
-                return {
-                  ...persisted,
-                  severity: "amber" as const,
-                  ruleClass: "low_snr_uncertain",
-                  isUncertain: true,
-                  snrDb: uncertainty.snrDb,
-                };
-              }
-              return {
-                ...persisted,
-                isUncertain: uncertainty.isUncertain || undefined,
-                snrDb: uncertainty.snrDb,
-              };
-            }),
+              ),
+            ),
           );
 
           if (newFlags.length > 0) {
@@ -891,16 +859,6 @@ export function useTasmeeSession(
           autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
           autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
           freeRecitation: config.freeRecitation,
-          evaluateWindowSnr: (startMs, endMs) =>
-            vadGateRef.current?.evaluateWindowSnr(startMs, endMs) ?? {
-              startMs,
-              endMs,
-              sampleCount: 0,
-              speechFrameRatio: 0,
-              meanSnrDb: 0,
-              minSnrDb: 0,
-              uncertain: true,
-            },
           preRevealedWordKeys:
             preRevealedWordKeys.size > 0 ? preRevealedWordKeys : undefined,
         });
@@ -918,61 +876,9 @@ export function useTasmeeSession(
         setIsLowSnr(false);
         setIsBacktracking(false);
         if (!(await isNativeTajweedBackend())) {
-          const vad = new TasmeeVadGate();
-          vadGateRef.current = vad;
-          const pipeline = new TasmeeAudioPipeline();
-          pipelineRef.current = pipeline;
-          const pipelineStarted = await pipeline.start({
-            onFrame: (frame16k) => {
-              const gate = vadGateRef.current;
-              if (!gate) {
-                return;
-              }
-              const result = gate.processFrame(frame16k);
-              const vadSnap = gate.getSnapshot();
-              lastSnrDbRef.current = vadSnap.currentSnrDb;
-              if (result.isSpeech) {
-                lastAudioActivityAtRef.current = Date.now();
-              }
-              if (result.isSpeech !== lastSpeechDetectedRef.current) {
-                lastSpeechDetectedRef.current = result.isSpeech;
-                setSpeechDetected(result.isSpeech);
-              }
-              const now = Date.now();
-              const snrFlipped =
-                vadSnap.isUncertainSignal !== isLowSnrRef.current;
-              if (snrFlipped || now - lastSnrEmitAtRef.current >= 300) {
-                lastSnrEmitAtRef.current = now;
-                lastVadUiAtRef.current = now;
-                isLowSnrRef.current = vadSnap.isUncertainSignal;
-                setIsLowSnr(vadSnap.isUncertainSignal);
-                setSnrDb(Math.round(vadSnap.currentSnrDb * 10) / 10);
-              }
-              if (vadSnap.phase !== lastVadPhaseRef.current) {
-                lastVadPhaseRef.current = vadSnap.phase;
-                transitionLifecycle(
-                  vadSnap.phase === "calibrating_noise"
-                    ? "calibrating_noise"
-                    : "listening",
-                );
-              }
-            },
-          });
-          if (pipelineStarted) {
-            transitionLifecycle("calibrating_noise");
-            const recorder = new TasmeeVoiceRecorder();
-            recorderRef.current = recorder;
-            void recorder.start({
-              stream: pipeline.mediaStream ?? undefined,
-            });
-          } else {
-            vadGateRef.current = null;
-            pipelineRef.current = null;
-            transitionLifecycle("listening");
-            const recorder = new TasmeeVoiceRecorder();
-            recorderRef.current = recorder;
-            void recorder.start();
-          }
+          const recorder = new TasmeeVoiceRecorder();
+          recorderRef.current = recorder;
+          void recorder.start();
         }
 
         const resolvedStartPage =
@@ -1108,7 +1014,6 @@ export function useTasmeeSession(
 
   const pauseSession = useCallback(async () => {
     pauseRequestedRef.current = true;
-    pipelineRef.current?.pause();
     transitionLifecycle("paused");
     recorderRef.current?.pause();
     const activeTake = sdkSessionRef.current;
@@ -1155,7 +1060,6 @@ export function useTasmeeSession(
       return;
     }
     setSessionError(null);
-    pipelineRef.current?.resume();
     transitionLifecycle("listening");
     recorderRef.current?.resume();
     await startListeningTake(slice, activeConfig);
@@ -1198,10 +1102,6 @@ export function useTasmeeSession(
           }
         : await (recorderRef.current?.stop() ?? Promise.resolve(null));
       recorderRef.current = null;
-      await pipelineRef.current?.stop().catch(() => {});
-      pipelineRef.current = null;
-      vadGateRef.current?.reset();
-      vadGateRef.current = null;
 
       setProcessingStage("preparing_summary");
       const currentSlice = sliceRef.current ?? slice;
@@ -1248,32 +1148,6 @@ export function useTasmeeSession(
         audioMimeType: recordedAudio?.mimeType ?? null,
       };
 
-      if (isTauri() && sessionId !== null) {
-        try {
-          await Promise.all([
-            finishTasmeeSession(
-              sessionId,
-              wordsRecited,
-              snap?.activeWordKey ?? null,
-              summaryObj.accuracyPercent ?? null,
-            ),
-            saveTasmeeSessionReview(
-              sessionId,
-              JSON.stringify({ ...summaryObj, audioUrl: null }),
-            ),
-          ]);
-        } catch {
-          // Ignore persistence errors during teardown.
-        }
-        if (recordedAudio) {
-          void saveTasmeeAudio(
-            sessionId,
-            bytesToBase64(recordedAudio.bytes),
-            recordedAudio.mimeType,
-          ).catch(() => {});
-        }
-      }
-
       setSummary((prev) => {
         if (prev?.audioUrl?.startsWith("blob:")) {
           URL.revokeObjectURL(prev.audioUrl);
@@ -1296,7 +1170,41 @@ export function useTasmeeSession(
       stateMachineRef.current = null;
       sliceRef.current = null;
 
-      void refreshHistory();
+      if (isTauri() && sessionId !== null) {
+        void (async () => {
+          try {
+            await Promise.all([
+              finishTasmeeSession(
+                sessionId,
+                wordsRecited,
+                snap?.activeWordKey ?? null,
+                summaryObj.accuracyPercent ?? null,
+              ),
+              saveTasmeeSessionReview(
+                sessionId,
+                JSON.stringify({ ...summaryObj, audioUrl: null }),
+              ),
+            ]);
+            if (recordedAudio) {
+              const audioB64 = await bytesToBase64Async(
+                recordedAudio.bytes,
+                recordedAudio.mimeType,
+              );
+              await saveTasmeeAudio(
+                sessionId,
+                audioB64,
+                recordedAudio.mimeType,
+              );
+            }
+          } catch {
+            // Ignore background persistence errors during teardown.
+          } finally {
+            void refreshHistory();
+          }
+        })();
+      } else {
+        void refreshHistory();
+      }
     } finally {
       setIsProcessing(false);
       setProcessingStage(null);
@@ -1325,10 +1233,6 @@ export function useTasmeeSession(
       // Discard recording on cancel.
     }
     recorderRef.current = null;
-    await pipelineRef.current?.stop().catch(() => {});
-    pipelineRef.current = null;
-    vadGateRef.current?.reset();
-    vadGateRef.current = null;
     if (isTauri()) {
       consumeLastNativeAudioWav();
     }
@@ -1756,13 +1660,6 @@ export function useTasmeeSession(
     });
   }, [refreshHistory, checkModelStatus]);
 
-  useEffect(() => {
-    return () => {
-      void pipelineRef.current?.stop().catch(() => {});
-      pipelineRef.current = null;
-    };
-  }, []);
-
   return {
     modelStatus,
     downloadProgress,
@@ -1925,12 +1822,106 @@ function buildSummaryAyahs(
   return Array.from(byAyah.values());
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+let nextEvalWorkerReqId = 1;
+
+async function evaluateTakeOffThread(
+  heads: TajweedHeads,
+  calibration: TajweedCalibration | null,
+  evalSlice: TasmeeReferenceSlice,
+  options: EvaluateTakeOptions,
+): Promise<TakeEvaluationResult> {
+  if (typeof Worker === "undefined") {
+    return evaluateTakeWithCalibration(heads, calibration, evalSlice, options);
+  }
+
+  const serializedHeads: SerializedHeadBuffer[] = [];
+  const transferables: ArrayBuffer[] = [];
+  for (const name of heads.names) {
+    const h = heads.get(name);
+    if (!h || !(h.values instanceof Float32Array)) {
+      continue;
+    }
+    const copy = new Float32Array(h.values);
+    serializedHeads.push({
+      name,
+      frames: h.frames,
+      classes: h.classes,
+      frameMs: h.frameMs,
+      values: copy,
+    });
+    transferables.push(copy.buffer);
+  }
+
+  return new Promise<TakeEvaluationResult>((resolve) => {
+    const reqId = nextEvalWorkerReqId;
+    nextEvalWorkerReqId += 1;
+    const worker = new Worker(
+      new URL("../workers/tasmee-eval.worker.ts", import.meta.url),
+      { type: "module" },
+    );
+    const cleanup = () => {
+      worker.terminate();
+    };
+    worker.onmessage = (event: MessageEvent<TasmeeEvalWorkerResponse>) => {
+      if (event.data.id !== reqId) {
+        return;
+      }
+      cleanup();
+      if (event.data.result) {
+        resolve(event.data.result);
+      } else {
+        resolve(
+          evaluateTakeWithCalibration(heads, calibration, evalSlice, options),
+        );
+      }
+    };
+    worker.onerror = () => {
+      cleanup();
+      resolve(
+        evaluateTakeWithCalibration(heads, calibration, evalSlice, options),
+      );
+    };
+    worker.postMessage(
+      {
+        id: reqId,
+        heads: serializedHeads,
+        calibrationJson: (calibration?.json as Record<string, unknown>) ?? null,
+        slice: evalSlice,
+        options,
+      },
+      transferables,
+    );
+  });
+}
+
+async function bytesToBase64Async(
+  bytes: Uint8Array,
+  mimeType: string,
+): Promise<string> {
+  if (typeof FileReader !== "undefined") {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === "string" ? reader.result : "";
+        const commaIdx = result.indexOf(",");
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+      };
+      reader.onerror = () =>
+        reject(reader.error ?? new Error("FileReader encoding failed"));
+      reader.readAsDataURL(
+        new Blob([bytes.buffer as ArrayBuffer], { type: mimeType }),
+      );
+    });
+  }
+
   const CHUNK_SIZE = 0x8000;
   let binary = "";
   for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
     const chunk = bytes.subarray(i, i + CHUNK_SIZE);
     binary += String.fromCharCode(...chunk);
+    if (i > 0 && (i / CHUNK_SIZE) % 8 === 0) {
+      await new Promise<void>((r) => setTimeout(r, 0));
+    }
   }
   return btoa(binary);
 }
