@@ -42,6 +42,7 @@ export interface TasmeeHudBarProps {
   isBacktracking?: boolean;
   isLowSnr?: boolean;
   currentAyah?: number | null;
+  sheikhQuizProgress?: { current: number; total: number } | null;
   activeDurationMs?: number;
   soundEnabled?: boolean;
   heardText: string;
@@ -78,6 +79,7 @@ export function TasmeeHudBar({
   isBacktracking = false,
   isLowSnr = false,
   currentAyah = null,
+  sheikhQuizProgress = null,
   activeDurationMs = 0,
   soundEnabled = true,
   heardText,
@@ -373,6 +375,12 @@ export function TasmeeHudBar({
               }`}
             />
             <span className="font-medium">{statusLabel}</span>
+            {sheikhQuizProgress && (
+              <span className="rounded bg-primary/15 px-2 py-0.5 text-[0.75rem] font-medium text-primary tabular-nums">
+                السؤال {toArabicNumbers(sheikhQuizProgress.current)} /{" "}
+                {toArabicNumbers(sheikhQuizProgress.total)}
+              </span>
+            )}
             {currentAyah !== null && (
               <span className="text-muted-foreground tabular-nums">
                 · آية {toArabicNumbers(currentAyah)}

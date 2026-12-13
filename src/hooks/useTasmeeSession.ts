@@ -68,8 +68,13 @@ import {
 import {
   computeFairAccuracy,
   type SessionLifecycleState,
+  type WordEvaluationRecord,
   type WordStatus,
 } from "@/lib/tasmee-state-machine";
+import {
+  generateSheikhQuestions,
+  type SheikhQuestion,
+} from "@/lib/tasmee-sheikh-quiz";
 import {
   TasmeeDefensiveTracker,
   type DefensiveTrackerSnapshot,
@@ -135,6 +140,8 @@ export interface TasmeeStartConfig {
   readonly autoHintOnSilence?: boolean;
   readonly exemptLetters?: readonly string[];
   readonly sheikhTestRevealFirstWords?: boolean;
+  readonly sheikhQuizEnabled?: boolean;
+  readonly sheikhQuestionCount?: number;
   readonly freeRecitation?: boolean;
 }
 
@@ -245,6 +252,10 @@ export function useTasmeeSession(
     [],
   );
   const [weakSpots, setWeakSpots] = useState<WeakSpotRecord[]>([]);
+  const [sheikhQuizProgress, setSheikhQuizProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
 
   const sessionRecordIdRef = useRef<number | null>(null);
   const sdkSessionRef = useRef<TajweedSession | null>(null);
@@ -276,6 +287,14 @@ export function useTasmeeSession(
   const lastHandledEventSeqRef = useRef<number>(0);
   const sliceRef = useRef<TasmeeReferenceSlice | null>(null);
   const stopSessionRef = useRef<(() => Promise<void>) | null>(null);
+  const startListeningTakeRef = useRef<
+    ((currentSlice: TasmeeReferenceSlice, config: TasmeeStartConfig) => Promise<void>) | null
+  >(null);
+  const sheikhQuestionsRef = useRef<readonly SheikhQuestion[]>([]);
+  const sheikhQuestionIdxRef = useRef<number>(0);
+  const sheikhCompletedAyahsRef = useRef<TasmeeSummaryAyah[]>([]);
+  const sheikhCompletedWordsRef = useRef<WordEvaluationRecord[]>([]);
+  const sheikhTotalWordsRef = useRef<number>(0);
 
   const refreshHistory = useCallback(async () => {
     if (!isTauri()) {
@@ -461,6 +480,10 @@ export function useTasmeeSession(
         resolveLifecycle = resolve;
       });
       let shouldAutoStop = false;
+      let nextSheikhQuestion: {
+        slice: TasmeeReferenceSlice;
+        config: TasmeeStartConfig;
+      } | null = null;
 
       try {
         const model = await getTajweedModel();
@@ -773,8 +796,65 @@ export function useTasmeeSession(
           !stopRequestedRef.current;
 
         if (canAutoContinue && finalSnap.isComplete && !config.freeRecitation) {
-          setProcessingStage("preparing_summary");
-          shouldAutoStop = true;
+          const quizQuestions = sheikhQuestionsRef.current;
+          const nextIdx = sheikhQuestionIdxRef.current + 1;
+          if (quizQuestions.length > 0 && nextIdx < quizQuestions.length) {
+            sheikhCompletedWordsRef.current.push(...finalSnap.words);
+            sheikhCompletedAyahsRef.current.push(
+              ...buildSummaryAyahs(
+                currentSlice,
+                uthmanicWordsRef.current,
+                ayahPageMapRef.current,
+                {},
+                finalSnap.wordTimings,
+                finalSnap.wordStatuses,
+              ),
+            );
+
+            sheikhQuestionIdxRef.current = nextIdx;
+            const nextQ = quizQuestions[nextIdx];
+            setSheikhQuizProgress({
+              current: nextIdx + 1,
+              total: quizQuestions.length,
+            });
+
+            const nextPreRevealed = new Set<string>(nextQ.preRevealedWordKeys);
+            const nextTracker = new TasmeeDefensiveTracker(nextQ.slice, {
+              holdOnMistake: config.holdOnMistake,
+              sensitivity: config.sensitivity,
+              detectTajweed: config.detectTajweed,
+              exemptLetters: [...(config.exemptLetters ?? [])],
+              autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
+              autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
+              freeRecitation: false,
+              preRevealedWordKeys:
+                nextPreRevealed.size > 0 ? nextPreRevealed : undefined,
+            });
+
+            defensiveTrackerRef.current = nextTracker;
+            stateMachineRef.current = nextTracker.getStateMachine();
+            sliceRef.current = nextQ.slice;
+            setSlice(nextQ.slice);
+            applyDefensiveSnapshot(nextTracker.snapshot());
+
+            const nextPage =
+              ayahPageMapRef.current.get(
+                `${nextQ.startAyah.surah}:${nextQ.startAyah.ayah}`,
+              ) ??
+              SURAHS[nextQ.startAyah.surah - 1]?.startPage ??
+              1;
+            lastFollowedPageRef.current = nextPage;
+            onJumpToAyah({
+              surah: nextQ.startAyah.surah,
+              ayah: nextQ.startAyah.ayah,
+              page: nextPage,
+              wordNumber: 1,
+            });
+            nextSheikhQuestion = { slice: nextQ.slice, config };
+          } else {
+            setProcessingStage("preparing_summary");
+            shouldAutoStop = true;
+          }
         } else {
           setIsProcessing(false);
           setProcessingStage(null);
@@ -799,11 +879,20 @@ export function useTasmeeSession(
         takeLifecyclePromiseRef.current = null;
         if (shouldAutoStop) {
           void stopSessionRef.current?.();
+        } else if (nextSheikhQuestion) {
+          void startListeningTakeRef.current?.(
+            nextSheikhQuestion.slice,
+            nextSheikhQuestion.config,
+          );
         }
       }
     },
-    [adaptDefensiveSnapshot, applyDefensiveSnapshot, transitionLifecycle],
+    [adaptDefensiveSnapshot, applyDefensiveSnapshot, onJumpToAyah, transitionLifecycle],
   );
+
+  useEffect(() => {
+    startListeningTakeRef.current = startListeningTake;
+  }, [startListeningTake]);
 
   const startSession = useCallback(
     async (config: TasmeeStartConfig) => {
@@ -820,6 +909,12 @@ export function useTasmeeSession(
       ayahPageMapRef.current = new Map();
       lastFollowedPageRef.current = null;
       peeksCountRef.current = 0;
+      sheikhQuestionsRef.current = [];
+      sheikhQuestionIdxRef.current = 0;
+      sheikhCompletedAyahsRef.current = [];
+      sheikhCompletedWordsRef.current = [];
+      sheikhTotalWordsRef.current = 0;
+      setSheikhQuizProgress(null);
 
       try {
         const model = await getTajweedModel();
@@ -859,8 +954,39 @@ export function useTasmeeSession(
           }
         }
 
+        let activeSlice = loadedSlice;
+        let effectiveFreeRecitation = config.freeRecitation;
         const preRevealedWordKeys = new Set<string>();
-        if (
+        let jumpTargetAyah: { surah: number; ayah: number } = {
+          surah: config.startSurah,
+          ayah: config.startAyah,
+        };
+
+        if (config.mode === "testing_sheikh" && config.sheikhQuizEnabled) {
+          const weakAyahKeys = new Set(
+            weakSpots.map((spot) => `${spot.surah}:${spot.ayah}`),
+          );
+          const plan = generateSheikhQuestions(loadedSlice, {
+            questionCount: config.sheikhQuestionCount,
+            revealFirstWords: config.sheikhTestRevealFirstWords !== false,
+            weakAyahKeys,
+          });
+          if (plan.questions.length > 0) {
+            sheikhQuestionsRef.current = plan.questions;
+            sheikhQuestionIdxRef.current = 0;
+            sheikhTotalWordsRef.current = plan.questions.reduce(
+              (sum, q) => sum + q.slice.words.length,
+              0,
+            );
+            setSheikhQuizProgress({ current: 1, total: plan.questions.length });
+            activeSlice = plan.questions[0].slice;
+            effectiveFreeRecitation = false;
+            for (const wk of plan.questions[0].preRevealedWordKeys) {
+              preRevealedWordKeys.add(wk);
+            }
+            jumpTargetAyah = plan.questions[0].startAyah;
+          }
+        } else if (
           config.mode === "testing_sheikh" &&
           config.sheikhTestRevealFirstWords !== false
         ) {
@@ -875,14 +1001,14 @@ export function useTasmeeSession(
           }
         }
 
-        const tracker = new TasmeeDefensiveTracker(loadedSlice, {
+        const tracker = new TasmeeDefensiveTracker(activeSlice, {
           holdOnMistake: config.holdOnMistake,
           sensitivity: config.sensitivity,
           detectTajweed: config.detectTajweed,
           exemptLetters: [...(config.exemptLetters ?? [])],
           autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
           autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
-          freeRecitation: config.freeRecitation,
+          freeRecitation: effectiveFreeRecitation,
           preRevealedWordKeys:
             preRevealedWordKeys.size > 0 ? preRevealedWordKeys : undefined,
         });
@@ -890,7 +1016,7 @@ export function useTasmeeSession(
         defensiveTrackerRef.current = tracker;
         stateMachineRef.current = tracker.getStateMachine();
         transitionLifecycle("initializing_mic");
-        sliceRef.current = loadedSlice;
+        sliceRef.current = activeSlice;
         sessionStartedAtRef.current = Date.now();
         setSessionStartedAtMs(sessionStartedAtRef.current);
         soundEnabledRef.current = config.soundEnabled;
@@ -917,22 +1043,27 @@ export function useTasmeeSession(
           config.endPage;
         const resolvedConfig: TasmeeStartConfig = {
           ...config,
+          freeRecitation: effectiveFreeRecitation,
           startPage: resolvedStartPage,
           endPage: resolvedEndPage,
         };
 
-        setSlice(loadedSlice);
+        setSlice(activeSlice);
         setActiveConfig(resolvedConfig);
         lastConfigRef.current = resolvedConfig;
         applyDefensiveSnapshot(tracker.snapshot());
         setIsActive(true);
 
-        lastFollowedPageRef.current = resolvedStartPage;
-        if (!config.freeRecitation) {
+        const jumpPage =
+          ayahPageMapRef.current.get(
+            `${jumpTargetAyah.surah}:${jumpTargetAyah.ayah}`,
+          ) ?? resolvedStartPage;
+        lastFollowedPageRef.current = jumpPage;
+        if (!effectiveFreeRecitation) {
           onJumpToAyah({
-            surah: config.startSurah,
-            ayah: config.startAyah,
-            page: resolvedStartPage,
+            surah: jumpTargetAyah.surah,
+            ayah: jumpTargetAyah.ayah,
+            page: jumpPage,
             wordNumber: 1,
           });
         }
@@ -962,14 +1093,14 @@ export function useTasmeeSession(
           sessionRecordIdRef.current = null;
         }
 
-        void startListeningTake(loadedSlice, resolvedConfig);
+        void startListeningTake(activeSlice, resolvedConfig);
       } catch (error: unknown) {
         setSessionError(mapTajweedErrorToArabic(error));
         setIsActive(false);
         setIsListening(false);
       }
     },
-    [onJumpToAyah, startListeningTake, transitionLifecycle, applyDefensiveSnapshot],
+    [onJumpToAyah, startListeningTake, transitionLifecycle, applyDefensiveSnapshot, weakSpots],
   );
 
   useEffect(() => {
@@ -1133,8 +1264,6 @@ export function useTasmeeSession(
       const currentSlice = sliceRef.current ?? slice;
       const snap = defensiveTrackerRef.current?.snapshot();
       const wordTimings = snap?.wordTimings ?? {};
-      const wordsRecited = snap?.cursorWordIndex ?? 0;
-      const totalWords = currentSlice?.words.length ?? 0;
       const sessionId = sessionRecordIdRef.current;
 
       const enrichedFlags: TasmeeFlagItem[] = flagsRef.current.map((flag) => {
@@ -1149,8 +1278,30 @@ export function useTasmeeSession(
         };
       });
 
-      const accuracySummary = snap
-        ? computeFairAccuracy(snap.words)
+      const isSheikhQuiz = sheikhQuestionsRef.current.length > 0;
+      const currentAyahs = buildSummaryAyahs(
+        currentSlice,
+        uthmanicWordsRef.current,
+        ayahPageMapRef.current,
+        {},
+        wordTimings,
+        snap?.wordStatuses ?? {},
+      );
+      const allAyahs = isSheikhQuiz
+        ? [...sheikhCompletedAyahsRef.current, ...currentAyahs]
+        : currentAyahs;
+      const allWordRecords = isSheikhQuiz
+        ? [...sheikhCompletedWordsRef.current, ...(snap?.words ?? [])]
+        : (snap?.words ?? []);
+      const totalWords = isSheikhQuiz
+        ? sheikhTotalWordsRef.current
+        : (currentSlice?.words.length ?? 0);
+      const wordsRecited = isSheikhQuiz
+        ? allWordRecords.filter((w) => w.status !== "hidden").length
+        : (snap?.cursorWordIndex ?? 0);
+
+      const accuracySummary = allWordRecords.length > 0
+        ? computeFairAccuracy(allWordRecords)
         : null;
       const summaryObj: TasmeeSessionSummary = {
         sessionId,
@@ -1162,14 +1313,7 @@ export function useTasmeeSession(
         skippedCount: accuracySummary?.skippedCount ?? 0,
         accuracyPercent: accuracySummary?.accuracyPercent ?? 100,
         flags: enrichedFlags,
-        ayahs: buildSummaryAyahs(
-          currentSlice,
-          uthmanicWordsRef.current,
-          ayahPageMapRef.current,
-          {},
-          wordTimings,
-          snap?.wordStatuses ?? {},
-        ),
+        ayahs: allAyahs,
         audioUrl: recordedAudio?.blobUrl ?? null,
         audioMimeType: recordedAudio?.mimeType ?? null,
       };
@@ -1195,6 +1339,12 @@ export function useTasmeeSession(
       defensiveTrackerRef.current = null;
       stateMachineRef.current = null;
       sliceRef.current = null;
+      sheikhQuestionsRef.current = [];
+      sheikhQuestionIdxRef.current = 0;
+      sheikhCompletedAyahsRef.current = [];
+      sheikhCompletedWordsRef.current = [];
+      sheikhTotalWordsRef.current = 0;
+      setSheikhQuizProgress(null);
 
       if (isTauri() && sessionId !== null) {
         void (async () => {
@@ -1292,6 +1442,12 @@ export function useTasmeeSession(
     sessionStartedAtRef.current = 0;
     setSlice(null);
     sliceRef.current = null;
+    sheikhQuestionsRef.current = [];
+    sheikhQuestionIdxRef.current = 0;
+    sheikhCompletedAyahsRef.current = [];
+    sheikhCompletedWordsRef.current = [];
+    sheikhTotalWordsRef.current = 0;
+    setSheikhQuizProgress(null);
     setActiveConfig(null);
     setTempUnmaskedAyahKey(null);
     defensiveTrackerRef.current = null;
@@ -1736,6 +1892,7 @@ export function useTasmeeSession(
     startFocusedRetest,
     enableUnverifiedChecksNow,
     dismissFlag,
+    sheikhQuizProgress,
     canvasOverlay,
   };
 }

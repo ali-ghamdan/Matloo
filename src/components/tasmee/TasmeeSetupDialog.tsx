@@ -119,6 +119,8 @@ export function TasmeeSetupDialog({
   const [autoHintOnSilence, setAutoHintOnSilence] = useState<boolean>(true);
   const [sheikhRevealFirstWords, setSheikhRevealFirstWords] =
     useState<boolean>(true);
+  const [sheikhQuizEnabled, setSheikhQuizEnabled] = useState<boolean>(true);
+  const [sheikhQuestionCount, setSheikhQuestionCount] = useState<number>(5);
   const [detectTajweed, setDetectTajweed] = useState<boolean>(false);
   const [includeUnverifiedChecks, setIncludeUnverifiedChecks] =
     useState<boolean>(false);
@@ -348,6 +350,10 @@ export function TasmeeSetupDialog({
         exemptLetters,
         sheikhTestRevealFirstWords:
           mode === "testing_sheikh" ? sheikhRevealFirstWords : false,
+        sheikhQuizEnabled:
+          mode === "testing_sheikh" ? sheikhQuizEnabled : false,
+        sheikhQuestionCount:
+          mode === "testing_sheikh" && sheikhQuizEnabled ? sheikhQuestionCount : undefined,
       });
       onOpenChange(false);
     } catch (err) {
@@ -689,17 +695,50 @@ export function TasmeeSetupDialog({
                       </label>
                     )}
                     {mode === "testing_sheikh" && (
-                      <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
-                        <span>كشف أول كلمتين من كل آية</span>
-                        <input
-                          type="checkbox"
-                          checked={sheikhRevealFirstWords}
-                          onChange={(e) =>
-                            setSheikhRevealFirstWords(e.target.checked)
-                          }
-                          className="size-4 accent-primary"
-                        />
-                      </label>
+                      <>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>اختبار المقاطع المتفرقة (آيتان لكل موضع)</span>
+                          <input
+                            type="checkbox"
+                            checked={sheikhQuizEnabled}
+                            onChange={(e) =>
+                              setSheikhQuizEnabled(e.target.checked)
+                            }
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                        {sheikhQuizEnabled && (
+                          <label className="flex items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                            <span>عدد الأسئلة (٤–١٠)</span>
+                            <Input
+                              type="number"
+                              min={4}
+                              max={10}
+                              value={sheikhQuestionCount}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                if (Number.isFinite(val)) {
+                                  setSheikhQuestionCount(
+                                    Math.min(10, Math.max(4, Math.round(val))),
+                                  );
+                                }
+                              }}
+                              className="h-7 w-16 text-center tabular-nums"
+                            />
+                          </label>
+                        )}
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>كشف أول كلمتين من كل {sheikhQuizEnabled ? "سؤال" : "آية"}</span>
+                          <input
+                            type="checkbox"
+                            checked={sheikhRevealFirstWords}
+                            onChange={(e) =>
+                              setSheikhRevealFirstWords(e.target.checked)
+                            }
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                      </>
                     )}
                     <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
                       <span>تفعيل فحص القلقلة (تجريبي)</span>

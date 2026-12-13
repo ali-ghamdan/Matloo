@@ -1220,6 +1220,7 @@ function App() {
               isStarting={tasmee.isStarting}
               isListening={tasmee.isListening}
               isCalibratingNoise={tasmee.isCalibrating}
+              sheikhQuizProgress={tasmee.sheikhQuizProgress}
               isBacktracking={tasmee.isBacktracking}
               isLowSnr={tasmee.isLowSnr}
               currentAyah={
