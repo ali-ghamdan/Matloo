@@ -16,10 +16,12 @@ import {
 } from "./tasmee-ctc.ts";
 import {
   TasmeeStreamTracker,
+  evaluateSnrWindowMap,
   evaluateTakeWithCalibration,
   generateWindowAlternatives,
   inspectCalibrationContext,
 } from "./tasmee-feedback.ts";
+import type { WindowSnrSummary } from "./tasmee-vad.ts";
 import {
   buildAyahReferenceEntries,
   sliceReferenceByWordRange,
@@ -891,4 +893,203 @@ test("computeLetterHighlightRanges returns valid non-overlapping code-point rang
   );
   assert.ok(siteRanges.length >= 1);
   assert.equal(siteRanges[0].status, "warning");
+});
+
+test("evaluateTakeWithCalibration tags cons_sub flag with SNR uncertainty from timing alignment", () => {
+  const classes = 38;
+  const frames = 12;
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31, 1, 5, 32],
+    [0, 0, 0, 1, 1],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const peaks = [
+    { frame: 2, tokenId: 4, boost: 7.0 },
+    { frame: 4, tokenId: 31, boost: 7.0 },
+    { frame: 7, tokenId: 5, boost: 7.0 },
+    { frame: 9, tokenId: 32, boost: 7.0 },
+  ];
+  const logProbs = makeUniformLogProbs(frames, classes, peaks);
+  const timingProbs = makeUniformLogProbs(frames, classes, [
+    { frame: 1, tokenId: 3, boost: 6 },
+    { frame: 3, tokenId: 31, boost: 6 },
+    { frame: 5, tokenId: 5, boost: 6 },
+    { frame: 7, tokenId: 32, boost: 6 },
+  ]);
+
+  const heads = makeMockHeads({
+    log_probs: {
+      name: "log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+    inter1_log_probs: {
+      name: "inter1_log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+    timing_log_probs: {
+      name: "timing_log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: timingProbs,
+    },
+  });
+
+  const calibration = makeMockCalibration(
+    {
+      fusion: { a: { default: 0.6 }, clip: [-30, 30] },
+      sites: {
+        cons_sub: { status: "validated" },
+        vowel_sub: { status: "validated" },
+        short_to_long: { status: "off" },
+      },
+    },
+    { "cons_sub:strict": 1.0, "vowel_sub:strict": 1.0 },
+  );
+
+  const noisyWindow: WindowSnrSummary = {
+    startMs: 0,
+    endMs: 1000,
+    sampleCount: 10,
+    speechFrameRatio: 0.1,
+    meanSnrDb: 3,
+    minSnrDb: 1,
+    uncertain: true,
+  };
+  const cleanWindow: WindowSnrSummary = {
+    startMs: 0,
+    endMs: 1000,
+    sampleCount: 10,
+    speechFrameRatio: 1,
+    meanSnrDb: 25,
+    minSnrDb: 20,
+    uncertain: false,
+  };
+
+  const noisy = evaluateTakeWithCalibration(heads, calibration, slice, {
+    contextName: "c16_l64",
+    preset: "strict",
+    snrWindows: [noisyWindow],
+  });
+  assert.equal(noisy.flags.length, 1);
+  assert.equal(noisy.flags[0].ruleClass, "cons_sub");
+  assert.equal(noisy.flags[0].isUncertain, true);
+  assert.equal(noisy.flags[0].snrDb, 3);
+  assert.equal(noisy.flags[0].severity, "amber");
+  assert.equal(typeof noisy.flags[0].startMs, "number");
+  assert.equal(typeof noisy.flags[0].endMs, "number");
+
+  const clean = evaluateTakeWithCalibration(heads, calibration, slice, {
+    contextName: "c16_l64",
+    preset: "strict",
+    snrWindows: [cleanWindow],
+  });
+  assert.equal(clean.flags.length, 1);
+  assert.equal(clean.flags[0].severity, "red");
+  assert.equal(clean.flags[0].isUncertain, undefined);
+  assert.equal(clean.flags[0].snrDb, 25);
+  assert.equal(typeof clean.flags[0].startMs, "number");
+});
+
+test("evaluateTakeWithCalibration falls back to options.wordTimings for SNR tagging without timing head", () => {
+  const classes = 38;
+  const frames = 12;
+  const { units, words } = buildAyahReferenceEntries(
+    1,
+    1,
+    [3, 31, 1, 5, 32],
+    [0, 0, 0, 1, 1],
+    0,
+    0,
+  );
+  const slice: TasmeeReferenceSlice = {
+    range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 1 },
+    ayahs: [{ surah: 1, ayah: 1 }],
+    units,
+    words,
+  };
+
+  const peaks = [
+    { frame: 2, tokenId: 4, boost: 7.0 },
+    { frame: 4, tokenId: 31, boost: 7.0 },
+    { frame: 7, tokenId: 5, boost: 7.0 },
+    { frame: 9, tokenId: 32, boost: 7.0 },
+  ];
+  const logProbs = makeUniformLogProbs(frames, classes, peaks);
+  const heads = makeMockHeads({
+    log_probs: {
+      name: "log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+    inter1_log_probs: {
+      name: "inter1_log_probs",
+      kind: "ctc",
+      frameMs: 40,
+      frames,
+      classes,
+      values: logProbs,
+    },
+  });
+  const calibration = makeMockCalibration(
+    {
+      fusion: { a: { default: 0.6 }, clip: [-30, 30] },
+      sites: {
+        cons_sub: { status: "validated" },
+        vowel_sub: { status: "validated" },
+        short_to_long: { status: "off" },
+      },
+    },
+    { "cons_sub:strict": 1.0, "vowel_sub:strict": 1.0 },
+  );
+
+  const noisyWindow: WindowSnrSummary = {
+    startMs: 0,
+    endMs: 1000,
+    sampleCount: 10,
+    speechFrameRatio: 0.1,
+    meanSnrDb: 4,
+    minSnrDb: 2,
+    uncertain: true,
+  };
+
+  const result = evaluateTakeWithCalibration(heads, calibration, slice, {
+    contextName: "c16_l64",
+    preset: "strict",
+    snrWindows: [noisyWindow],
+    wordTimings: { "1:1:1": { startMs: 0, endMs: 200 } },
+  });
+  assert.equal(result.flags.length, 1);
+  assert.equal(result.flags[0].ruleClass, "cons_sub");
+  assert.equal(result.flags[0].isUncertain, true);
+  assert.equal(result.flags[0].snrDb, 4);
+  assert.equal(result.flags[0].severity, "amber");
+  assert.equal(result.flags[0].startMs, 0);
+  assert.equal(result.flags[0].endMs, 200);
+
+  // Direct helper checks: no windows / no span -> not uncertain.
+  assert.equal(evaluateSnrWindowMap(undefined, { startMs: 0, endMs: 10 }).isUncertain, false);
+  assert.equal(evaluateSnrWindowMap([noisyWindow], undefined).isUncertain, false);
 });

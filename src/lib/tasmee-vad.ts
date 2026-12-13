@@ -410,6 +410,24 @@ export class TasmeeVadGate {
     };
   }
 
+  exportSnrWindows(bucketMs = 1000): WindowSnrSummary[] {
+    if (this.snrHistory.length === 0) {
+      return [];
+    }
+    const stepMs = Math.max(100, bucketMs);
+    const minStart = this.snrHistory[0].startMs;
+    const maxEnd = this.snrHistory[this.snrHistory.length - 1].endMs;
+    const windows: WindowSnrSummary[] = [];
+
+    for (let t = minStart; t <= maxEnd; t += stepMs) {
+      const summary = this.evaluateWindowSnr(t, Math.min(maxEnd, t + stepMs));
+      if (summary.sampleCount > 0) {
+        windows.push(summary);
+      }
+    }
+    return windows;
+  }
+
   private pushPreRoll(frame: Float32Array): void {
     if (this.preRollSamples <= 0 || frame.length === 0) {
       return;

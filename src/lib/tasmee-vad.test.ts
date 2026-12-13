@@ -149,4 +149,38 @@ describe("tasmee-vad", () => {
     assert.equal(vad.getSnapshot().phase, "calibrating_noise");
     assert.equal(vad.getSnapshot().elapsedMs, 0);
   });
+
+  it("exports time-ordered SNR windows distinguishing clean speech from noisy frames", () => {
+    const vad = new TasmeeVadGate({ calibrationMs: 100 });
+    const frameSize = 320; // 20ms frames at 16kHz
+
+    // Calibration 0..100ms at low amplitude.
+    for (let i = 0; i < 5; i += 1) {
+      vad.processFrame(makeToneFrame(frameSize, 0.005, 180));
+    }
+    // Clean loud speech 100..300ms.
+    for (let i = 0; i < 10; i += 1) {
+      vad.processFrame(makeToneFrame(frameSize, 0.2, 200));
+    }
+    // Noisy near-floor frames 300..600ms.
+    for (let i = 0; i < 15; i += 1) {
+      vad.processFrame(makeAlternatingNoiseFrame(frameSize, 0.006));
+    }
+
+    const windows = vad.exportSnrWindows(100);
+    assert.ok(windows.length >= 4);
+    for (let i = 1; i < windows.length; i += 1) {
+      assert.ok(windows[i].startMs >= windows[i - 1].startMs);
+    }
+
+    const clean = windows.find((w) => w.startMs === 100);
+    assert.ok(clean);
+    assert.equal(clean.uncertain, false);
+    assert.ok(clean.meanSnrDb > 20);
+    assert.ok(clean.speechFrameRatio > 0.9);
+
+    const noisy = windows.find((w) => w.startMs === 400);
+    assert.ok(noisy);
+    assert.equal(noisy.uncertain, true);
+  });
 });

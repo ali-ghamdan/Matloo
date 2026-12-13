@@ -82,6 +82,10 @@ import {
 import {
   filterPostTakeFlagsWithHafsRules,
 } from "@/lib/tasmee-hafs-rules";
+import {
+  TasmeeVadGate,
+  type WindowSnrSummary,
+} from "@/lib/tasmee-vad";
 import type { TasmeeRetestMistakesPayload } from "@/components/tasmee/TasmeeSummaryDialog";
 import type {
   SerializedHeadBuffer,
@@ -268,6 +272,7 @@ export function useTasmeeSession(
   const lastAudioActivityAtRef = useRef<number>(0);
   const lastSnrDbRef = useRef<number | null>(null);
   const isLowSnrRef = useRef<boolean>(false);
+  const vadGateRef = useRef<TasmeeVadGate | null>(null);
   const soundEnabledRef = useRef<boolean>(true);
   const lastSpeechDetectedRef = useRef<boolean>(false);
   const flagsRef = useRef<TasmeeFlagItem[]>([]);
@@ -503,6 +508,8 @@ export function useTasmeeSession(
             autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
             autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
             freeRecitation: config.freeRecitation,
+            evaluateWindowSnr: (startMs, endMs) =>
+              evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
           });
           defensiveTrackerRef.current = tracker;
           stateMachineRef.current = tracker.getStateMachine();
@@ -695,6 +702,7 @@ export function useTasmeeSession(
             optInChecks.push("qalqalah");
           }
 
+          const snrWindows = vadGateRef.current?.exportSnrWindows();
           const evaluation = await evaluateTakeOffThread(
             heads,
             model.calibration,
@@ -703,6 +711,8 @@ export function useTasmeeSession(
               contextName,
               preset: config.sensitivity,
               enabledOptInChecks: optInChecks,
+              snrWindows: snrWindows && snrWindows.length > 0 ? snrWindows : undefined,
+              wordTimings: tracker.snapshot().wordTimings,
             },
           );
 
@@ -715,7 +725,10 @@ export function useTasmeeSession(
             },
           );
           const newFlags: TasmeeFlagItem[] = hafsFilteredFlags.map((f) =>
-            buildTasmeeFlagItem(f, null),
+            buildTasmeeFlagItem(f, null, {
+              isUncertain: f.isUncertain,
+              snrDb: f.snrDb,
+            }),
           );
 
           if (newFlags.length > 0) {
@@ -734,7 +747,10 @@ export function useTasmeeSession(
             if (isTauri() && activeSessionId !== null) {
               void Promise.all(
                 hafsFilteredFlags.map((f) =>
-                  persistCalibratedFlag(activeSessionId, f, config.startPage),
+                  persistCalibratedFlag(activeSessionId, f, config.startPage, {
+                    isUncertain: f.isUncertain,
+                    snrDb: f.snrDb,
+                  }),
                 ),
               ).then((persistedFlags) => {
                 const idByKey = new Map<string, number>();
@@ -827,6 +843,8 @@ export function useTasmeeSession(
               autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
               autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
               freeRecitation: false,
+              evaluateWindowSnr: (startMs, endMs) =>
+                evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
               preRevealedWordKeys:
                 nextPreRevealed.size > 0 ? nextPreRevealed : undefined,
             });
@@ -909,6 +927,10 @@ export function useTasmeeSession(
       ayahPageMapRef.current = new Map();
       lastFollowedPageRef.current = null;
       peeksCountRef.current = 0;
+      if (!vadGateRef.current) {
+        vadGateRef.current = new TasmeeVadGate();
+      }
+      vadGateRef.current.reset();
       sheikhQuestionsRef.current = [];
       sheikhQuestionIdxRef.current = 0;
       sheikhCompletedAyahsRef.current = [];
@@ -1009,6 +1031,8 @@ export function useTasmeeSession(
           autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
           autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
           freeRecitation: effectiveFreeRecitation,
+          evaluateWindowSnr: (startMs, endMs) =>
+            evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
           preRevealedWordKeys:
             preRevealedWordKeys.size > 0 ? preRevealedWordKeys : undefined,
         });
@@ -1345,6 +1369,7 @@ export function useTasmeeSession(
       sheikhCompletedWordsRef.current = [];
       sheikhTotalWordsRef.current = 0;
       setSheikhQuizProgress(null);
+      vadGateRef.current?.reset();
 
       if (isTauri() && sessionId !== null) {
         void (async () => {
@@ -1448,6 +1473,7 @@ export function useTasmeeSession(
     sheikhCompletedWordsRef.current = [];
     sheikhTotalWordsRef.current = 0;
     setSheikhQuizProgress(null);
+    vadGateRef.current?.reset();
     setActiveConfig(null);
     setTempUnmaskedAyahKey(null);
     defensiveTrackerRef.current = null;
@@ -1897,6 +1923,24 @@ export function useTasmeeSession(
   };
 }
 
+function evaluateWindowSnrFromGate(
+  gate: TasmeeVadGate | null,
+  startMs: number,
+  endMs: number,
+): WindowSnrSummary {
+  return gate
+    ? gate.evaluateWindowSnr(startMs, endMs)
+    : {
+        startMs,
+        endMs,
+        sampleCount: 0,
+        speechFrameRatio: 0,
+        meanSnrDb: 0,
+        minSnrDb: 0,
+        uncertain: false,
+      };
+}
+
 async function persistCalibratedFlag(
   sessionId: number | null,
   flag: CalibratedFlag,
@@ -1959,6 +2003,8 @@ function buildTasmeeFlagItem(
     expectedUnits: flag.expectedUnits,
     predictedUnits: flag.predictedUnits,
     siteConsonantOffset: flag.siteConsonantOffset,
+    startMs: flag.startMs,
+    endMs: flag.endMs,
     isUncertain: extras?.isUncertain,
     snrDb: extras?.snrDb ?? undefined,
   };

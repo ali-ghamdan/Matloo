@@ -27,6 +27,7 @@ import {
   SpeakingRateTracker,
   evaluateRelativeDuration,
 } from "./tasmee-speaking-rate.ts";
+import type { WindowSnrSummary } from "./tasmee-vad.ts";
 
 export type CalibrationPreset =
   | "strict"
@@ -67,6 +68,10 @@ export interface CalibratedFlag {
   readonly expectedUnits: readonly number[];
   readonly predictedUnits: readonly number[];
   readonly siteConsonantOffset?: number;
+  readonly startMs?: number;
+  readonly endMs?: number;
+  readonly isUncertain?: boolean;
+  readonly snrDb?: number;
 }
 
 export interface EvaluateTakeOptions {
@@ -78,6 +83,10 @@ export interface EvaluateTakeOptions {
   readonly contextName: string;
   /** Opt-in checks for `experimental` or `unverified` classes (e.g. `["qalqalah"]`). */
   readonly enabledOptInChecks?: readonly string[];
+  /** Time-indexed SNR summaries from the take for post-take uncertainty tagging. */
+  readonly snrWindows?: readonly WindowSnrSummary[];
+  /** Optional live word timing spans used when `timing_log_probs` is unavailable. */
+  readonly wordTimings?: Readonly<Record<string, WordTimingSpan>>;
 }
 
 export interface TakeEvaluationResult {
@@ -291,6 +300,82 @@ function incrementCounter(map: Record<string, number>, key: string): void {
  * Returns `evaluated: false` with zero flags when `calibration` is `null` or
  * required heads are missing (per spec: never substitute invented thresholds).
  */
+function resolveUnitRangeMs(
+  timingSpans: readonly { startFrame: number; endFrame: number; length: number }[] | null,
+  startUnitIndex: number,
+  endUnitIndex: number,
+  frameMs: number,
+  fallbackTiming?: WordTimingSpan,
+): WordTimingSpan | undefined {
+  if (timingSpans) {
+    let minStart = Number.POSITIVE_INFINITY;
+    let maxEnd = -1;
+    for (let idx = startUnitIndex; idx < endUnitIndex; idx += 1) {
+      const span = timingSpans[idx];
+      if (!span || span.length === 0) {
+        continue;
+      }
+      if (span.startFrame < minStart) {
+        minStart = span.startFrame;
+      }
+      if (span.endFrame > maxEnd) {
+        maxEnd = span.endFrame;
+      }
+    }
+    if (Number.isFinite(minStart) && maxEnd >= minStart) {
+      return {
+        startMs: minStart * frameMs,
+        endMs: (maxEnd + 1) * frameMs,
+      };
+    }
+  }
+  return fallbackTiming;
+}
+
+export function evaluateSnrWindowMap(
+  snrWindows: readonly WindowSnrSummary[] | undefined,
+  span?: WordTimingSpan,
+): { readonly isUncertain: boolean; readonly snrDb?: number } {
+  if (!snrWindows || snrWindows.length === 0 || !span) {
+    return { isUncertain: false };
+  }
+  const normalizedStart = Math.min(span.startMs, span.endMs);
+  const normalizedEnd = Math.max(span.startMs, span.endMs);
+
+  let totalSamples = 0;
+  let weightedSnrSum = 0;
+  let weightedSpeechSum = 0;
+  let anyUncertain = false;
+
+  for (let i = 0; i < snrWindows.length; i += 1) {
+    const w = snrWindows[i];
+    if (
+      w.sampleCount <= 0 ||
+      w.endMs < normalizedStart ||
+      w.startMs > normalizedEnd
+    ) {
+      continue;
+    }
+    totalSamples += w.sampleCount;
+    weightedSnrSum += w.meanSnrDb * w.sampleCount;
+    weightedSpeechSum += w.speechFrameRatio * w.sampleCount;
+    if (w.uncertain) {
+      anyUncertain = true;
+    }
+  }
+
+  if (totalSamples === 0) {
+    return { isUncertain: false };
+  }
+
+  const meanSnrDb = weightedSnrSum / totalSamples;
+  const speechFrameRatio = weightedSpeechSum / totalSamples;
+  return {
+    isUncertain: anyUncertain || speechFrameRatio < 0.25,
+    snrDb: meanSnrDb,
+  };
+}
+
 export function evaluateTakeWithCalibration(
   heads: TajweedHeads,
   calibration: TajweedCalibration | null,
@@ -354,6 +439,7 @@ export function evaluateTakeWithCalibration(
         unitWordIndices,
       )
     : null;
+  const timingFrameMs = timingHead && timingHead.frameMs > 0 ? timingHead.frameMs : 20;
 
   const rateTracker = new SpeakingRateTracker();
   if (timingHead && timingSpans) {
@@ -473,6 +559,26 @@ export function evaluateTakeWithCalibration(
     }
 
     if (winningFlag) {
+      const siteWord = slice.words[unit.rangeWordIndex];
+      const span = resolveUnitRangeMs(
+        timingSpans,
+        i,
+        windowEnd,
+        timingFrameMs,
+        siteWord ? options.wordTimings?.[siteWord.wordKey] : undefined,
+      );
+      const snrCheck = evaluateSnrWindowMap(options.snrWindows, span);
+      winningFlag = {
+        ...winningFlag,
+        severity: snrCheck.isUncertain ? "amber" : winningFlag.severity,
+        startMs: span?.startMs,
+        endMs: span?.endMs,
+        isUncertain: snrCheck.isUncertain || undefined,
+        snrDb: snrCheck.snrDb,
+      };
+    }
+
+    if (winningFlag) {
       incrementCounter(flaggedCountByRule, winningFlag.ruleClass);
       flags.push(winningFlag);
     }
@@ -530,6 +636,11 @@ export function evaluateTakeWithCalibration(
         incrementCounter(checkedCountByRule, "qalqalah");
         if (pBurst < tau) {
           incrementCounter(flaggedCountByRule, "qalqalah");
+          const timeSpan = {
+            startMs: span.startFrame * timingFrameMs,
+            endMs: (span.endFrame + 1) * timingFrameMs,
+          };
+          const snrCheck = evaluateSnrWindowMap(options.snrWindows, timeSpan);
           const word = slice.words[unit.rangeWordIndex];
     const siteConsonantOffset = computeConsonantOffsetInWord(word, i);
           flags.push({
@@ -547,6 +658,10 @@ export function evaluateTakeWithCalibration(
             expectedUnits: [unit.tokenId],
             predictedUnits: [],
             siteConsonantOffset,
+            startMs: timeSpan.startMs,
+            endMs: timeSpan.endMs,
+            isUncertain: snrCheck.isUncertain || undefined,
+            snrDb: snrCheck.snrDb,
           });
         }
       }
@@ -587,6 +702,14 @@ export function evaluateTakeWithCalibration(
         incrementCounter(checkedCountByRule, "word");
         if (bestFused >= effectiveTau) {
           incrementCounter(flaggedCountByRule, "word");
+          const timeSpan = resolveUnitRangeMs(
+            timingSpans,
+            word.unitStart,
+            word.unitEnd,
+            timingFrameMs,
+            options.wordTimings?.[word.wordKey],
+          );
+          const snrCheck = evaluateSnrWindowMap(options.snrWindows, timeSpan);
           flags.push({
             kind: "word",
             wordKey: word.wordKey,
@@ -598,9 +721,13 @@ export function evaluateTakeWithCalibration(
             status: wordStatus,
             score: bestFused,
             threshold: effectiveTau,
-            severity: "red",
+            severity: snrCheck.isUncertain ? "amber" : "red",
             expectedUnits: word.tokenIds,
             predictedUnits: bestReplacement,
+            startMs: timeSpan?.startMs,
+            endMs: timeSpan?.endMs,
+            isUncertain: snrCheck.isUncertain || undefined,
+            snrDb: snrCheck.snrDb,
           });
         }
       }
