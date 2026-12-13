@@ -691,14 +691,8 @@ export function useTasmeeSession(
               exemptLetters: config.exemptLetters ?? [],
             },
           );
-          const newFlags = await Promise.all(
-            hafsFilteredFlags.map((f) =>
-              persistCalibratedFlag(
-                sessionRecordIdRef.current,
-                f,
-                config.startPage,
-              ),
-            ),
+          const newFlags: TasmeeFlagItem[] = hafsFilteredFlags.map((f) =>
+            buildTasmeeFlagItem(f, null),
           );
 
           if (newFlags.length > 0) {
@@ -713,6 +707,36 @@ export function useTasmeeSession(
               flagsRef.current = next;
               return next;
             });
+            const activeSessionId = sessionRecordIdRef.current;
+            if (isTauri() && activeSessionId !== null) {
+              void Promise.all(
+                hafsFilteredFlags.map((f) =>
+                  persistCalibratedFlag(activeSessionId, f, config.startPage),
+                ),
+              ).then((persistedFlags) => {
+                const idByKey = new Map<string, number>();
+                for (const item of persistedFlags) {
+                  if (item.eventId !== null) {
+                    idByKey.set(`${item.wordKey}::${item.ruleClass}`, item.eventId);
+                  }
+                }
+                if (idByKey.size === 0) {
+                  return;
+                }
+                const patchList = (list: readonly TasmeeFlagItem[]) =>
+                  list.map((item) => {
+                    const id = idByKey.get(`${item.wordKey}::${item.ruleClass}`);
+                    return id !== undefined && item.eventId === null
+                      ? { ...item, eventId: id }
+                      : item;
+                  });
+                flagsRef.current = patchList(flagsRef.current);
+                setFlags((prev) => patchList(prev));
+                setSummary((prev) =>
+                  prev ? { ...prev, flags: patchList(prev.flags) } : prev,
+                );
+              });
+            }
           }
 
           if (evalSlice.ayahs.length > 0) {
@@ -1097,7 +1121,7 @@ export function useTasmeeSession(
             bytes: nativeWav,
             mimeType: "audio/wav",
             blobUrl: URL.createObjectURL(
-              new Blob([nativeWav.buffer as ArrayBuffer], { type: "audio/wav" }),
+              new Blob([new Uint8Array(nativeWav)], { type: "audio/wav" }),
             ),
           }
         : await (recorderRef.current?.stop() ?? Promise.resolve(null));
@@ -1754,6 +1778,14 @@ async function persistCalibratedFlag(
     }
   }
 
+  return buildTasmeeFlagItem(flag, eventId, extras);
+}
+
+function buildTasmeeFlagItem(
+  flag: CalibratedFlag,
+  eventId: number | null,
+  extras?: { readonly isUncertain?: boolean; readonly snrDb?: number | null },
+): TasmeeFlagItem {
   return {
     eventId,
     wordKey: flag.wordKey,
@@ -1769,7 +1801,7 @@ async function persistCalibratedFlag(
     predictedUnits: flag.predictedUnits,
     siteConsonantOffset: flag.siteConsonantOffset,
     isUncertain: extras?.isUncertain,
-    snrDb: extras?.snrDb,
+    snrDb: extras?.snrDb ?? undefined,
   };
 }
 
@@ -1909,7 +1941,7 @@ async function bytesToBase64Async(
       reader.onerror = () =>
         reject(reader.error ?? new Error("FileReader encoding failed"));
       reader.readAsDataURL(
-        new Blob([bytes.buffer as ArrayBuffer], { type: mimeType }),
+        new Blob([new Uint8Array(bytes)], { type: mimeType }),
       );
     });
   }
