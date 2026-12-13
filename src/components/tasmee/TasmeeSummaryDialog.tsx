@@ -57,6 +57,9 @@ function computeSummaryMetrics(
   summary: TasmeeSessionSummary,
   flagsByWordKey: ReadonlyMap<string, TasmeeFlagItem[]>,
 ): SummaryMetrics {
+  const selfCorrectedWeight =
+    summary.selfCorrectedWeight ??
+    (summary.mode === "testing_sheikh" ? 0.85 : 1.0);
   const weakAyahMap = new Map<
     string,
     { surah: number; ayah: number; page: number }
@@ -125,13 +128,12 @@ function computeSummaryMetrics(
             ayah: ayah.ayah,
             page: ayah.page,
           });
+        } else if (isSelfCorrected) {
+          credit += selfCorrectedWeight;
+          selfCorrectedCount += 1;
         } else {
           credit += 1;
-          if (isSelfCorrected) {
-            selfCorrectedCount += 1;
-          } else {
-            masteredCount += 1;
-          }
+          masteredCount += 1;
         }
       }
     }
@@ -186,7 +188,11 @@ function computeSummaryMetrics(
   const skipped = summary.skippedCount ?? 0;
   const selfCorrected = summary.selfCorrectedCount ?? 0;
   const peeks = Math.min(summary.peeksCount, recited);
-  const credit = Math.max(0, recited - errors - skipped - peeks * 0.5);
+  const selfCorrectedPenalty = selfCorrected * (1 - selfCorrectedWeight);
+  const credit = Math.max(
+    0,
+    recited - errors - skipped - peeks * 0.5 - selfCorrectedPenalty,
+  );
   const accuracyPercent =
     recited > 0
       ? Math.max(0, Math.min(100, Math.round((credit / recited) * 100)))
@@ -513,7 +519,7 @@ export function TasmeeSummaryDialog({
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
-            <div className="text-xs text-muted-foreground">تصحيح ذاتي</div>
+            <div className="text-xs text-muted-foreground">أخطاء صُححت ذاتياً</div>
             <div className="mt-0.5 text-lg font-bold text-emerald-400">
               {toArabicNumbers(metrics.selfCorrectedCount)}
             </div>

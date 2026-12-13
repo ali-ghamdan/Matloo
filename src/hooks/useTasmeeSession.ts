@@ -67,6 +67,7 @@ import {
 } from "@/lib/tasmee-reference";
 import {
   computeFairAccuracy,
+  getAccuracyWeightsForMode,
   type SessionLifecycleState,
   type WordEvaluationRecord,
   type WordStatus,
@@ -166,6 +167,8 @@ export interface TasmeeSummaryAyah {
 }
 
 export interface TasmeeSessionSummary {
+  readonly mode?: TasmeeMode;
+  readonly selfCorrectedWeight?: number;
   readonly sessionId: number | null;
   readonly wordsRecited: number;
   readonly totalWords: number;
@@ -508,6 +511,7 @@ export function useTasmeeSession(
             autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
             autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
             freeRecitation: config.freeRecitation,
+            accuracyWeights: getAccuracyWeightsForMode(config.mode),
             evaluateWindowSnr: (startMs, endMs) =>
               evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
           });
@@ -843,6 +847,7 @@ export function useTasmeeSession(
               autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
               autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
               freeRecitation: false,
+              accuracyWeights: getAccuracyWeightsForMode(config.mode),
               evaluateWindowSnr: (startMs, endMs) =>
                 evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
               preRevealedWordKeys:
@@ -1031,6 +1036,7 @@ export function useTasmeeSession(
           autoNudgeOnSilenceMs: config.autoHintOnSilence ? 3000 : 0,
           autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
           freeRecitation: effectiveFreeRecitation,
+          accuracyWeights: getAccuracyWeightsForMode(config.mode),
           evaluateWindowSnr: (startMs, endMs) =>
             evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
           preRevealedWordKeys:
@@ -1324,10 +1330,14 @@ export function useTasmeeSession(
         ? allWordRecords.filter((w) => w.status !== "hidden").length
         : (snap?.cursorWordIndex ?? 0);
 
+      const activeMode = lastConfigRef.current?.mode;
+      const accuracyWeights = getAccuracyWeightsForMode(activeMode);
       const accuracySummary = allWordRecords.length > 0
-        ? computeFairAccuracy(allWordRecords)
+        ? computeFairAccuracy(allWordRecords, accuracyWeights)
         : null;
       const summaryObj: TasmeeSessionSummary = {
+        mode: activeMode,
+        selfCorrectedWeight: accuracyWeights.self_corrected,
         sessionId,
         wordsRecited,
         totalWords,
@@ -1800,6 +1810,8 @@ export function useTasmeeSession(
       }
 
       const fallbackSummary: TasmeeSessionSummary = {
+        mode: review.session.mode,
+        selfCorrectedWeight: getAccuracyWeightsForMode(review.session.mode).self_corrected,
         sessionId: review.session.id,
         wordsRecited: review.session.wordsRecited,
         totalWords: review.session.wordsRecited,
@@ -1833,6 +1845,10 @@ export function useTasmeeSession(
 
       const finalSummary: TasmeeSessionSummary = {
         ...baseSummary,
+        mode: baseSummary.mode ?? review.session.mode,
+        selfCorrectedWeight:
+          baseSummary.selfCorrectedWeight ??
+          getAccuracyWeightsForMode(baseSummary.mode ?? review.session.mode).self_corrected,
         sessionId: review.session.id,
         audioUrl,
         audioMimeType: review.audioMimeType,

@@ -55,6 +55,18 @@ export const DEFAULT_ACCURACY_WEIGHTS: AccuracyWeights = {
   error: 0.0,
 };
 
+export const TESTING_SHEIKH_ACCURACY_WEIGHTS: AccuracyWeights = {
+  ...DEFAULT_ACCURACY_WEIGHTS,
+  self_corrected: 0.85,
+};
+
+export function getAccuracyWeightsForMode(mode?: string): AccuracyWeights {
+  if (mode === "testing_sheikh") {
+    return TESTING_SHEIKH_ACCURACY_WEIGHTS;
+  }
+  return DEFAULT_ACCURACY_WEIGHTS;
+}
+
 export interface AccuracySummary {
   readonly accuracyPercent: number;
   readonly totalWords: number;

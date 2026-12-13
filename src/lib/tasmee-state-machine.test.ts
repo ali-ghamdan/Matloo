@@ -2,9 +2,14 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { ReferenceWord, TasmeeReferenceSlice } from "./tasmee-reference.ts";
 import {
+  DEFAULT_ACCURACY_WEIGHTS,
+  TESTING_SHEIKH_ACCURACY_WEIGHTS,
   TasmeeStateMachine,
   canTransitionLifecycle,
   computeFairAccuracy,
+  getAccuracyWeightsForMode,
+  type WordEvaluationRecord,
+  type WordStatus,
 } from "./tasmee-state-machine.ts";
 
 function makeWord(
@@ -160,5 +165,43 @@ describe("tasmee-state-machine", () => {
     const summary = computeFairAccuracy([]);
     assert.equal(summary.accuracyPercent, 100);
     assert.equal(summary.evaluatedWords, 0);
+  });
+
+  it("weights self_corrected at 0.85 only in testing_sheikh mode", () => {
+    assert.equal(getAccuracyWeightsForMode("strict_hide"), DEFAULT_ACCURACY_WEIGHTS);
+    assert.equal(getAccuracyWeightsForMode("follow_along"), DEFAULT_ACCURACY_WEIGHTS);
+    assert.equal(getAccuracyWeightsForMode("strict_hide").self_corrected, 1.0);
+    assert.equal(getAccuracyWeightsForMode("testing_sheikh"), TESTING_SHEIKH_ACCURACY_WEIGHTS);
+    assert.equal(getAccuracyWeightsForMode("testing_sheikh").self_corrected, 0.85);
+    assert.equal(getAccuracyWeightsForMode(undefined), DEFAULT_ACCURACY_WEIGHTS);
+
+    const mkRecord = (idx: number, status: WordStatus): WordEvaluationRecord => ({
+      wordKey: `1:1:${idx + 1}`,
+      surah: 1,
+      ayah: 1,
+      wordNumber: idx + 1,
+      rangeWordIndex: idx,
+      expectedTokenIds: [2, 31],
+      status,
+      attempts: status === "self_corrected" ? 2 : 1,
+      hadPriorError: status === "self_corrected",
+    });
+    const words: WordEvaluationRecord[] = [
+      mkRecord(0, "correct"),
+      mkRecord(1, "correct"),
+      mkRecord(2, "correct"),
+      mkRecord(3, "correct"),
+      mkRecord(4, "correct"),
+      mkRecord(5, "self_corrected"),
+    ];
+
+    const training = computeFairAccuracy(words, getAccuracyWeightsForMode("strict_hide"));
+    assert.equal(training.accuracyPercent, 100);
+    assert.equal(training.selfCorrectedCount, 1);
+
+    const testing = computeFairAccuracy(words, getAccuracyWeightsForMode("testing_sheikh"));
+    // 5.85 / 6 = 97.5% -> 98%
+    assert.equal(testing.accuracyPercent, 98);
+    assert.equal(testing.selfCorrectedCount, 1);
   });
 });
