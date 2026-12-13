@@ -56,11 +56,33 @@ function mkChunk(ids: readonly number[]): TajweedChunk {
 describe("tasmee-hafs-rules", () => {
   it("couples sensitivity presets to live tracking thresholds", () => {
     const strict = getLiveThresholdsForSensitivity("strict", false);
+    const sensitive = getLiveThresholdsForSensitivity("sensitive", false);
     const verySensitive = getLiveThresholdsForSensitivity("very_sensitive", false);
+    const verySensitiveTajweed = getLiveThresholdsForSensitivity("very_sensitive", true);
     assert.ok(strict.consSimThreshold < verySensitive.consSimThreshold);
     assert.ok(strict.fullSimThreshold < verySensitive.fullSimThreshold);
     assert.equal(strict.enforceLongVowels, false);
-    assert.equal(verySensitive.enforceLongVowels, true);
+    assert.equal(sensitive.enforceLongVowels, false);
+    assert.equal(verySensitive.enforceLongVowels, false);
+    assert.equal(verySensitiveTajweed.enforceLongVowels, true);
+  });
+
+  it("keeps long-vowel enforcement isolated to detectTajweed even at very_sensitive", () => {
+    const expected = [3, 31, 4, 32, 5, 34, 6, 31, 7, 32, 8, 31, 9];
+    const heard = [3, 31, 4, 32, 5, 31, 6, 31, 7, 32, 8, 31, 9];
+
+    const memorizationVerdict = classifyWordWithHafsRules(heard, expected, {
+      sensitivity: "very_sensitive",
+      detectTajweed: false,
+    });
+    assert.equal(memorizationVerdict.verdict, "correct");
+
+    const tajweedVerdict = classifyWordWithHafsRules(heard, expected, {
+      sensitivity: "very_sensitive",
+      detectTajweed: true,
+    });
+    assert.equal(tajweedVerdict.verdict, "warning");
+    assert.equal(tajweedVerdict.ruleClass, "long_to_short");
   });
 
   it("accepts tanween mansoob pause (alif madd) at ayah end", () => {

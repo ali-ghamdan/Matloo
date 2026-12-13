@@ -129,13 +129,13 @@ export function getLiveThresholdsForSensitivity(
       return {
         consSimThreshold: 0.8,
         fullSimThreshold: 0.88,
-        enforceLongVowels: true,
+        enforceLongVowels: detectTajweed,
       };
     case "very_sensitive":
       return {
         consSimThreshold: 0.85,
         fullSimThreshold: 0.92,
-        enforceLongVowels: true,
+        enforceLongVowels: detectTajweed,
       };
   }
 }
