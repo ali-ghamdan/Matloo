@@ -143,6 +143,7 @@ const SHINE_PEAK_ALPHA = 0.42;
 const SHINE_DURATION_MS = 1800;
 const SHINE_REDUCED_DURATION_MS = 1200;
 const QIRAAT_KHILAF_RING = "#38BDF8";
+const TASMEE_CURSOR_BAND = "#3D997855";
 const TASMEE_RED_BAND = "#E0525245";
 const TASMEE_AMBER_BAND = "#D4955345";
 const TASMEE_GREEN_BAND = "#4BB58E30";
@@ -926,6 +927,28 @@ export function MushafPageCanvas({
           const activeIdx = page.findWord(parts[0], parts[1], parts[2]);
           if (activeIdx >= 0) {
             activeWordIndexOnPage = activeIdx;
+            const isActiveWordMasked =
+              tasmeeOverlay.maskStyle !== "none" &&
+              !tasmeeOverlay.revealedWordKeySet.has(
+                tasmeeOverlay.activeWordKey,
+              ) &&
+              tasmeeOverlay.tempUnmaskedAyahKey !== `${parts[0]}:${parts[1]}`;
+            if (isActiveWordMasked) {
+              page.highlight([activeIdx], {
+                mode: "band",
+                band: TASMEE_CURSOR_BAND,
+                layer: 3,
+              });
+            } else {
+              const activeHandle = page.style(
+                Sel.wordChars(activeIdx, 0, 999),
+                getAudioActiveColorForTheme(resolvedTheme),
+                { ms: 0, layer: LAYER.HIGHLIGHT },
+              );
+              if (activeHandle >= 0) {
+                audioStyleHandlesRef.current.push(activeHandle);
+              }
+            }
           }
         }
       }
@@ -1067,29 +1090,6 @@ export function MushafPageCanvas({
       }
     }
 
-    if (
-      tasmeeOverlay?.active &&
-      activeWordIndexOnPage >= 0 &&
-      tasmeeOverlay.activeWordKey
-    ) {
-      const activeParts = tasmeeOverlay.activeWordKey.split(":");
-      const activeAyahKey = `${activeParts[0]}:${activeParts[1]}`;
-      const isActiveWordVisible =
-        tasmeeOverlay.maskStyle === "none" ||
-        tasmeeOverlay.revealedWordKeySet.has(tasmeeOverlay.activeWordKey) ||
-        tasmeeOverlay.tempUnmaskedAyahKey === activeAyahKey;
-      if (isActiveWordVisible) {
-        const handle = page.style(
-          Sel.wordChars(activeWordIndexOnPage, 0, 999),
-          getAudioActiveColorForTheme(resolvedTheme),
-          { ms: 0, layer: LAYER.HIGHLIGHT },
-        );
-        if (handle >= 0) {
-          audioStyleHandlesRef.current.push(handle);
-        }
-      }
-    }
-
     page.setDefaultColor(getMushafInkHexForTheme(resolvedTheme));
     rendererRef.current.draw(page, view, dpr);
 
@@ -1140,7 +1140,9 @@ export function MushafPageCanvas({
             (Math.max(...cluster.map((c) => c.box.y1)) + 2) * dpr;
           for (const { idx, box } of cluster) {
             const isActive = idx === activeWordIndexOnPage;
-            ctx.strokeStyle = isActive ? "#4BB58E" : "rgba(75, 181, 142, 0.55)";
+            ctx.strokeStyle = isActive
+              ? getAudioActiveColorForTheme(resolvedTheme)
+              : "rgba(75, 181, 142, 0.55)";
             ctx.lineWidth = (isActive ? 2.5 : 1.75) * dpr;
             ctx.beginPath();
             ctx.moveTo((box.x0 + 2) * dpr, lineBaselineY);

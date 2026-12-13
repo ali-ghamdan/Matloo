@@ -432,4 +432,89 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.wordStatuses["1:1:2"], "correct");
     assert.equal(snap.accuracy.errorCount, 0);
   });
+
+  it("resumes from highWaterCursor without errors or skipped marks when jumping back to where the reciter stopped", () => {
+    const slice = buildSlice([
+      [3, 31, 4],
+      [5, 32, 6],
+      [7, 33, 8],
+      [9, 31, 10],
+      [11, 32, 12],
+      [13, 33, 14],
+    ]);
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    // Recite w1..w5 (cursor 5, high-water 5).
+    let snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1]),
+    );
+    assert.equal(snap.cursorWordIndex, 5);
+
+    // Backtrack to w1 (cursor 1, still backtracking).
+    snap = tracker.pushChunk(
+      mkChunk([
+        3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1,
+        3, 31, 4, 1,
+      ], false),
+    );
+    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.isBacktracking, true);
+
+    // Jump straight to w6 at the high-water frontier.
+    snap = tracker.pushChunk(
+      mkChunk([
+        3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1,
+        3, 31, 4, 1, 13, 33, 14, 1,
+      ]),
+    );
+    assert.equal(snap.cursorWordIndex, 6);
+    assert.equal(snap.isBacktracking, false);
+    assert.equal(snap.wordStatuses["1:1:6"], "correct");
+    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:3"], "correct");
+    assert.equal(snap.wordStatuses["1:1:4"], "correct");
+    assert.equal(snap.wordStatuses["1:1:5"], "correct");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.accuracy.skippedCount, 0);
+  });
+
+  it("jumps forward to an already-recited word mid-way after backtrack", () => {
+    const slice = buildSlice([
+      [3, 31, 4],
+      [5, 32, 6],
+      [7, 33, 8],
+      [9, 31, 10],
+      [11, 32, 12],
+    ]);
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1]),
+    );
+    assert.equal(tracker.snapshot().cursorWordIndex, 4);
+
+    // Backtrack to w1.
+    let snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 3, 31, 4, 1], false),
+    );
+    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.isBacktracking, true);
+
+    // Jump forward to w3 (index 2, already recited): resume there,
+    // still backtracking until the frontier is reached again.
+    snap = tracker.pushChunk(
+      mkChunk([
+        3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1,
+        3, 31, 4, 1, 7, 33, 8, 1,
+      ], false),
+    );
+    assert.equal(snap.cursorWordIndex, 3);
+    assert.equal(snap.isBacktracking, true);
+    assert.equal(snap.lastEvent?.kind, "backtrack_resync");
+    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:3"], "correct");
+    assert.equal(snap.wordStatuses["1:1:4"], "correct");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.accuracy.skippedCount, 0);
+  });
 });

@@ -357,6 +357,22 @@ export class TasmeeDefensiveTracker {
         continue;
       }
 
+      // 3. Resume forward jump to the high-water frontier (or any
+      // already-recited word in between) after backtracking.
+      const resumeHit = this.tryResumeFromHighWater(
+        cursor,
+        tail,
+        hasBoundaryAfter,
+        tokenSpans,
+        chunk.decoded.isFinal,
+      );
+      if (resumeHit === "wait") {
+        break;
+      }
+      if (resumeHit === "resumed") {
+        continue;
+      }
+
       // 4. Lookahead Smart Skip (1..3 words ahead with next-word confirmation)
       const lookaheadHit = this.tryLookaheadSkip(
         cursor,
@@ -708,6 +724,102 @@ export class TasmeeDefensiveTracker {
       attempt: 0,
     };
     return "resynced";
+  }
+
+  private tryResumeFromHighWater(
+    cursor: number,
+    tail: readonly number[],
+    hasBoundaryAfter: readonly boolean[],
+    tokenSpans: readonly { firstMs: number; lastMs: number }[],
+    isFinal: boolean,
+  ): "none" | "wait" | "resumed" {
+    if (this.highWaterCursor <= cursor) {
+      return "none";
+    }
+    const maxTarget = Math.min(
+      this.slice.words.length - 1,
+      this.highWaterCursor,
+    );
+    for (let targetIdx = maxTarget; targetIdx > cursor; targetIdx -= 1) {
+      const targetWord = this.slice.words[targetIdx];
+      if (targetIdx < this.highWaterCursor) {
+        const record = this.stateMachine.getWordRecord(targetWord.wordKey);
+        if (!record || record.status === "hidden") {
+          continue;
+        }
+      }
+      const mTarget = findBestWordCandidate(
+        tail,
+        targetWord,
+        hasBoundaryAfter,
+        this.consumedHeardCount,
+        isFinal,
+        {
+          sensitivity: this.sensitivity,
+          detectTajweed: this.detectTajweed,
+          exemptLetters: this.exemptLetters,
+          isAyahEnd: isAyahEndWord(this.slice, targetIdx),
+        },
+      );
+      if (mTarget.consSim < this.backtrackConsonantThreshold) {
+        if (
+          !isFinal &&
+          tail.length > 0 &&
+          tail.length < targetWord.tokenIds.length &&
+          tokenSimilarity(tail, targetWord.tokenIds.slice(0, tail.length)) >=
+            0.65
+        ) {
+          return "wait";
+        }
+        continue;
+      }
+      if (!mTarget.isReady) {
+        return !isFinal ? "wait" : "none";
+      }
+
+      this.consumedHeardCount += mTarget.bestL;
+      this.attemptsOnCurrentWord = 0;
+
+      if (targetIdx === this.highWaterCursor) {
+        const timing = this.recordWordTiming(
+          targetWord.wordKey,
+          tokenSpans,
+          this.consumedHeardCount - mTarget.bestL,
+          this.consumedHeardCount,
+        );
+        const verdict = mTarget.verdict === "warning" ? "warning" : "correct";
+        this.stateMachine.markWord(targetWord.wordKey, verdict, {
+          ruleClass: mTarget.ruleClass,
+          startMs: timing?.startMs,
+          endMs: timing?.endMs,
+        });
+        this.stateMachine.setCursorWordIndex(targetIdx + 1);
+        this.highWaterCursor = targetIdx + 1;
+        this.stateMachine.setBacktracking(false);
+        this.lastEvent = {
+          seq: ++this.eventSeq,
+          kind: verdict,
+          wordKey: targetWord.wordKey,
+          attempt: 0,
+          ruleClass: mTarget.ruleClass,
+          startMs: timing?.startMs,
+          endMs: timing?.endMs,
+        };
+      } else {
+        this.stateMachine.setCursorWordIndex(targetIdx + 1);
+        this.stateMachine.setBacktracking(
+          targetIdx + 1 < this.highWaterCursor,
+        );
+        this.lastEvent = {
+          seq: ++this.eventSeq,
+          kind: "backtrack_resync",
+          wordKey: targetWord.wordKey,
+          attempt: 0,
+        };
+      }
+      return "resumed";
+    }
+    return "none";
   }
 
   private tryLookaheadSkip(
