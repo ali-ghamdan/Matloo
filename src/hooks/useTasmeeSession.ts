@@ -206,8 +206,6 @@ const RULE_LABELS_AR: Readonly<Record<string, string>> = {
   skipped: "كلمة ساقطة سهواً",
   tafkheem: "ملاحظة تفخيم/ترقيق (إرشادي)",
   ghunna: "ملاحظة غنة (إرشادي)",
-  face: "ملاحظة أداء/إمالة/سكت (إرشادي)",
-  gem: "ملاحظة تشديد (إرشادي)",
 };
 
 export function getRuleLabelAr(ruleClass: string): string {

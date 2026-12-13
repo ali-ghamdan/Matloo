@@ -1108,22 +1108,24 @@ test("resolveRequestedHeads selects core heads by default and all V4 heads with 
 
   const all = resolveRequestedHeads(true);
   assert.equal(all, ALL_TAJWEED_HEADS);
-  assert.equal(all.length, 12);
-  for (const head of [
-    "attr_tafkheem",
-    "attr_ghunna",
-    "attr_qalqalah",
-    "attr_face",
-    "gem",
-    "boundary",
-    "conf",
-    "id_log_probs",
-    "inter4_log_probs",
+  assert.equal(all.length, 7);
+  assert.deepEqual([...all], [
     "log_probs",
     "inter1_log_probs",
     "timing_log_probs",
+    "attr_tafkheem",
+    "attr_ghunna",
+    "attr_qalqalah",
+    "conf",
+  ]);
+  for (const head of [
+    "id_log_probs",
+    "inter4_log_probs",
+    "attr_face",
+    "boundary",
+    "gem",
   ]) {
-    assert.ok(all.includes(head), `missing head ${head}`);
+    assert.ok(!all.includes(head), `unexpected pruned head ${head}`);
   }
 });
 

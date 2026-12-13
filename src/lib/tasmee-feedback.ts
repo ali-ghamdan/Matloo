@@ -48,15 +48,10 @@ export const CORE_TAJWEED_HEADS: readonly string[] = [
 export const ALL_TAJWEED_HEADS: readonly string[] = [
   "log_probs",
   "inter1_log_probs",
-  "inter4_log_probs",
-  "id_log_probs",
   "timing_log_probs",
-  "gem",
   "attr_tafkheem",
   "attr_ghunna",
   "attr_qalqalah",
-  "attr_face",
-  "boundary",
   "conf",
 ];
 
