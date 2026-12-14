@@ -29,6 +29,7 @@ import {
   type TasmeeProcessingStage,
 } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { formatTasmeeFlagExplanation } from "@/lib/tasmee-explanation";
 import type { TajweedUserError } from "@/lib/tajweedformer";
 
 export interface TasmeeHudBarProps {
@@ -222,40 +223,77 @@ export function TasmeeHudBar({
               </Button>
             </div>
             <div className="flex flex-col gap-1.5">
-              {inspectedFlags.map((flag) => (
-                <div
-                  key={`${flag.wordKey}::${flag.ruleClass}`}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-secondary/20 px-2.5 py-1.5"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={`size-2 shrink-0 rounded-full ${
-                        flag.severity === "red"
-                          ? "bg-destructive"
-                          : "bg-bookmark-multi"
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-medium text-foreground">
-                      {getRuleLabelAr(flag.ruleClass)}
-                    </span>
-                    {(flag.status === "unverified" ||
-                      flag.status === "experimental") && (
-                      <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
-                        غير موثّق بعد
-                      </span>
+              {inspectedFlags.map((flag) => {
+                const explanation = formatTasmeeFlagExplanation({
+                  ruleClass: flag.ruleClass,
+                  eventType: flag.eventType,
+                  expectedText: flag.expectedText,
+                  predictedText: flag.predictedText,
+                  predictedUnits: flag.predictedUnits,
+                  isUncertain: flag.isUncertain,
+                  snrDb: flag.snrDb,
+                });
+                return (
+                  <div
+                    key={`${flag.wordKey}::${flag.ruleClass}`}
+                    className="rounded-md border border-border/60 bg-secondary/20 px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`size-2 shrink-0 rounded-full ${
+                            flag.severity === "red"
+                              ? "bg-destructive"
+                              : "bg-bookmark-multi"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-medium text-foreground">
+                          {getRuleLabelAr(flag.ruleClass)}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[0.6875rem] font-medium ${
+                            explanation.category === "hifz"
+                              ? "bg-destructive/15 text-destructive"
+                              : explanation.category === "tashkeel"
+                                ? "bg-amber-500/15 text-amber-300"
+                                : "bg-teal-500/15 text-teal-300"
+                          }`}
+                        >
+                          {explanation.categoryLabelAr}
+                        </span>
+                        {(flag.status === "unverified" ||
+                          flag.status === "experimental") && (
+                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
+                            غير موثّق بعد
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onDismissFlag(flag.wordKey, flag.ruleClass)}
+                      >
+                        تجاهل
+                      </Button>
+                    </div>
+                    {explanation.comparisonLine && (
+                      <p className="mt-1 font-serif text-xs text-foreground ps-4">
+                        {explanation.comparisonLine}
+                      </p>
+                    )}
+                    <p className="mt-0.5 text-xs text-muted-foreground ps-4">
+                      {explanation.detailLine}
+                    </p>
+                    {explanation.noiseWarning && (
+                      <p className="mt-1 inline-block rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
+                        {explanation.noiseWarning}
+                      </p>
                     )}
                   </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onDismissFlag(flag.wordKey, flag.ruleClass)}
-                  >
-                    تجاهل
-                  </Button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

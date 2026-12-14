@@ -738,26 +738,63 @@ export function TasmeeSetupDialog({
                     >
                       {(
                         [
-                          { value: "strict", label: "متساهل" },
-                          { value: "balanced", label: "متوسط" },
-                          { value: "sensitive", label: "حساس" },
-                          { value: "very_sensitive", label: "حساس جداً" },
+                          {
+                            value: "strict",
+                            label: "متساهل",
+                            description:
+                              "يتسامح مع التردد البسيط وتفاوت الحركات القصيرة — أقل تنبيهات خاطئة (موصى به)",
+                          },
+                          {
+                            value: "balanced",
+                            label: "متوسط",
+                            description:
+                              "توازن بين دقة الحفظ والتجويد مع تسامح محدود في الإبدالات الخفيفة",
+                          },
+                          {
+                            value: "sensitive",
+                            label: "حساس",
+                            description:
+                              "يرصد فروق الحركات والمدود وإبدالات الحروف بدقة أعلى",
+                          },
+                          {
+                            value: "very_sensitive",
+                            label: "حساس جداً",
+                            description:
+                              "أقصى صرامة — يحاسب على أدق الفروق الصوتية والتشكيل والمدود",
+                          },
                         ] as const
                       ).map((opt) => (
                         <label
                           key={opt.value}
                           htmlFor={`tasmee-sensitivity-${opt.value}`}
-                          className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]"
+                          className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-secondary/30 px-3 py-2 text-[0.8125rem]"
                         >
                           <RadioGroupItem
                             value={opt.value}
                             id={`tasmee-sensitivity-${opt.value}`}
+                            className="mt-0.5"
                           />
-                          <span>{opt.label}</span>
+                          <span className="flex flex-col gap-0.5">
+                            <span>{opt.label}</span>
+                            <span className="text-[0.7rem] leading-snug text-muted-foreground">
+                              {opt.description}
+                            </span>
+                          </span>
                         </label>
                       ))}
                     </RadioGroup>
                   </div>
+
+                  {(mode === "follow_along" || detectTajweed) && (
+                    <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-[0.8125rem] leading-[1.5] text-amber-700 dark:text-amber-300">
+                      <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+                      <p>
+                        حدود النموذج (TajweedFormer V4): فحص الشدّة (gem) معطّل
+                        حالياً لتجنّب الإنذارات الكاذبة، بينما تعمل فحوصات
+                        القلقلة والتفخيم والغنّة والتشكيل.
+                      </p>
+                    </div>
+                  )}
 
                   <div className="rounded-md border border-border">
                     <button

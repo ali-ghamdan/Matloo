@@ -20,6 +20,7 @@ import {
   saveTasmeeAudio,
   saveTasmeeSessionReview,
   updateTasmeeSessionProgress,
+  type TasmeeEventType,
   type TasmeeMaskStyle,
   type TasmeeMode,
   type TasmeeRangeType,
@@ -61,7 +62,10 @@ import {
   playTasmeeErrorBuzz,
   playTasmeeWarningTone,
 } from "@/lib/tasmee-audio";
-import { formatLastHeardLine } from "@/lib/tasmee-phoneme-arabic";
+import {
+  formatLastHeardLine,
+  phonemeIdsToArabic,
+} from "@/lib/tasmee-phoneme-arabic";
 import {
   buildRollingRangeFromAyah,
   getNextAyahAfter,
@@ -113,6 +117,9 @@ export interface TasmeeFlagItem {
   readonly threshold: number;
   readonly expectedUnits?: readonly number[];
   readonly predictedUnits?: readonly number[];
+  readonly eventType?: string;
+  readonly expectedText?: string | null;
+  readonly predictedText?: string | null;
   readonly siteConsonantOffset?: number;
   readonly startMs?: number;
   readonly endMs?: number;
@@ -748,6 +755,13 @@ export function useTasmeeSession(
                   score: 1,
                   threshold: 0,
                   predictedUnits: ev.heardTokenIds,
+                  eventType: ev.kind,
+                  expectedText:
+                    uthmanicWordsRef.current.get(ev.wordKey) ?? null,
+                  predictedText:
+                    ev.heardTokenIds && ev.heardTokenIds.length > 0
+                      ? phonemeIdsToArabic(ev.heardTokenIds) || null
+                      : null,
                   isUncertain: isLowSnrRef.current || undefined,
                   snrDb: lastSnrDbRef.current ?? undefined,
                 };
@@ -788,6 +802,10 @@ export function useTasmeeSession(
                   score: 1,
                   threshold: 0,
                   expectedUnits: skippedWord?.tokenIds,
+                  eventType: "lookahead_skip",
+                  expectedText:
+                    uthmanicWordsRef.current.get(skippedKey) ?? null,
+                  predictedText: null,
                   isUncertain: isLowSnrRef.current || undefined,
                   snrDb: lastSnrDbRef.current ?? undefined,
                 });
@@ -893,6 +911,12 @@ export function useTasmeeSession(
             buildTasmeeFlagItem(f, null, {
               isUncertain: f.isUncertain,
               snrDb: f.snrDb,
+              eventType: tasmeeEventTypeForFlag(f),
+              expectedText: uthmanicWordsRef.current.get(f.wordKey) ?? null,
+              predictedText:
+                f.predictedUnits.length > 0
+                  ? phonemeIdsToArabic(f.predictedUnits) || null
+                  : null,
             }),
           );
 
@@ -915,6 +939,13 @@ export function useTasmeeSession(
                   persistCalibratedFlag(activeSessionId, f, config.startPage, {
                     isUncertain: f.isUncertain,
                     snrDb: f.snrDb,
+                    eventType: tasmeeEventTypeForFlag(f),
+                    expectedText:
+                      uthmanicWordsRef.current.get(f.wordKey) ?? null,
+                    predictedText:
+                      f.predictedUnits.length > 0
+                        ? phonemeIdsToArabic(f.predictedUnits) || null
+                        : null,
                   }),
                 ),
               ).then((persistedFlags) => {
@@ -2032,8 +2063,40 @@ export function useTasmeeSession(
         }
       }
 
+      const textByWordKey = new Map<string, string>();
+      for (const a of hydratedAyahs) {
+        for (const w of a.words) {
+          if (w.textUthmani) {
+            textByWordKey.set(w.wordKey, w.textUthmani);
+          }
+        }
+      }
+      const hydratedFlags: TasmeeFlagItem[] = baseSummary.flags.map(
+        (flag) => {
+          const expectedText =
+            flag.expectedText || textByWordKey.get(flag.wordKey) || null;
+          const predictedText =
+            flag.predictedText ||
+            (flag.predictedUnits && flag.predictedUnits.length > 0
+              ? phonemeIdsToArabic(flag.predictedUnits) || null
+              : null);
+          const eventType =
+            flag.eventType ??
+            (flag.ruleClass === "skipped" ? "skipped_word" : undefined);
+          if (
+            expectedText === flag.expectedText &&
+            predictedText === flag.predictedText &&
+            eventType === flag.eventType
+          ) {
+            return flag;
+          }
+          return { ...flag, expectedText, predictedText, eventType };
+        },
+      );
+
       const finalSummary: TasmeeSessionSummary = {
         ...baseSummary,
+        flags: hydratedFlags,
         mode: baseSummary.mode ?? review.session.mode,
         selfCorrectedWeight:
           baseSummary.selfCorrectedWeight ??
@@ -2147,26 +2210,35 @@ function evaluateWindowSnrFromGate(
       };
 }
 
+function tasmeeEventTypeForFlag(flag: CalibratedFlag): TasmeeEventType {
+  return flag.kind === "qalqalah"
+    ? "tajweed"
+    : flag.ruleClass === "vowel_sub" ||
+        flag.ruleClass === "vowel_del" ||
+        flag.ruleClass === "vowel_ins" ||
+        flag.ruleClass === "short_to_long" ||
+        flag.ruleClass === "long_to_short"
+      ? "tashkeel"
+      : "wrong_word";
+}
+
 async function persistCalibratedFlag(
   sessionId: number | null,
   flag: CalibratedFlag,
   pageNumber: number | null,
-  extras?: { readonly isUncertain?: boolean; readonly snrDb?: number },
+  extras?: {
+    readonly isUncertain?: boolean;
+    readonly snrDb?: number;
+    readonly eventType?: string;
+    readonly expectedText?: string | null;
+    readonly predictedText?: string | null;
+  },
 ): Promise<TasmeeFlagItem> {
   let eventId: number | null = null;
+  const eventType = (extras?.eventType ??
+    tasmeeEventTypeForFlag(flag)) as TasmeeEventType;
   if (isTauri() && sessionId !== null) {
     try {
-      const eventType =
-        flag.kind === "qalqalah"
-          ? "tajweed"
-          : flag.ruleClass === "vowel_sub" ||
-              flag.ruleClass === "vowel_del" ||
-              flag.ruleClass === "vowel_ins" ||
-              flag.ruleClass === "short_to_long" ||
-              flag.ruleClass === "long_to_short"
-            ? "tashkeel"
-            : "wrong_word";
-
       const recorded = await recordTasmeeEvent({
         sessionId,
         wordKey: flag.wordKey,
@@ -2177,6 +2249,8 @@ async function persistCalibratedFlag(
         eventType,
         severity: flag.severity,
         tajweedRule: flag.ruleClass,
+        expectedText: extras?.expectedText ?? null,
+        predictedText: extras?.predictedText ?? null,
         confidence: flag.score,
         isUncertain: extras?.isUncertain ?? false,
         snrDb: extras?.snrDb ?? null,
@@ -2187,13 +2261,19 @@ async function persistCalibratedFlag(
     }
   }
 
-  return buildTasmeeFlagItem(flag, eventId, extras);
+  return buildTasmeeFlagItem(flag, eventId, { ...extras, eventType });
 }
 
 function buildTasmeeFlagItem(
   flag: CalibratedFlag,
   eventId: number | null,
-  extras?: { readonly isUncertain?: boolean; readonly snrDb?: number | null },
+  extras?: {
+    readonly isUncertain?: boolean;
+    readonly snrDb?: number | null;
+    readonly eventType?: string;
+    readonly expectedText?: string | null;
+    readonly predictedText?: string | null;
+  },
 ): TasmeeFlagItem {
   return {
     eventId,
@@ -2208,6 +2288,9 @@ function buildTasmeeFlagItem(
     threshold: flag.threshold,
     expectedUnits: flag.expectedUnits,
     predictedUnits: flag.predictedUnits,
+    eventType: extras?.eventType,
+    expectedText: extras?.expectedText ?? null,
+    predictedText: extras?.predictedText ?? null,
     siteConsonantOffset: flag.siteConsonantOffset,
     startMs: flag.startMs,
     endMs: flag.endMs,

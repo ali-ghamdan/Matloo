@@ -272,13 +272,20 @@ export function QvpSummaryVerseCanvas({
           if (bw <= 0 || bh <= 0) {
             continue;
           }
+          const summaryWord = ayahWordByKey.get(wordKey);
           wordRects.push({
             wordKey,
             x: b.minX,
             y: b.minY,
             w: bw,
             h: bh,
-            flagged: flagsByWordKey.has(wordKey),
+            flagged:
+              flagsByWordKey.has(wordKey) ||
+              summaryWord?.fullStatus === "error" ||
+              summaryWord?.fullStatus === "skipped" ||
+              summaryWord?.fullStatus === "peeked" ||
+              summaryWord?.fullStatus === "self_corrected" ||
+              summaryWord?.status === "error",
           });
         }
 

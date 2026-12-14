@@ -25,6 +25,10 @@ import {
 } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
+  classifyTasmeeFlag,
+  formatTasmeeFlagExplanation,
+} from "@/lib/tasmee-explanation";
+import {
   highlightUthmanicWordLetters,
   phonemeIdsToArabic,
 } from "@/lib/tasmee-phoneme-arabic";
@@ -340,6 +344,21 @@ export function TasmeeSummaryDialog({
     return map;
   }, [flagsByWordKey]);
 
+  const flagCategoryCounts = useMemo(() => {
+    let hifz = 0;
+    let tajweedTashkeel = 0;
+    if (summary) {
+      for (const flag of summary.flags) {
+        if (classifyTasmeeFlag(flag.ruleClass, flag.eventType) === "hifz") {
+          hifz += 1;
+        } else {
+          tajweedTashkeel += 1;
+        }
+      }
+    }
+    return { hifz, tajweedTashkeel };
+  }, [summary]);
+
   const activePlaybackWord = useMemo(
     () => findActivePlaybackWord(summary, isPlaying, playbackMs),
     [summary, isPlaying, playbackMs],
@@ -544,6 +563,14 @@ export function TasmeeSummaryDialog({
           </div>
         </div>
 
+        {summary.flags.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            أخطاء الحفظ: {toArabicNumbers(flagCategoryCounts.hifz)} ·
+            تنبيهات التشكيل والتجويد:{" "}
+            {toArabicNumbers(flagCategoryCounts.tajweedTashkeel)}
+          </p>
+        )}
+
         {summary.audioUrl && (
           <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
             <audio
@@ -609,8 +636,118 @@ export function TasmeeSummaryDialog({
               const ayahFlags = ayah.words.flatMap(
                 (w) => flagsByWordKey.get(w.wordKey) ?? [],
               );
+              const hifzFlags = ayahFlags.filter(
+                (f) => classifyTasmeeFlag(f.ruleClass, f.eventType) === "hifz",
+              );
+              const tajweedTashkeelFlags = ayahFlags.filter((f) => {
+                const c = classifyTasmeeFlag(f.ruleClass, f.eventType);
+                return c === "tashkeel" || c === "tajweed";
+              });
               const ayahKey = `${ayah.surah}:${ayah.ayah}`;
               const isActiveAyah = activePlaybackWord?.ayahKey === ayahKey;
+
+              const renderFlagRow = (
+                flag: TasmeeFlagItem,
+                idx: number,
+                showSubBadge = false,
+              ) => {
+                const wordObj = ayah.words.find(
+                  (w) => w.wordKey === flag.wordKey,
+                );
+                const wordText = wordObj?.textUthmani ?? "—";
+                const startMs = flag.startMs ?? wordObj?.startMs;
+                const endMs = flag.endMs ?? wordObj?.endMs;
+                const segments = highlightUthmanicWordLetters(
+                  wordText,
+                  wordObj?.expectedTokenIds ?? [],
+                  flag.predictedUnits ?? [],
+                  flag.severity,
+                );
+                const flagCategory = classifyTasmeeFlag(
+                  flag.ruleClass,
+                  flag.eventType,
+                );
+
+                return (
+                  <div
+                    key={`${flag.wordKey}:${flag.ruleClass}:${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-serif text-base">
+                        {segments.map((seg, sIdx) => (
+                          <span
+                            key={sIdx}
+                            className={
+                              seg.status === "error"
+                                ? "text-destructive font-semibold"
+                                : seg.status === "warning"
+                                  ? "text-amber-400 font-semibold"
+                                  : ""
+                            }
+                          >
+                            {seg.text}
+                          </span>
+                        ))}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                          flag.severity === "red"
+                            ? "bg-destructive/15 text-destructive"
+                            : "bg-amber-500/15 text-amber-400"
+                        }`}
+                      >
+                        {getRuleLabelAr(flag.ruleClass)}
+                      </span>
+                      {showSubBadge && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                            flagCategory === "tashkeel"
+                              ? "bg-amber-500/15 text-amber-400"
+                              : "bg-teal-500/15 text-teal-300"
+                          }`}
+                        >
+                          {flagCategory === "tashkeel" ? "تشكيل" : "تجويد"}
+                        </span>
+                      )}
+                      {flag.predictedUnits &&
+                        flag.predictedUnits.length > 0 && (
+                          <span className="text-muted-foreground">
+                            المسموع:{" "}
+                            <span className="font-serif text-sm text-foreground">
+                              {phonemeIdsToArabic(flag.predictedUnits)}
+                            </span>
+                          </span>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {summary.audioUrl &&
+                        startMs !== undefined &&
+                        endMs !== undefined && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="secondary"
+                            onClick={() => playWordClip(startMs, endMs)}
+                          >
+                            <PlayIcon className="size-3" />
+                            <span>تشغيل</span>
+                          </Button>
+                        )}
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          onDismissFlag(flag.wordKey, flag.ruleClass)
+                        }
+                      >
+                        تجاهل / خطأ كاذب
+                      </Button>
+                    </div>
+                  </div>
+                );
+              };
 
               return (
                 <div
@@ -686,9 +823,20 @@ export function TasmeeSummaryDialog({
                       const primaryFlag = primaryFlagByWordKey.get(
                         activeTip.wordKey,
                       );
-                      if (!wordObj || !primaryFlag) {
+                      if (!wordObj) {
                         return null;
                       }
+                      const explanation = formatTasmeeFlagExplanation({
+                        ruleClass: primaryFlag?.ruleClass,
+                        eventType: primaryFlag?.eventType,
+                        expectedText:
+                          primaryFlag?.expectedText ?? wordObj.textUthmani,
+                        predictedText: primaryFlag?.predictedText,
+                        predictedUnits: primaryFlag?.predictedUnits,
+                        isUncertain: primaryFlag?.isUncertain,
+                        snrDb: primaryFlag?.snrDb,
+                        fullStatus: wordObj.fullStatus,
+                      });
                       return (
                         <div
                           role="dialog"
@@ -701,32 +849,46 @@ export function TasmeeSummaryDialog({
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2">
                             <span className="font-semibold">
-                              {getRuleLabelAr(primaryFlag.ruleClass)}
+                              {primaryFlag
+                                ? getRuleLabelAr(primaryFlag.ruleClass)
+                                : explanation.titleAr}
                             </span>
-                            {primaryFlag.status === "unverified" && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                explanation.category === "hifz"
+                                  ? "bg-destructive/15 text-destructive"
+                                  : explanation.category === "tashkeel"
+                                    ? "bg-amber-500/15 text-amber-400"
+                                    : "bg-teal-500/15 text-teal-300"
+                              }`}
+                            >
+                              {explanation.categoryLabelAr}
+                            </span>
+                            {primaryFlag?.status === "unverified" && (
                               <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
                                 غير موثّق بعد
                               </span>
                             )}
                           </div>
                           <div className="space-y-1 text-muted-foreground">
-                            <div>
-                              المتوقع:{" "}
-                              <span className="font-serif text-sm text-foreground">
-                                {wordObj.textUthmani || "—"}
-                              </span>
-                            </div>
-                            {primaryFlag.predictedUnits &&
-                              primaryFlag.predictedUnits.length > 0 && (
-                                <div>
-                                  المسموع:{" "}
-                                  <span className="font-serif text-sm text-foreground">
-                                    {phonemeIdsToArabic(
-                                      primaryFlag.predictedUnits,
-                                    )}
-                                  </span>
-                                </div>
-                              )}
+                            {explanation.comparisonLine ? (
+                              <p className="font-serif text-sm leading-relaxed text-foreground">
+                                {explanation.comparisonLine}
+                              </p>
+                            ) : (
+                              <div>
+                                المتوقع:{" "}
+                                <span className="font-serif text-sm text-foreground">
+                                  {wordObj.textUthmani || "—"}
+                                </span>
+                              </div>
+                            )}
+                            <p>{explanation.detailLine}</p>
+                            {explanation.noiseWarning && (
+                              <p className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
+                                {explanation.noiseWarning}
+                              </p>
+                            )}
                           </div>
                           <div className="mt-2 flex items-center justify-end gap-1.5">
                             {summary.audioUrl &&
@@ -747,21 +909,23 @@ export function TasmeeSummaryDialog({
                                   <span>تشغيل</span>
                                 </Button>
                               )}
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => {
-                                onDismissFlag(
-                                  primaryFlag.wordKey,
-                                  primaryFlag.ruleClass,
-                                );
-                                setSelectedWord(null);
-                                setHoveredWord(null);
-                              }}
-                            >
-                              تجاهل / خطأ كاذب
-                            </Button>
+                            {primaryFlag && (
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => {
+                                  onDismissFlag(
+                                    primaryFlag.wordKey,
+                                    primaryFlag.ruleClass,
+                                  );
+                                  setSelectedWord(null);
+                                  setHoveredWord(null);
+                                }}
+                              >
+                                تجاهل / خطأ كاذب
+                              </Button>
+                            )}
                           </div>
                         </div>
                       );
@@ -769,90 +933,27 @@ export function TasmeeSummaryDialog({
                   </div>
 
                   {ayahFlags.length > 0 && (
-                    <div className="mt-2.5 space-y-1.5 border-t border-border/70 pt-2">
-                      {ayahFlags.map((flag, idx) => {
-                        const wordObj = ayah.words.find(
-                          (w) => w.wordKey === flag.wordKey,
-                        );
-                        const wordText = wordObj?.textUthmani ?? "—";
-                        const startMs = flag.startMs ?? wordObj?.startMs;
-                        const endMs = flag.endMs ?? wordObj?.endMs;
-                        const segments = highlightUthmanicWordLetters(
-                          wordText,
-                          wordObj?.expectedTokenIds ?? [],
-                          flag.predictedUnits ?? [],
-                          flag.severity,
-                        );
-
-                        return (
-                          <div
-                            key={`${flag.wordKey}:${flag.ruleClass}:${idx}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs"
-                          >
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-serif text-base">
-                                {segments.map((seg, sIdx) => (
-                                  <span
-                                    key={sIdx}
-                                    className={
-                                      seg.status === "error"
-                                        ? "text-destructive font-semibold"
-                                        : seg.status === "warning"
-                                          ? "text-amber-400 font-semibold"
-                                          : ""
-                                    }
-                                  >
-                                    {seg.text}
-                                  </span>
-                                ))}
-                              </span>
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                                  flag.severity === "red"
-                                    ? "bg-destructive/15 text-destructive"
-                                    : "bg-amber-500/15 text-amber-400"
-                                }`}
-                              >
-                                {getRuleLabelAr(flag.ruleClass)}
-                              </span>
-                              {flag.predictedUnits &&
-                                flag.predictedUnits.length > 0 && (
-                                  <span className="text-muted-foreground">
-                                    المسموع:{" "}
-                                    <span className="font-serif text-sm text-foreground">
-                                      {phonemeIdsToArabic(flag.predictedUnits)}
-                                    </span>
-                                  </span>
-                                )}
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {summary.audioUrl &&
-                                startMs !== undefined &&
-                                endMs !== undefined && (
-                                  <Button
-                                    type="button"
-                                    size="xs"
-                                    variant="secondary"
-                                    onClick={() => playWordClip(startMs, endMs)}
-                                  >
-                                    <PlayIcon className="size-3" />
-                                    <span>تشغيل</span>
-                                  </Button>
-                                )}
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                onClick={() =>
-                                  onDismissFlag(flag.wordKey, flag.ruleClass)
-                                }
-                              >
-                                تجاهل / خطأ كاذب
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="mt-2.5 space-y-2.5 border-t border-border/70 pt-2">
+                      {hifzFlags.length > 0 && (
+                        <div className="space-y-1.5 rounded-md border border-destructive/30 bg-destructive/5 p-1.5">
+                          <p className="px-1 text-xs font-semibold text-destructive">
+                            أخطاء الحفظ
+                          </p>
+                          {hifzFlags.map((flag, idx) =>
+                            renderFlagRow(flag, idx),
+                          )}
+                        </div>
+                      )}
+                      {tajweedTashkeelFlags.length > 0 && (
+                        <div className="space-y-1.5 rounded-md border border-amber-500/30 bg-amber-500/5 p-1.5">
+                          <p className="px-1 text-xs font-semibold text-amber-400">
+                            تنبيهات التشكيل والتجويد
+                          </p>
+                          {tajweedTashkeelFlags.map((flag, idx) =>
+                            renderFlagRow(flag, idx, true),
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
