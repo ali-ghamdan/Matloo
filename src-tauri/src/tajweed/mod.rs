@@ -145,6 +145,7 @@ mod native_backend {
     const DEFAULT_HEADS: &str = "log_probs,inter1_log_probs,timing_log_probs,attr_tafkheem,attr_ghunna,attr_qalqalah,conf";
     const MAX_RECORDING_MINUTES: usize = 20;
     const TARGET_SAMPLE_RATE: u32 = 16_000;
+    const RNNOISE_SAMPLE_RATE: u32 = 48_000;
 
 struct SendClient(*mut ffi::TfClient);
 unsafe impl Send for SendClient {}
@@ -642,12 +643,18 @@ impl NativeTajweedManager {
         let worker = std::thread::spawn(move || {
             let sess_ptr = session_addr as *mut ffi::TfSession;
             let mut dc_blocker = DcBlocker::new();
+            let mut rnnoise = RnnoiseProcessor::new();
             while let Ok(mut buf) = rx.recv() {
                 if buf.is_empty() {
                     continue;
                 }
                 dc_blocker.process(&mut buf);
-                let resampled = resample_linear_to_16k(&buf, sample_rate);
+                let audio_48k = resample_sinc(&buf, sample_rate, RNNOISE_SAMPLE_RATE);
+                let denoised_48k = rnnoise.process(&audio_48k);
+                if denoised_48k.is_empty() {
+                    continue;
+                }
+                let resampled = resample_sinc(&denoised_48k, RNNOISE_SAMPLE_RATE, TARGET_SAMPLE_RATE);
                 if resampled.is_empty() {
                     continue;
                 }
@@ -660,6 +667,20 @@ impl NativeTajweedManager {
                 }
                 unsafe {
                     let _ = ffi::tf_session_push(sess_ptr, resampled.as_ptr(), resampled.len() as c_int);
+                }
+            }
+            let tail_48k = rnnoise.flush();
+            let tail_16k = resample_sinc(&tail_48k, RNNOISE_SAMPLE_RATE, TARGET_SAMPLE_RATE);
+            if !tail_16k.is_empty() {
+                if let Ok(mut rec) = recorded_clone.lock()
+                    && rec.len() < max_samples
+                {
+                    let remaining = max_samples - rec.len();
+                    let take = tail_16k.len().min(remaining);
+                    rec.extend_from_slice(&tail_16k[..take]);
+                }
+                unsafe {
+                    let _ = ffi::tf_session_push(sess_ptr, tail_16k.as_ptr(), tail_16k.len() as c_int);
                 }
             }
         });
@@ -1053,17 +1074,85 @@ impl DcBlocker {
     }
 }
 
+struct RnnoiseProcessor {
+    state: Box<nnnoiseless::DenoiseState<'static>>,
+    pending: Vec<f32>,
+    primed: bool,
+}
+
+impl RnnoiseProcessor {
+    fn new() -> Self {
+        Self {
+            state: nnnoiseless::DenoiseState::new(),
+            pending: Vec::with_capacity(nnnoiseless::DenoiseState::FRAME_SIZE * 2),
+            primed: false,
+        }
+    }
+
+    fn process(&mut self, samples_48k: &[f32]) -> Vec<f32> {
+        const FRAME_SIZE: usize = nnnoiseless::DenoiseState::FRAME_SIZE;
+        self.pending.extend_from_slice(samples_48k);
+        let mut output = Vec::new();
+        while self.pending.len() >= FRAME_SIZE {
+            let mut in_frame = [0.0_f32; FRAME_SIZE];
+            for (dst, src) in in_frame.iter_mut().zip(self.pending.iter()) {
+                *dst = (src * 32_767.0).clamp(-32_768.0, 32_767.0);
+            }
+            self.pending.drain(..FRAME_SIZE);
+            let mut out_frame = [0.0_f32; FRAME_SIZE];
+            self.state.process_frame(&mut out_frame, &in_frame);
+            if !self.primed {
+                self.primed = true;
+                continue;
+            }
+            output.extend(
+                out_frame
+                    .iter()
+                    .map(|s| (s / 32_767.0).clamp(-1.0, 1.0)),
+            );
+        }
+        output
+    }
+
+    fn flush(&mut self) -> Vec<f32> {
+        const FRAME_SIZE: usize = nnnoiseless::DenoiseState::FRAME_SIZE;
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
+        let rem = self.pending.len().min(FRAME_SIZE);
+        let mut in_frame = [0.0_f32; FRAME_SIZE];
+        for (dst, src) in in_frame.iter_mut().zip(self.pending.iter()) {
+            *dst = (src * 32_767.0).clamp(-32_768.0, 32_767.0);
+        }
+        self.pending.clear();
+        let mut out_frame = [0.0_f32; FRAME_SIZE];
+        self.state.process_frame(&mut out_frame, &in_frame);
+        out_frame[..rem]
+            .iter()
+            .map(|s| (s / 32_767.0).clamp(-1.0, 1.0))
+            .collect()
+    }
+}
+
 fn resample_linear_to_16k(input: &[f32], source_sample_rate: u32) -> Vec<f32> {
-    if input.is_empty() || source_sample_rate == 0 {
+    resample_sinc(input, source_sample_rate, TARGET_SAMPLE_RATE)
+}
+
+fn resample_sinc(
+    input: &[f32],
+    source_sample_rate: u32,
+    target_sample_rate: u32,
+) -> Vec<f32> {
+    if input.is_empty() || source_sample_rate == 0 || target_sample_rate == 0 {
         return Vec::new();
     }
-    if source_sample_rate == TARGET_SAMPLE_RATE {
+    if source_sample_rate == target_sample_rate {
         return input.to_vec();
     }
 
     const SINC_HALF_TAPS: isize = 16;
-    let ratio = source_sample_rate as f64 / TARGET_SAMPLE_RATE as f64;
-    let cutoff = (0.92 * TARGET_SAMPLE_RATE as f64 / source_sample_rate as f64).min(1.0);
+    let ratio = source_sample_rate as f64 / target_sample_rate as f64;
+    let cutoff = (0.92 * target_sample_rate as f64 / source_sample_rate as f64).min(1.0);
     let output_len = ((input.len() as f64) / ratio).round().max(1.0) as usize;
     let last_idx = (input.len() - 1) as isize;
     let mut out = Vec::with_capacity(output_len);
@@ -1225,6 +1314,42 @@ mod tests {
     fn resample_empty_returns_empty() {
         assert!(resample_linear_to_16k(&[], 44_100).is_empty());
         assert!(resample_linear_to_16k(&[0.5], 0).is_empty());
+    }
+
+    #[test]
+    fn resample_sinc_round_trips_44100_via_48k_to_16k() {
+        assert_eq!(resample_sinc(&[0.1, -0.2], 48_000, 48_000), vec![0.1, -0.2]);
+        assert!(resample_sinc(&[], 44_100, 48_000).is_empty());
+        assert!(resample_sinc(&[0.5], 0, 48_000).is_empty());
+        assert!(resample_sinc(&[0.5], 44_100, 0).is_empty());
+
+        let input: Vec<f32> = (0..4410).map(|i| (i as f32) / 4410.0 - 0.5).collect();
+        let at_48k = resample_sinc(&input, 44_100, RNNOISE_SAMPLE_RATE);
+        assert!(!at_48k.is_empty());
+        assert!(at_48k.iter().all(|s| s.is_finite()));
+
+        let back = resample_sinc(&at_48k, RNNOISE_SAMPLE_RATE, TARGET_SAMPLE_RATE);
+        assert!(!back.is_empty());
+        assert!(back.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn rnnoise_processor_multi_frame_and_flush() {
+        let mut processor = RnnoiseProcessor::new();
+        let frame_size = nnnoiseless::DenoiseState::FRAME_SIZE;
+        let input: Vec<f32> = (0..frame_size * 3 + 40)
+            .map(|i| ((i as f32) * 0.01).sin() * 0.5)
+            .collect();
+
+        let mut out = processor.process(&input);
+        out.extend_from_slice(&processor.flush());
+
+        assert_eq!(out.len(), input.len() - frame_size);
+        assert!(
+            out.iter()
+                .all(|s| s.is_finite() && (-1.0..=1.0).contains(s))
+        );
+        assert!(processor.flush().is_empty());
     }
 }
 }
