@@ -39,24 +39,25 @@ export type CalibrationPreset =
 
 export type WordReadoutPreset = "strict" | "general" | "beginner";
 
-export const ALL_TAJWEED_HEADS: readonly string[] = [
+export const CORE_TAJWEED_HEADS: readonly string[] = [
   "log_probs",
   "inter1_log_probs",
-  "inter4_log_probs",
-  "id_log_probs",
   "timing_log_probs",
-  "gem",
-  "attr_tafkheem",
-  "attr_ghunna",
-  "attr_qalqalah",
-  "attr_face",
-  "boundary",
   "conf",
 ];
 
-export function resolveRequestedHeads(_detectTajweed: boolean): readonly string[] {
-  void _detectTajweed;
-  return ALL_TAJWEED_HEADS;
+export const ALL_TAJWEED_HEADS: readonly string[] = [
+  "log_probs",
+  "inter1_log_probs",
+  "timing_log_probs",
+  "attr_tafkheem",
+  "attr_ghunna",
+  "attr_qalqalah",
+  "conf",
+];
+
+export function resolveRequestedHeads(detectTajweed: boolean): readonly string[] {
+  return detectTajweed ? ALL_TAJWEED_HEADS : CORE_TAJWEED_HEADS;
 }
 
 export type CalibrationStatus = "validated" | "experimental" | "unverified" | "off";
