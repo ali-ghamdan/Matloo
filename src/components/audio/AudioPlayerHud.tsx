@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/tooltip";
 import { SURAHS } from "@/data/quran-metadata";
 import type {
+  AudioAyahProgress,
   AudioHifzRepeat,
   AudioPlaybackRange,
   AudioPlayerStatus,
@@ -47,6 +48,7 @@ export interface AudioPlayerHudProps {
   recitation: RecitationItem | null;
   range: AudioPlaybackRange | null;
   hifzRepeat: AudioHifzRepeat;
+  readonly ayahProgress?: AudioAyahProgress | null;
   effectiveTimingLevel: TimingLevel;
   availableTimingLevels: readonly TimingLevel[];
   currentSurah: number;
@@ -75,6 +77,19 @@ const REPEAT_COUNTS: readonly { value: number; badge: string; label: string }[] 
   { value: 2, badge: "٣×", label: "٣ مرات" },
   { value: 4, badge: "٥×", label: "٥ مرات" },
   { value: -1, badge: "∞", label: "مستمر" },
+];
+
+const PAUSE_BETWEEN_REPEATS_OPTIONS: readonly {
+  value: string;
+  label: string;
+}[] = [
+  { value: "0", label: "بدون سكتة" },
+  { value: "auto", label: "سكتة: تلقائي" },
+  { value: "2", label: "سكتة: ٢ث" },
+  { value: "3", label: "سكتة: ٣ث" },
+  { value: "5", label: "سكتة: ٥ث" },
+  { value: "8", label: "سكتة: ٨ث" },
+  { value: "10", label: "سكتة: ١٠ث" },
 ];
 
 const TIMING_LEVEL_OPTIONS: readonly { value: TimingLevel; label: string }[] = [
@@ -108,6 +123,7 @@ export function AudioPlayerHud({
   recitation,
   range,
   hifzRepeat,
+  ayahProgress,
   effectiveTimingLevel,
   availableTimingLevels,
   currentSurah,
@@ -265,7 +281,7 @@ export function AudioPlayerHud({
         </div>
       )}
 
-      <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md">
+      <div className="pointer-events-auto relative flex max-w-full flex-wrap items-center gap-1.5 overflow-hidden rounded-xl border border-border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md">
         {/* 1. Current Recitation */}
         <Button
           type="button"
@@ -608,6 +624,54 @@ export function AudioPlayerHud({
           </TooltipContent>
         </Tooltip>
 
+        {ayahProgress && (
+          <span
+            className={cn(
+              "tabular-nums text-xs",
+              ayahProgress.isCooldown
+                ? "text-amber-500"
+                : "text-muted-foreground",
+            )}
+          >
+            {ayahProgress.isCooldown
+              ? `سكتة ${toArabicNumbers(ayahProgress.remainingSec)}ث`
+              : `${toArabicNumbers(ayahProgress.remainingSec)}ث`}
+          </span>
+        )}
+
+        <Select
+          value={String(hifzRepeat.pauseBetweenRepeats ?? 0)}
+          onValueChange={(val) => {
+            onSetHifzRepeat({
+              ...hifzRepeat,
+              pauseBetweenRepeats: val === "auto" ? "auto" : Number(val),
+            });
+          }}
+        >
+          <SelectTrigger
+            className="h-7 w-32 text-xs"
+            aria-label="السكتة بين التكرارات"
+          >
+            <SelectValue>
+              {
+                PAUSE_BETWEEN_REPEATS_OPTIONS.find(
+                  (opt) =>
+                    opt.value === String(hifzRepeat.pauseBetweenRepeats ?? 0),
+                )?.label
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent dir="rtl">
+            <SelectGroup>
+              {PAUSE_BETWEEN_REPEATS_OPTIONS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+
         {/* 8. Stop */}
         <Tooltip>
           <TooltipTrigger
@@ -626,6 +690,21 @@ export function AudioPlayerHud({
           </TooltipTrigger>
           <TooltipContent side="bottom">إيقاف وإغلاق</TooltipContent>
         </Tooltip>
+
+        {ayahProgress && (
+          <div
+            dir="rtl"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-muted/40"
+          >
+            <div
+              className={cn(
+                "absolute start-0 top-0 h-full transition-[width] duration-75",
+                ayahProgress.isCooldown ? "bg-amber-500" : "bg-primary",
+              )}
+              style={{ width: `${ayahProgress.progressPct}%` }}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
