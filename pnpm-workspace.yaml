@@ -1,0 +1,2 @@
+minimumReleaseAgeExclude:
+  - '@quran-lab/tajweedformer@4.1.2'

@@ -45,13 +45,13 @@ Or manually (matching [`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
 WORK_DIR="$(mktemp -d)"
 pushd "$WORK_DIR"
 
-curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/qlcore-4.0.3-linux-x64.tar.gz
-curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/SHA256SUMS
-grep "qlcore-4.0.3-linux-x64.tar.gz" SHA256SUMS | sha256sum -c -
+curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.1.1/qlcore-4.1.1-linux-x64.tar.gz
+curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.1.1/SHA256SUMS
+grep "qlcore-4.1.1-linux-x64.tar.gz" SHA256SUMS | sha256sum -c -
 mkdir -p "$WORK_DIR/qlcore"
-tar -xzf qlcore-4.0.3-linux-x64.tar.gz -C "$WORK_DIR/qlcore"
+tar -xzf qlcore-4.1.1-linux-x64.tar.gz -C "$WORK_DIR/qlcore"
 
-git clone --depth 1 --branch 4.0.3 https://github.com/Quran-Lab/tajweedformer-c.git
+git clone --depth 1 --branch 4.1.1 https://github.com/Quran-Lab/tajweedformer-c.git
 cmake -S tajweedformer-c -B tajweedformer-c/build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DQLCORE_DIR="$WORK_DIR/qlcore"
@@ -66,7 +66,7 @@ rm -rf "$WORK_DIR"
 
 ### Windows `x86_64` Setup (`src-tauri/vendor/win64/`)
 
-Extract `tajweedformer-4.0.3-windows-x64.zip` from [`Quran-Lab/tajweedformer-c` v4.0.3](https://github.com/Quran-Lab/tajweedformer-c/releases/tag/4.0.3) (verified against `SHA256SUMS`), place `tajweedformer.dll`, `qlcore.dll`, and `libwinpthread-1.dll` into `src-tauri/vendor/win64/`, and generate `tajweedformer.lib` using MSVC `dumpbin` + `lib.exe` (see the exact PowerShell steps in [`.github/workflows/release.yml`](../.github/workflows/release.yml)).
+Extract `tajweedformer-4.1.1-windows-x64.zip` from [`Quran-Lab/tajweedformer-c` v4.1.1](https://github.com/Quran-Lab/tajweedformer-c/releases/tag/4.1.1) (verified against `SHA256SUMS`), place `tajweedformer.dll`, `qlcore.dll`, and `libwinpthread-1.dll` into `src-tauri/vendor/win64/`, and generate `tajweedformer.lib` using MSVC `dumpbin` + `lib.exe` (see the exact PowerShell steps in [`.github/workflows/release.yml`](../.github/workflows/release.yml)).
 
 ---
 

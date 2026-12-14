@@ -179,7 +179,7 @@ export async function prefetchTajweedModel(
       await nativeTajweedPrefetch();
       const summary = await getTajweedStorage();
       return {
-        version: summary.models[0]?.version ?? "4.0.3",
+        version: summary.models[0]?.version ?? "4.1.2",
         build: summary.models[0]?.build ?? "",
         bytes: summary.totalModelBytes,
       } as unknown as TajweedPrefetchResult;
@@ -423,7 +423,7 @@ export async function getTajweedStorage(): Promise<TajweedStorageSummary> {
     const models = info.hasCachedModel
       ? [
           {
-            version: info.modelVersion ?? "4.0.3",
+            version: info.modelVersion ?? "4.1.2",
             build: info.modelBuild ?? "",
             bytes: info.totalBytes,
           },

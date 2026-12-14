@@ -122,7 +122,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils cmake ninja-build libcurl4-openssl-dev libssl-dev libasound2-dev
 
-      - name: Build native tajweedformer-c 4.0.3 (Linux x86_64)
+      - name: Build native tajweedformer-c 4.1.1 (Linux x86_64)
         if: matrix.label == 'Linux x86_64'
         shell: bash
         run: |
@@ -130,12 +130,12 @@ jobs:
           WORK_DIR="$(mktemp -d)"
           trap 'rm -rf "$WORK_DIR"' EXIT
           cd "$WORK_DIR"
-          curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/qlcore-4.0.3-linux-x64.tar.gz
-          curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/SHA256SUMS
-          grep "qlcore-4.0.3-linux-x64.tar.gz" SHA256SUMS | sha256sum -c -
+          curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.1.1/qlcore-4.1.1-linux-x64.tar.gz
+          curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.1.1/SHA256SUMS
+          grep "qlcore-4.1.1-linux-x64.tar.gz" SHA256SUMS | sha256sum -c -
           mkdir -p "$WORK_DIR/qlcore"
-          tar -xzf qlcore-4.0.3-linux-x64.tar.gz -C "$WORK_DIR/qlcore"
-          git clone --depth 1 --branch 4.0.3 https://github.com/Quran-Lab/tajweedformer-c.git
+          tar -xzf qlcore-4.1.1-linux-x64.tar.gz -C "$WORK_DIR/qlcore"
+          git clone --depth 1 --branch 4.1.1 https://github.com/Quran-Lab/tajweedformer-c.git
           cmake -S tajweedformer-c -B tajweedformer-c/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DQLCORE_DIR="$WORK_DIR/qlcore"
@@ -144,18 +144,18 @@ jobs:
           cp tajweedformer-c/build/libtajweedformer.so "$GITHUB_WORKSPACE/src-tauri/vendor/lib/"
           cp "$WORK_DIR/qlcore/qlcore.so" "$GITHUB_WORKSPACE/src-tauri/vendor/lib/"
 
-      - name: Setup native tajweedformer-c 4.0.3 (Windows x86_64)
+      - name: Setup native tajweedformer-c 4.1.1 (Windows x86_64)
         if: matrix.label == 'Windows x86_64'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $workDir = Join-Path $env:RUNNER_TEMP "tajweedformer-win64"
           New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-          $zipPath = Join-Path $workDir "tajweedformer-4.0.3-windows-x64.zip"
+          $zipPath = Join-Path $workDir "tajweedformer-4.1.1-windows-x64.zip"
           $sumsPath = Join-Path $workDir "SHA256SUMS"
-          Invoke-WebRequest -Uri "https://github.com/Quran-Lab/tajweedformer-c/releases/download/4.0.3/tajweedformer-4.0.3-windows-x64.zip" -OutFile $zipPath
-          Invoke-WebRequest -Uri "https://github.com/Quran-Lab/tajweedformer-c/releases/download/4.0.3/SHA256SUMS" -OutFile $sumsPath
-          $expected = (Get-Content $sumsPath | Select-String "tajweedformer-4.0.3-windows-x64.zip").ToString().Split()[0].ToUpper()
+          Invoke-WebRequest -Uri "https://github.com/Quran-Lab/tajweedformer-c/releases/download/4.1.1/tajweedformer-4.1.1-windows-x64.zip" -OutFile $zipPath
+          Invoke-WebRequest -Uri "https://github.com/Quran-Lab/tajweedformer-c/releases/download/4.1.1/SHA256SUMS" -OutFile $sumsPath
+          $expected = (Get-Content $sumsPath | Select-String "tajweedformer-4.1.1-windows-x64.zip").ToString().Split()[0].ToUpper()
           $actual = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToUpper()
           if ($actual -ne $expected) {
             throw "SHA256 mismatch: expected $expected, got $actual"

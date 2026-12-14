@@ -15,14 +15,14 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
 cd "${WORK_DIR}"
-curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/qlcore-4.0.3-linux-x64.tar.gz
-curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.0.3/SHA256SUMS
-grep "qlcore-4.0.3-linux-x64.tar.gz" SHA256SUMS | sha256sum -c -
+curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.1.1/qlcore-4.1.1-linux-x64.tar.gz
+curl -fsSLO https://cdn.quranlab.ai/sdk/native/4.1.1/SHA256SUMS
+grep "qlcore-4.1.1-linux-x64.tar.gz" SHA256SUMS | sha256sum -c -
 
 mkdir -p "${WORK_DIR}/qlcore"
-tar -xzf qlcore-4.0.3-linux-x64.tar.gz -C "${WORK_DIR}/qlcore"
+tar -xzf qlcore-4.1.1-linux-x64.tar.gz -C "${WORK_DIR}/qlcore"
 
-git clone --depth 1 --branch 4.0.3 https://github.com/Quran-Lab/tajweedformer-c.git
+git clone --depth 1 --branch 4.1.1 https://github.com/Quran-Lab/tajweedformer-c.git
 cmake -S tajweedformer-c -B tajweedformer-c/build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DQLCORE_DIR="${WORK_DIR}/qlcore"

@@ -12,8 +12,8 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@quran-lab/tajweedformer':
-        specifier: 4.0.3
-        version: 4.0.3
+        specifier: 4.1.2
+        version: 4.1.2
       '@quran.ws/engine':
         specifier: ^0.11.0
         version: 0.11.0
@@ -518,8 +518,8 @@ packages:
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
 
-  '@quran-lab/tajweedformer@4.0.3':
-    resolution: {integrity: sha512-NJ/zntwFtEj3Iu054xuf+jEMQylFD9ZD/GA27i+q4gyMaMdtOho3JvLuC9aI+YyWCXgLDQxdHH6CAPISo5hj0Q==}
+  '@quran-lab/tajweedformer@4.1.2':
+    resolution: {integrity: sha512-MafemX1ukNxYw/rJD0a23RVIYSahhzKL+gtru6zFK47zcqnYZ2vvTKYkWExCpkxdx48HOD+9i6yiCzcnAy8Ksg==}
     engines: {node: '>=20'}
 
   '@quran.ws/engine@0.11.0':
@@ -2697,7 +2697,7 @@ snapshots:
 
   '@oxc-project/types@0.160.0': {}
 
-  '@quran-lab/tajweedformer@4.0.3': {}
+  '@quran-lab/tajweedformer@4.1.2': {}
 
   '@quran.ws/engine@0.11.0': {}
 
