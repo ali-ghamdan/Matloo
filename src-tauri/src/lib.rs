@@ -8,11 +8,24 @@ mod tajweed;
 
 use std::sync::{Arc, Mutex};
 
-use tauri::{Manager, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, WebviewWindowBuilder};
+
+#[cfg(desktop)]
+use tauri::menu::{MenuBuilder, MenuItemBuilder};
+#[cfg(desktop)]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .register_uri_scheme_protocol("matloo-audio", |ctx, request| {
             let app_data_dir = ctx
                 .app_handle()
@@ -110,6 +123,69 @@ pub fn run() {
 
                 let media_state = app.state::<media_controls::MediaControlsState>();
                 media_controls::register_app_handle(&media_state, app.handle().clone());
+            }
+
+            #[cfg(desktop)]
+            {
+                let show_hide =
+                    MenuItemBuilder::with_id("show_hide", "إظهار / إخفاء متلو").build(app)?;
+                let play_pause =
+                    MenuItemBuilder::with_id("play_pause", "تشغيل / إيقاف مؤقت").build(app)?;
+                let quit = MenuItemBuilder::with_id("quit", "إنهاء متلو").build(app)?;
+                let menu = MenuBuilder::new(app)
+                    .items(&[&show_hide, &play_pause, &quit])
+                    .build()?;
+
+                let mut tray_builder = TrayIconBuilder::with_id("main-tray");
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    tray_builder = tray_builder.icon(icon);
+                }
+                tray_builder
+                    .tooltip("متلو — المصحف الشريف")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id().as_ref() {
+                        "show_hide" => {
+                            if let Some(w) = app.get_webview_window("main") {
+                                if w.is_visible().unwrap_or(false) {
+                                    let _ = w.hide();
+                                } else {
+                                    let _ = w.show();
+                                    let _ = w.unminimize();
+                                    let _ = w.set_focus();
+                                }
+                            }
+                        }
+                        "play_pause" => {
+                            let _ = app.emit(
+                                media_controls::MEDIA_CONTROL_EVENT,
+                                serde_json::json!({ "action": "toggle" }),
+                            );
+                        }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            if let Some(w) =
+                                tray.app_handle().get_webview_window("main")
+                            {
+                                if w.is_visible().unwrap_or(false) {
+                                    let _ = w.hide();
+                                } else {
+                                    let _ = w.show();
+                                    let _ = w.unminimize();
+                                    let _ = w.set_focus();
+                                }
+                            }
+                        }
+                    })
+                    .build(app)?;
             }
 
             Ok(())
