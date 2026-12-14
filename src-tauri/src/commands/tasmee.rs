@@ -263,6 +263,17 @@ impl TasmeeSeverity {
             Self::Info => "info",
         }
     }
+
+    fn from_db(value: &str) -> Result<Self, AppError> {
+        match value {
+            "red" => Ok(Self::Red),
+            "amber" => Ok(Self::Amber),
+            "info" => Ok(Self::Info),
+            other => Err(AppError::Validation(format!(
+                "invalid tasmee severity in database: {other}"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,6 +337,7 @@ pub struct TasmeeSessionReview {
     pub summary_json: Option<String>,
     pub audio_base64: Option<String>,
     pub audio_mime_type: Option<String>,
+    pub events: Vec<TasmeeEvent>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -487,6 +499,30 @@ fn row_to_session(row: &rusqlite::Row<'_>) -> Result<TasmeeSession, AppError> {
         ended_at: row.get(20)?,
         has_audio: row.get::<_, i64>(21)? != 0,
         has_summary: row.get::<_, i64>(22)? != 0,
+    })
+}
+
+fn row_to_event(row: &rusqlite::Row<'_>) -> Result<TasmeeEvent, AppError> {
+    let event_type_str: String = row.get(7)?;
+    let severity_str: String = row.get(8)?;
+    Ok(TasmeeEvent {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        word_key: row.get(2)?,
+        surah: row.get(3)?,
+        ayah: row.get(4)?,
+        word_index: row.get(5)?,
+        page_number: row.get(6)?,
+        event_type: TasmeeEventType::from_db(&event_type_str)?,
+        severity: TasmeeSeverity::from_db(&severity_str)?,
+        tajweed_rule: row.get(9)?,
+        expected_text: row.get(10)?,
+        predicted_text: row.get(11)?,
+        confidence: row.get(12)?,
+        is_uncertain: row.get::<_, i64>(13)? != 0,
+        snr_db: row.get(14)?,
+        dismissed: row.get::<_, i64>(15)? != 0,
+        created_at: row.get(16)?,
     })
 }
 
@@ -1110,11 +1146,23 @@ pub fn get_tasmee_session_review_inner(
         _ => None,
     };
 
+    let mut stmt = conn.prepare(
+        "SELECT id, session_id, word_key, surah, ayah, word_index, page_number, event_type, severity, tajweed_rule, expected_text, predicted_text, confidence, is_uncertain, snr_db, dismissed, created_at FROM tasmee_events WHERE session_id = ?1 ORDER BY created_at ASC, id ASC",
+    )?;
+    let mut rows = stmt.query([session_id])?;
+    let mut events = Vec::new();
+    while let Some(row) = rows.next()? {
+        events.push(row_to_event(row)?);
+    }
+    drop(rows);
+    drop(stmt);
+
     Ok(TasmeeSessionReview {
         session,
         summary_json,
         audio_base64,
         audio_mime_type,
+        events,
     })
 }
 

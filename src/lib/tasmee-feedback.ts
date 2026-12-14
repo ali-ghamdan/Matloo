@@ -27,6 +27,7 @@ import {
 import {
   SpeakingRateTracker,
   evaluateRelativeDuration,
+  type SpeakingRateSnapshot,
 } from "./tasmee-speaking-rate.ts";
 import type { WindowSnrSummary } from "./tasmee-vad.ts";
 
@@ -38,25 +39,23 @@ export type CalibrationPreset =
 
 export type WordReadoutPreset = "strict" | "general" | "beginner";
 
-export const CORE_TAJWEED_HEADS: readonly string[] = [
-  "log_probs",
-  "inter1_log_probs",
-  "timing_log_probs",
-  "conf",
-];
-
 export const ALL_TAJWEED_HEADS: readonly string[] = [
   "log_probs",
   "inter1_log_probs",
+  "inter4_log_probs",
+  "id_log_probs",
   "timing_log_probs",
+  "gem",
   "attr_tafkheem",
   "attr_ghunna",
   "attr_qalqalah",
+  "attr_face",
+  "boundary",
   "conf",
 ];
 
-export function resolveRequestedHeads(detectTajweed: boolean): readonly string[] {
-  return detectTajweed ? ALL_TAJWEED_HEADS : CORE_TAJWEED_HEADS;
+export function resolveRequestedHeads(_detectTajweed: boolean): readonly string[] {
+  return ALL_TAJWEED_HEADS;
 }
 
 export type CalibrationStatus = "validated" | "experimental" | "unverified" | "off";
@@ -114,6 +113,14 @@ export interface EvaluateTakeOptions {
 export interface TakeHeadDiagnostics {
   readonly headsPresent: readonly string[];
   readonly meanConfidence?: number;
+  readonly meanBoundaryConfidence?: number;
+  readonly meanTimingConfidence?: number;
+}
+
+export interface WordPhonemeSpan {
+  readonly tokenId: number;
+  readonly startMs: number;
+  readonly endMs: number;
 }
 
 export interface TakeEvaluationResult {
@@ -124,6 +131,8 @@ export interface TakeEvaluationResult {
   readonly flags: readonly CalibratedFlag[];
   readonly checkedCountByRule: Readonly<Record<string, number>>;
   readonly flaggedCountByRule: Readonly<Record<string, number>>;
+  readonly wordPhonemeSpans: Readonly<Record<string, readonly WordPhonemeSpan[]>>;
+  readonly speakingRate: SpeakingRateSnapshot;
 }
 
 export interface StreamTrackerOptions {
@@ -485,6 +494,8 @@ export function evaluateTakeWithCalibration(
       flags: [],
       checkedCountByRule,
       flaggedCountByRule,
+      wordPhonemeSpans: {},
+      speakingRate: new SpeakingRateTracker().getSnapshot(),
     };
   }
 
@@ -499,6 +510,8 @@ export function evaluateTakeWithCalibration(
       flags: [],
       checkedCountByRule,
       flaggedCountByRule,
+      wordPhonemeSpans: {},
+      speakingRate: new SpeakingRateTracker().getSnapshot(),
     };
   }
 
@@ -531,11 +544,63 @@ export function evaluateTakeWithCalibration(
     : null;
   const timingFrameMs = timingHead && timingHead.frameMs > 0 ? timingHead.frameMs : 20;
 
+  const wordPhonemeSpans: Record<string, WordPhonemeSpan[]> = {};
+  if (timingHead && timingSpans) {
+    for (let uIdx = 0; uIdx < slice.units.length; uIdx += 1) {
+      const span = timingSpans[uIdx];
+      const unit = slice.units[uIdx];
+      if (!span || span.length === 0 || !unit) continue;
+      const word = slice.words[unit.rangeWordIndex];
+      if (!word) continue;
+      (wordPhonemeSpans[word.wordKey] ??= []).push({
+        tokenId: unit.tokenId,
+        startMs: span.startFrame * timingFrameMs,
+        endMs: (span.endFrame + 1) * timingFrameMs,
+      });
+    }
+  }
+
   const confHead = heads.get("conf");
   const meanConfidence = computeHeadMeanConfidence(confHead);
+  const boundaryHead = heads.get("boundary");
+  const meanBoundaryConfidence = boundaryHead
+    ? computeHeadMeanConfidence(boundaryHead)
+    : undefined;
+  let meanTimingConfidence: number | undefined;
+  const timingDiagHead = heads.get("timing_log_probs");
+  if (timingDiagHead && timingDiagHead.frames > 0 && timingDiagHead.classes > 0) {
+    let sum = 0;
+    let count = 0;
+    for (let t = 0; t < timingDiagHead.frames; t += 1) {
+      const row = t * timingDiagHead.classes;
+      let maxVal = -Infinity;
+      for (let c = 0; c < timingDiagHead.classes; c += 1) {
+        const v = timingDiagHead.values[row + c];
+        if (v !== undefined && v > maxVal) maxVal = v;
+      }
+      if (!Number.isFinite(maxVal)) continue;
+      let sumExp = 0;
+      let maxP = 0;
+      for (let c = 0; c < timingDiagHead.classes; c += 1) {
+        const v = timingDiagHead.values[row + c];
+        const e = v === undefined ? 0 : Math.exp(v - maxVal);
+        sumExp += e;
+        if (e > maxP) maxP = e;
+      }
+      if (sumExp <= 0) continue;
+      sum += maxP / sumExp;
+      count += 1;
+    }
+    if (count > 0) {
+      const m = sum / count;
+      meanTimingConfidence = Number.isFinite(m) ? Math.min(1, Math.max(0, m)) : undefined;
+    }
+  }
   const headDiagnostics: TakeHeadDiagnostics = {
     headsPresent: [...heads.names],
     ...(meanConfidence !== undefined ? { meanConfidence } : {}),
+    ...(meanBoundaryConfidence !== undefined ? { meanBoundaryConfidence } : {}),
+    ...(meanTimingConfidence !== undefined ? { meanTimingConfidence } : {}),
   };
 
   const rateTracker = new SpeakingRateTracker();
@@ -957,6 +1022,8 @@ export function evaluateTakeWithCalibration(
     checkedCountByRule,
     flaggedCountByRule,
     headDiagnostics,
+    wordPhonemeSpans,
+    speakingRate: rateSnapshot,
   };
 }
 

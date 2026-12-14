@@ -198,6 +198,7 @@ export interface TasmeeSessionReviewRecord {
   summaryJson: string | null;
   audioBase64: string | null;
   audioMimeType: string | null;
+  events: TasmeeEventRecord[];
 }
 
 export interface TasmeeEventRecord {

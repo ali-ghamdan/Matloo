@@ -54,9 +54,12 @@ import {
   type LiveWordStatus,
   type EvaluateTakeOptions,
   type TakeEvaluationResult,
+  type TakeHeadDiagnostics,
+  type WordPhonemeSpan,
   type StreamCursorSnapshot,
   type WordTimingSpan,
 } from "@/lib/tasmee-feedback";
+import type { SpeakingRateSnapshot } from "@/lib/tasmee-speaking-rate";
 import { TasmeeVoiceRecorder } from "@/lib/tasmee-recorder";
 import {
   playTasmeeErrorBuzz,
@@ -177,7 +180,10 @@ export interface TasmeeSummaryAyah {
     readonly fullStatus?: WordStatus;
     readonly startMs?: number;
     readonly endMs?: number;
+    readonly phonemes?: readonly { readonly tokenId: number; readonly startMs: number; readonly endMs: number }[];
   }[];
+  readonly startMs?: number;
+  readonly endMs?: number;
 }
 
 export interface TasmeeSessionSummary {
@@ -195,6 +201,29 @@ export interface TasmeeSessionSummary {
   readonly ayahs: readonly TasmeeSummaryAyah[];
   readonly audioUrl?: string | null;
   readonly audioMimeType?: string | null;
+  readonly startedAt?: number;
+  readonly endedAt?: number;
+  readonly durationMs?: number;
+  readonly sensitivity?: TasmeeSensitivity;
+  readonly detectTajweed?: boolean;
+  readonly holdOnMistake?: boolean;
+  readonly maskStyle?: TasmeeMaskStyle;
+  readonly exemptLetters?: readonly string[];
+  readonly rangeSummary?: {
+    readonly rangeType: TasmeeRangeType;
+    readonly startPage: number | null;
+    readonly endPage: number | null;
+    readonly startSurah: number;
+    readonly startAyah: number;
+    readonly endSurah: number;
+    readonly endAyah: number;
+  };
+  readonly speakingRate?: SpeakingRateSnapshot;
+  readonly headDiagnostics?: TakeHeadDiagnostics;
+  readonly ruleCoverage?: {
+    readonly checkedByRule: Record<string, number>;
+    readonly flaggedByRule: Record<string, number>;
+  };
 }
 
 export type ModelStatus = "idle" | "checking" | "downloading" | "ready" | "error";
@@ -306,6 +335,14 @@ export function useTasmeeSession(
   const soundEnabledRef = useRef<boolean>(true);
   const lastSpeechDetectedRef = useRef<boolean>(false);
   const flagsRef = useRef<TasmeeFlagItem[]>([]);
+  const evaluationExtrasRef = useRef<{
+    headDiagnostics?: TakeHeadDiagnostics;
+    speakingRate?: SpeakingRateSnapshot;
+    checkedByRule: Record<string, number>;
+    flaggedByRule: Record<string, number>;
+    wordPhonemeSpans: Readonly<Record<string, readonly WordPhonemeSpan[]>>;
+  }>({ checkedByRule: {}, flaggedByRule: {}, wordPhonemeSpans: {} });
+  const startedAtRef = useRef<number | null>(null);
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
   const isStartingRef = useRef<boolean>(false);
@@ -899,6 +936,29 @@ export function useTasmeeSession(
             },
           );
 
+          {
+            const extras = evaluationExtrasRef.current;
+            for (const [rule, n] of Object.entries(evaluation.checkedCountByRule)) {
+              extras.checkedByRule[rule] = (extras.checkedByRule[rule] ?? 0) + n;
+            }
+            for (const [rule, n] of Object.entries(evaluation.flaggedCountByRule)) {
+              extras.flaggedByRule[rule] = (extras.flaggedByRule[rule] ?? 0) + n;
+            }
+            extras.wordPhonemeSpans = {
+              ...extras.wordPhonemeSpans,
+              ...evaluation.wordPhonemeSpans,
+            };
+            extras.speakingRate = evaluation.speakingRate;
+            extras.headDiagnostics = {
+              ...evaluation.headDiagnostics,
+              headsPresent: [
+                ...new Set([
+                  ...(extras.headDiagnostics?.headsPresent ?? []),
+                  ...(evaluation.headDiagnostics?.headsPresent ?? []),
+                ]),
+              ],
+            };
+          }
           const hafsFilteredFlags = filterPostTakeFlagsWithHafsRules(
             evaluation.flags,
             evalSlice,
@@ -1020,6 +1080,7 @@ export function useTasmeeSession(
                 {},
                 finalSnap.wordTimings,
                 finalSnap.wordStatuses,
+                evaluationExtrasRef.current.wordPhonemeSpans,
               ),
             );
 
@@ -1119,6 +1180,8 @@ export function useTasmeeSession(
       setHeardText("");
       setProcessingStage(null);
       setActiveDurationMs(0);
+      evaluationExtrasRef.current = { checkedByRule: {}, flaggedByRule: {}, wordPhonemeSpans: {} };
+      startedAtRef.current = Date.now();
       lastHandledEventSeqRef.current = 0;
       uthmanicWordsRef.current = new Map();
       ayahPageMapRef.current = new Map();
@@ -1530,6 +1593,7 @@ export function useTasmeeSession(
         {},
         wordTimings,
         snap?.wordStatuses ?? {},
+        evaluationExtrasRef.current.wordPhonemeSpans,
       );
       const allAyahs = isSheikhQuiz
         ? [...sheikhCompletedAyahsRef.current, ...currentAyahs]
@@ -1549,8 +1613,36 @@ export function useTasmeeSession(
       const accuracySummary = allWordRecords.length > 0
         ? computeFairAccuracy(allWordRecords, accuracyWeights)
         : null;
+      const endedAtMs = Date.now();
+      const config = lastConfigRef.current;
       const summaryObj: TasmeeSessionSummary = {
         mode: activeMode,
+        startedAt: startedAtRef.current ?? undefined,
+        endedAt: endedAtMs,
+        durationMs:
+          startedAtRef.current !== null ? Math.max(0, endedAtMs - startedAtRef.current) : undefined,
+        sensitivity: config?.sensitivity,
+        detectTajweed: config?.detectTajweed,
+        holdOnMistake: config?.holdOnMistake,
+        maskStyle: config?.maskStyle,
+        exemptLetters: config?.exemptLetters ? [...config.exemptLetters] : undefined,
+        rangeSummary: config
+          ? {
+              rangeType: config.rangeType,
+              startPage: config.startPage ?? null,
+              endPage: config.endPage ?? null,
+              startSurah: currentSlice?.range.startSurah ?? config.startSurah,
+              startAyah: currentSlice?.range.startAyah ?? config.startAyah,
+              endSurah: currentSlice?.range.endSurah ?? config.endSurah,
+              endAyah: currentSlice?.range.endAyah ?? config.endAyah,
+            }
+          : undefined,
+        speakingRate: evaluationExtrasRef.current.speakingRate,
+        headDiagnostics: evaluationExtrasRef.current.headDiagnostics,
+        ruleCoverage: {
+          checkedByRule: { ...evaluationExtrasRef.current.checkedByRule },
+          flaggedByRule: { ...evaluationExtrasRef.current.flaggedByRule },
+        },
         selfCorrectedWeight: accuracyWeights.self_corrected,
         sessionId,
         wordsRecited,
@@ -2071,26 +2163,45 @@ export function useTasmeeSession(
           }
         }
       }
-      const hydratedFlags: TasmeeFlagItem[] = baseSummary.flags.map(
+      const reviewEvents = review.events ?? [];
+      const dismissedEventIds = new Set(
+        reviewEvents.filter((e) => e.dismissed).map((e) => e.id),
+      );
+      const eventById = new Map(reviewEvents.map((e) => [e.id, e]));
+      const hydratedFlags: TasmeeFlagItem[] = baseSummary.flags.flatMap(
         (flag) => {
+          if (flag.eventId !== null && dismissedEventIds.has(flag.eventId)) {
+            return [];
+          }
+          const event =
+            (flag.eventId !== null ? eventById.get(flag.eventId) : undefined) ??
+            reviewEvents.find(
+              (e) => e.wordKey === flag.wordKey && e.tajweedRule === flag.ruleClass,
+            );
           const expectedText =
-            flag.expectedText || textByWordKey.get(flag.wordKey) || null;
+            flag.expectedText || event?.expectedText || textByWordKey.get(flag.wordKey) || null;
           const predictedText =
             flag.predictedText ||
+            event?.predictedText ||
             (flag.predictedUnits && flag.predictedUnits.length > 0
               ? phonemeIdsToArabic(flag.predictedUnits) || null
               : null);
           const eventType =
             flag.eventType ??
+            event?.eventType ??
             (flag.ruleClass === "skipped" ? "skipped_word" : undefined);
+          const isUncertain = flag.isUncertain ?? (event?.isUncertain || undefined);
+          const snrDb = flag.snrDb ?? event?.snrDb ?? undefined;
           if (
             expectedText === flag.expectedText &&
             predictedText === flag.predictedText &&
-            eventType === flag.eventType
+            eventType === flag.eventType &&
+            isUncertain === flag.isUncertain &&
+            snrDb === flag.snrDb
           ) {
-            return flag;
+            return [flag];
           }
-          return { ...flag, expectedText, predictedText, eventType };
+          return [{ ...flag, expectedText, predictedText, eventType, isUncertain, snrDb }];
         },
       );
 
@@ -2306,6 +2417,7 @@ function buildSummaryAyahs(
   wordStatuses: Readonly<Record<string, LiveWordStatus>>,
   wordTimings: Readonly<Record<string, WordTimingSpan>>,
   wordFullStatuses?: Readonly<Record<string, WordStatus>>,
+  wordPhonemeSpans?: Readonly<Record<string, readonly WordPhonemeSpan[]>>,
 ): TasmeeSummaryAyah[] {
   if (!slice) {
     return [];
@@ -2325,6 +2437,7 @@ function buildSummaryAyahs(
       byAyah.set(ayahKey, entry);
     }
     const timing = wordTimings[word.wordKey];
+    const phonemes = wordPhonemeSpans?.[word.wordKey];
     const fullStatus = wordFullStatuses?.[word.wordKey];
     (entry.words as TasmeeSummaryAyah["words"][number][]).push({
       wordKey: word.wordKey,
@@ -2343,7 +2456,26 @@ function buildSummaryAyahs(
       fullStatus,
       startMs: timing?.startMs,
       endMs: timing?.endMs,
+      ...(phonemes && phonemes.length > 0
+        ? { phonemes: phonemes.map((s) => ({ tokenId: s.tokenId, startMs: s.startMs, endMs: s.endMs })) }
+        : {}),
     });
+  }
+  for (const entry of byAyah.values()) {
+    let minStart: number | undefined;
+    let maxEnd: number | undefined;
+    const consider = (s?: number, e?: number) => {
+      if (s !== undefined) minStart = minStart === undefined ? s : Math.min(minStart, s);
+      if (e !== undefined) maxEnd = maxEnd === undefined ? e : Math.max(maxEnd, e);
+    };
+    for (const w of entry.words) {
+      consider(w.startMs, w.endMs);
+      for (const p of w.phonemes ?? []) consider(p.startMs, p.endMs);
+    }
+    if (minStart !== undefined && maxEnd !== undefined) {
+      (entry as { startMs?: number }).startMs = minStart;
+      (entry as { endMs?: number }).endMs = maxEnd;
+    }
   }
   return Array.from(byAyah.values());
 }
