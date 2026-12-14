@@ -580,6 +580,22 @@ export class TasmeeDefensiveTracker {
         continue;
       }
 
+      // 1b. Fluent trailing-word repeat: just-recited word(s) repeated
+      // right before continuing into the expected word. Consume the
+      // repeat in place without backtracking or penalizing cursor.
+      const trailingRepeatHit = this.tryConsumeTrailingRepeat(
+        cursor,
+        tail,
+        hasBoundaryAfter,
+        chunk.decoded.isFinal,
+      );
+      if (trailingRepeatHit === "wait") {
+        break;
+      }
+      if (trailingRepeatHit === "consumed") {
+        continue;
+      }
+
       // 2. Nearest-recited-word backtrack: any previously recited word,
       // nearest (largest k) wins; cursor moves back to matchedIndex + 1.
       const backtrackHit = this.tryNearestRecitedBacktrack(
@@ -1057,6 +1073,191 @@ export class TasmeeDefensiveTracker {
     this.hasLockedFreeAyah = true;
     this.stateMachine.setCursorWordIndex(pool[0].sIdx);
     return "locked";
+  }
+
+  /**
+   * Fluent trailing-word repeat: the reciter repeats the just-recited word
+   * (or last two words) and then continues with words[cursor]. Consumes the
+   * repeat tokens without moving the cursor back or penalizing the
+   * upcoming word. prev1 may belong to the previous ayah (final word
+   * repeated before starting the next ayah).
+   */
+  private tryConsumeTrailingRepeat(
+    cursor: number,
+    tail: readonly number[],
+    hasBoundaryAfter: readonly boolean[],
+    isFinal: boolean,
+  ): "none" | "wait" | "consumed" {
+    if (cursor <= 0 || !this.slice.words[cursor] || tail.length === 0) {
+      return "none";
+    }
+    const prev1 = this.slice.words[cursor - 1];
+    const expected = this.slice.words[cursor];
+    const prev1Record = this.stateMachine.getWordRecord(prev1.wordKey);
+    if (!prev1Record || prev1Record.status === "hidden") {
+      return "none";
+    }
+
+    const hafsOptions = (wordIndex: number) => ({
+      sensitivity: this.sensitivity,
+      detectTajweed: this.detectTajweed,
+      exemptLetters: this.exemptLetters,
+      isAyahEnd: isAyahEndWord(this.slice, wordIndex),
+    });
+
+    // Still streaming a possible repeat of prev1: defer judgment.
+    if (
+      !isFinal &&
+      tail.length < prev1.tokenIds.length &&
+      tokenSimilarity(tail, prev1.tokenIds.slice(0, tail.length)) >= 0.65
+    ) {
+      return "wait";
+    }
+
+    const cand1 = findBestWordCandidate(
+      tail,
+      prev1,
+      hasBoundaryAfter,
+      this.consumedHeardCount,
+      isFinal,
+      hafsOptions(cursor - 1),
+    );
+    if (cand1.consSim >= this.backtrackConsonantThreshold) {
+      if (!cand1.isReady) {
+        return !isFinal ? "wait" : "none";
+      }
+      const after1 = tail.slice(cand1.bestL);
+      if (after1.length === 0) {
+        if (!isFinal) {
+          return "wait";
+        }
+        if (cand1.consSim >= 0.85) {
+          this.consumedHeardCount += cand1.bestL;
+          this.attemptsOnCurrentWord = 0;
+          return "consumed";
+        }
+        return "none";
+      }
+      // Streaming into expected (or into another prev1 repeat): defer.
+      if (
+        !isFinal &&
+        after1.length < expected.tokenIds.length &&
+        tokenSimilarity(after1, expected.tokenIds.slice(0, after1.length)) >=
+          0.65
+      ) {
+        return "wait";
+      }
+      if (
+        !isFinal &&
+        after1.length < prev1.tokenIds.length &&
+        tokenSimilarity(after1, prev1.tokenIds.slice(0, after1.length)) >= 0.65
+      ) {
+        return "wait";
+      }
+
+      const mExpected = findBestWordCandidate(
+        after1,
+        expected,
+        hasBoundaryAfter,
+        this.consumedHeardCount + cand1.bestL,
+        isFinal,
+        hafsOptions(cursor),
+      );
+      if (mExpected.consSim >= BACKTRACK_SECOND_WORD_MIN_CONS_SIM) {
+        if (!mExpected.isReady) {
+          return !isFinal ? "wait" : "none";
+        }
+        this.consumedHeardCount += cand1.bestL;
+        this.attemptsOnCurrentWord = 0;
+        return "consumed";
+      }
+
+      // Chained repeat of prev1 itself (word repeated twice in a row).
+      const cand1Again = findBestWordCandidate(
+        after1,
+        prev1,
+        hasBoundaryAfter,
+        this.consumedHeardCount + cand1.bestL,
+        isFinal,
+        hafsOptions(cursor - 1),
+      );
+      if (cand1Again.consSim >= this.backtrackConsonantThreshold) {
+        if (!cand1Again.isReady) {
+          return !isFinal ? "wait" : "none";
+        }
+        this.consumedHeardCount += cand1.bestL + cand1Again.bestL;
+        this.attemptsOnCurrentWord = 0;
+        return "consumed";
+      }
+    }
+
+    // Optional 2-word trailing repeat: prev2 then prev1 then expected.
+    // Consume prev2 only; the next iteration handles prev1 + expected.
+    if (cursor >= 2) {
+      const prev2 = this.slice.words[cursor - 2];
+      const prev2Record = this.stateMachine.getWordRecord(prev2.wordKey);
+      if (prev2Record && prev2Record.status !== "hidden") {
+        if (
+          !isFinal &&
+          tail.length < prev2.tokenIds.length &&
+          tokenSimilarity(tail, prev2.tokenIds.slice(0, tail.length)) >= 0.65
+        ) {
+          return "wait";
+        }
+
+        const cand2 = findBestWordCandidate(
+          tail,
+          prev2,
+          hasBoundaryAfter,
+          this.consumedHeardCount,
+          isFinal,
+          hafsOptions(cursor - 2),
+        );
+        if (
+          cand2.consSim >= this.backtrackConsonantThreshold &&
+          cand2.isReady
+        ) {
+          const after2 = tail.slice(cand2.bestL);
+          if (after2.length > 0) {
+            if (
+              !isFinal &&
+              after2.length < prev1.tokenIds.length &&
+              tokenSimilarity(
+                after2,
+                prev1.tokenIds.slice(0, after2.length),
+              ) >= 0.65
+            ) {
+              return "wait";
+            }
+            const mPrev1 = findBestWordCandidate(
+              after2,
+              prev1,
+              hasBoundaryAfter,
+              this.consumedHeardCount + cand2.bestL,
+              isFinal,
+              hafsOptions(cursor - 1),
+            );
+            if (mPrev1.consSim >= BACKTRACK_SECOND_WORD_MIN_CONS_SIM) {
+              if (!mPrev1.isReady) {
+                return !isFinal ? "wait" : "none";
+              }
+              this.consumedHeardCount += cand2.bestL;
+              this.attemptsOnCurrentWord = 0;
+              return "consumed";
+            }
+          } else if (!isFinal) {
+            return "wait";
+          }
+        } else if (
+          cand2.consSim >= this.backtrackConsonantThreshold &&
+          !cand2.isReady
+        ) {
+          return !isFinal ? "wait" : "none";
+        }
+      }
+    }
+
+    return "none";
   }
 
   private tryNearestRecitedBacktrack(
