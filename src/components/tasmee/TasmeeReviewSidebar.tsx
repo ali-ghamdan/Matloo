@@ -1,20 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CheckCircle2Icon,
   PauseIcon,
   PlayIcon,
   RotateCcwIcon,
   Volume2Icon,
+  XIcon,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { QvpSummaryVerseCanvas } from "@/components/tasmee/QvpSummaryVerseCanvas";
 import { SURAHS } from "@/data/quran-metadata";
@@ -32,13 +28,49 @@ import {
   highlightUthmanicWordLetters,
   phonemeIdsToArabic,
 } from "@/lib/tasmee-phoneme-arabic";
+import { resolveActivePlaybackPosition } from "@/lib/tasmee-review-playback";
+
+const MODE_LABELS_AR: Record<string, string> = {
+  strict_hide: "تسميع محفوظ",
+  testing_sheikh: "اختبار الشيخ",
+  follow_along: "ضبط التلاوة",
+};
+
+const SENSITIVITY_LABELS_AR: Record<string, string> = {
+  strict: "متساهل",
+  balanced: "متوسط",
+  sensitive: "حساس",
+  very_sensitive: "حساس جداً",
+};
+
+const PACE_LABELS_AR: Record<string, string> = {
+  tahqiq: "تحقيق",
+  tadwir: "تدوير",
+  hadr: "حدر",
+};
+
+const RULE_COVERAGE_ORDER = [
+  "qalqalah",
+  "tafkheem",
+  "ghunna",
+  "word",
+  "vowel_sub",
+  "vowel_del",
+  "vowel_ins",
+  "short_to_long",
+  "long_to_short",
+  "cons_sub",
+  "cons_del",
+  "face",
+  "skipped",
+];
 
 export interface TasmeeRetestMistakesPayload {
   readonly ayahs: readonly { surah: number; ayah: number; page: number }[];
   readonly wordKeys: readonly string[];
 }
 
-export interface TasmeeSummaryDialogProps {
+export interface TasmeeReviewSidebarProps {
   summary: TasmeeSessionSummary | null;
   onClose: () => void;
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
@@ -224,79 +256,14 @@ function formatArabicDuration(seconds: number): string {
   return `${toArabicNumbers(mins)}:${toArabicNumbers(secsPadded)}`;
 }
 
-interface ActivePlaybackWord {
-  wordKey: string;
-  ayahKey: string;
-  surah: number;
-  ayah: number;
-  wordNumber: number;
-  page: number;
-}
-
-function findActivePlaybackWord(
-  summary: TasmeeSessionSummary | null,
-  isPlaying: boolean,
-  playbackMs: number,
-): ActivePlaybackWord | null {
-  if (!summary || (!isPlaying && playbackMs <= 0)) {
-    return null;
-  }
-  let latestStarted: (ActivePlaybackWord & { startMs: number }) | null = null;
-
-  for (const ayah of summary.ayahs) {
-    const ayahKey = `${ayah.surah}:${ayah.ayah}`;
-    for (const w of ayah.words) {
-      if (w.startMs === undefined || w.endMs === undefined) {
-        continue;
-      }
-      if (playbackMs >= w.startMs && playbackMs <= w.endMs) {
-        return {
-          wordKey: w.wordKey,
-          ayahKey,
-          surah: ayah.surah,
-          ayah: ayah.ayah,
-          wordNumber: w.wordNumber,
-          page: ayah.page,
-        };
-      }
-      if (
-        w.startMs <= playbackMs &&
-        (!latestStarted || w.startMs >= latestStarted.startMs)
-      ) {
-        latestStarted = {
-          wordKey: w.wordKey,
-          ayahKey,
-          surah: ayah.surah,
-          ayah: ayah.ayah,
-          wordNumber: w.wordNumber,
-          page: ayah.page,
-          startMs: w.startMs,
-        };
-      }
-    }
-  }
-
-  if (!latestStarted) {
-    return null;
-  }
-  return {
-    wordKey: latestStarted.wordKey,
-    ayahKey: latestStarted.ayahKey,
-    surah: latestStarted.surah,
-    ayah: latestStarted.ayah,
-    wordNumber: latestStarted.wordNumber,
-    page: latestStarted.page,
-  };
-}
-
-export function TasmeeSummaryDialog({
+export function TasmeeReviewSidebar({
   summary,
   onClose,
   onDismissFlag,
   onJumpToAyah,
   onFocusWord,
   onRetestMistakes,
-}: TasmeeSummaryDialogProps) {
+}: TasmeeReviewSidebarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const clipEndMsRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -317,6 +284,7 @@ export function TasmeeSummaryDialog({
     x: number;
     y: number;
   } | null>(null);
+  const [ayahFilter, setAyahFilter] = useState<"all" | "flagged">("all");
 
   const flagsByWordKey = useMemo(() => {
     const map = new Map<string, TasmeeFlagItem[]>();
@@ -359,12 +327,23 @@ export function TasmeeSummaryDialog({
     return { hifz, tajweedTashkeel };
   }, [summary]);
 
-  const activePlaybackWord = useMemo(
-    () => findActivePlaybackWord(summary, isPlaying, playbackMs),
-    [summary, isPlaying, playbackMs],
+  const activePosition = useMemo(
+    () => resolveActivePlaybackPosition(summary, playbackMs),
+    [summary, playbackMs],
   );
 
-  const activePlaybackWordKey = activePlaybackWord?.wordKey ?? null;
+  const activePlaybackWordKey =
+    activePosition && (activePosition.level === "word" || activePosition.level === "phoneme")
+      ? (activePosition.wordKey ?? null)
+      : null;
+  const activePlaybackPhoneme =
+    activePosition?.level === "phoneme" && activePosition.wordKey
+      ? {
+          wordKey: activePosition.wordKey,
+          tokenIndexInWord: activePosition.tokenIndexInWord ?? 0,
+          tokenId: activePosition.tokenId ?? 0,
+        }
+      : null;
 
   const scrollTimelineToWord = useCallback(
     (ayahKey: string, wordOffset?: { top: number; bottom: number }) => {
@@ -393,22 +372,30 @@ export function TasmeeSummaryDialog({
   );
 
   useEffect(() => {
-    if (!activePlaybackWord) {
+    if (!activePosition?.wordKey) {
       lastSyncedWordKeyRef.current = null;
       return;
     }
-    if (lastSyncedWordKeyRef.current === activePlaybackWord.wordKey) {
+    if (lastSyncedWordKeyRef.current === activePosition.wordKey) {
       return;
     }
-    lastSyncedWordKeyRef.current = activePlaybackWord.wordKey;
-    scrollTimelineToWord(activePlaybackWord.ayahKey);
-    onFocusWord?.({
-      surah: activePlaybackWord.surah,
-      ayah: activePlaybackWord.ayah,
-      page: activePlaybackWord.page,
-      wordNumber: activePlaybackWord.wordNumber,
-    });
-  }, [activePlaybackWord, onFocusWord, scrollTimelineToWord]);
+    lastSyncedWordKeyRef.current = activePosition.wordKey;
+    scrollTimelineToWord(activePosition.ayahKey);
+    if (summary) {
+      for (const ayah of summary.ayahs) {
+        const w = ayah.words.find((x) => x.wordKey === activePosition.wordKey);
+        if (w) {
+          onFocusWord?.({
+            surah: ayah.surah,
+            ayah: ayah.ayah,
+            page: ayah.page,
+            wordNumber: w.wordNumber,
+          });
+          break;
+        }
+      }
+    }
+  }, [activePosition, onFocusWord, scrollTimelineToWord, summary]);
 
   // Reset playback state when dialog closes.
   const handleClose = useCallback(() => {
@@ -421,6 +408,14 @@ export function TasmeeSummaryDialog({
     lastSyncedWordKeyRef.current = null;
     onClose();
   }, [onClose]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleClose]);
 
   useEffect(() => {
     if (!isPlaying) {
@@ -508,61 +503,135 @@ export function TasmeeSummaryDialog({
     return null;
   }
 
-  return (
-    <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent dir="rtl" className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl">
-        <DialogHeader className="shrink-0">
-          <DialogTitle className="flex items-center gap-2">
-            <CheckCircle2Icon className="size-5 text-primary" />
-            <span>ملخص جلسة التسميع</span>
-          </DialogTitle>
-          <DialogDescription>
-            مراجعة نص المصحف مع الأخطاء والتنبيهات تحت كل آية. اضغط على أي آية
-            للانتقال إليها في المصحف.
-          </DialogDescription>
-        </DialogHeader>
+  const firstAyah = summary.ayahs[0];
+  const lastAyah = summary.ayahs[summary.ayahs.length - 1];
+  const headerSurahName = firstAyah
+    ? (SURAHS[firstAyah.surah - 1]?.nameAr ??
+      `سورة ${toArabicNumbers(firstAyah.surah)}`)
+    : "ملخص جلسة التسميع";
+  const snrValues = summary.flags
+    .map((f) => f.snrDb)
+    .filter((v): v is number => v !== undefined);
+  const activeWordObj = activePosition?.wordKey
+    ? summary.ayahs
+        .flatMap((a) => a.words)
+        .find((w) => w.wordKey === activePosition.wordKey)
+    : undefined;
+  const activeAyahObj = activePosition
+    ? summary.ayahs.find(
+        (a) => `${a.surah}:${a.ayah}` === activePosition.ayahKey,
+      )
+    : undefined;
+  const visibleAyahs =
+    ayahFilter === "flagged"
+      ? summary.ayahs.filter((a) =>
+          a.words.some((w) => flagsByWordKey.has(w.wordKey)),
+        )
+      : summary.ayahs;
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pe-1">
-        <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
-          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
-            <div className="text-xs text-muted-foreground">الدقة</div>
-            <div className="mt-0.5 text-lg font-bold text-primary">
-              {toArabicNumbers(metrics.accuracyPercent)}٪
-            </div>
+  return (
+    <aside
+      dir="rtl"
+      aria-label="مراجعة جلسة التسميع"
+      className="absolute inset-y-0 end-0 z-30 flex w-[440px] max-w-[92vw] flex-col border-s border-border bg-card text-card-foreground shadow-xl"
+    >
+      <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border px-3 py-2.5">
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold">
+            {firstAyah && lastAyah
+              ? `${headerSurahName} · ${toArabicNumbers(firstAyah.ayah)}–${toArabicNumbers(lastAyah.ayah)} · ص ${toArabicNumbers(firstAyah.page)}`
+              : headerSurahName}
           </div>
+          {summary.startedAt !== undefined && (
+            <div className="text-xs text-muted-foreground">
+              {toArabicNumbers(
+                new Intl.DateTimeFormat("ar", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }).format(new Date(summary.startedAt)),
+              )}
+              {summary.durationMs !== undefined &&
+                ` · ${formatArabicDuration(summary.durationMs / 1000)}`}
+            </div>
+          )}
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {summary.mode && MODE_LABELS_AR[summary.mode] && (
+              <Badge variant="secondary">{MODE_LABELS_AR[summary.mode]}</Badge>
+            )}
+            {summary.sensitivity && SENSITIVITY_LABELS_AR[summary.sensitivity] && (
+              <Badge variant="outline">{SENSITIVITY_LABELS_AR[summary.sensitivity]}</Badge>
+            )}
+            {summary.detectTajweed !== undefined && (
+              <Badge variant="outline">
+                {summary.detectTajweed ? "التجويد مفعّل" : "التجويد معطّل"}
+              </Badge>
+            )}
+            {summary.startedAt !== undefined && (
+              <Badge variant="secondary">
+                {summary.wordsRecited >= summary.totalWords ? "مكتملة" : "متوقفة"}
+              </Badge>
+            )}
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={handleClose}
+          aria-label="إغلاق المراجعة"
+        >
+          <XIcon className="size-4" />
+        </Button>
+      </div>
+
+      <div className="shrink-0 space-y-2 border-b border-border px-3 py-3">
+        <div className="flex items-end justify-between gap-2">
+          <span className="text-3xl font-bold text-primary tabular-nums">
+            {toArabicNumbers(metrics.accuracyPercent)}٪
+          </span>
+          <span className="text-xs text-muted-foreground">الدقة</span>
+        </div>
+        <Progress value={metrics.accuracyPercent} aria-label="دقة الجلسة" />
+        {summary.speakingRate?.hasReliableEstimate && (
+          <p className="text-xs text-muted-foreground">
+            السرعة: {PACE_LABELS_AR[summary.speakingRate.pace] ?? summary.speakingRate.pace} · متوسط الحركة{" "}
+            {toArabicNumbers(Math.round(summary.speakingRate.avgShortVowelMs))}{" "}
+            <span dir="ltr">ms</span>
+          </p>
+        )}
+        <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">المتقنة غيباً</div>
-            <div className="mt-0.5 text-base font-bold text-emerald-500">
+            <div className="mt-0.5 text-base font-bold text-emerald-500 tabular-nums">
               {toArabicNumbers(metrics.masteredCount)}/
               {toArabicNumbers(summary.totalWords)}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">أخطاء صُححت ذاتياً</div>
-            <div className="mt-0.5 text-lg font-bold text-emerald-400">
+            <div className="mt-0.5 text-lg font-bold text-emerald-400 tabular-nums">
               {toArabicNumbers(metrics.selfCorrectedCount)}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">التلميحات</div>
-            <div className="mt-0.5 text-lg font-bold text-amber-700 dark:text-amber-400">
+            <div className="mt-0.5 text-lg font-bold text-amber-700 dark:text-amber-400 tabular-nums">
               {toArabicNumbers(summary.peeksCount)}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">الأخطاء</div>
-            <div className="mt-0.5 text-lg font-bold text-destructive">
+            <div className="mt-0.5 text-lg font-bold text-destructive tabular-nums">
               {toArabicNumbers(metrics.actualErrorsCount)}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">الساقطة</div>
-            <div className="mt-0.5 text-lg font-bold text-muted-foreground">
+            <div className="mt-0.5 text-lg font-bold text-muted-foreground tabular-nums">
               {toArabicNumbers(metrics.skippedCount)}
             </div>
           </div>
         </div>
-
         {summary.flags.length > 0 && (
           <p className="text-xs text-muted-foreground">
             أخطاء الحفظ: {toArabicNumbers(flagCategoryCounts.hifz)} ·
@@ -570,10 +639,12 @@ export function TasmeeSummaryDialog({
             {toArabicNumbers(flagCategoryCounts.tajweedTashkeel)}
           </p>
         )}
-
-        {summary.audioUrl && (
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
-            <audio
+      </div>
+                  {(summary.audioUrl || activePosition) && (
+          <div className="shrink-0 space-y-1.5 border-b border-border px-3 py-2">
+            {summary.audioUrl && (
+              <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
+<audio
               ref={audioRef}
               src={summary.audioUrl}
               preload="metadata"
@@ -617,19 +688,61 @@ export function TasmeeSummaryDialog({
               {formatArabicDuration(playbackMs / 1000)} /{" "}
               {formatArabicDuration(durationSec)}
             </span>
+              </div>
+            )}
+            <p aria-live="polite" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {activePosition ? (
+                <>
+                  <Badge variant="secondary">
+                    {activePosition.level === "phoneme" ? "فونيم" : activePosition.level === "word" ? "كلمة" : "آية"}
+                  </Badge>
+                  <span>
+                    {activeAyahObj
+                      ? `${SURAHS[activeAyahObj.surah - 1]?.nameAr ?? ""} ${toArabicNumbers(activeAyahObj.ayah)}`
+                      : activePosition.ayahKey}
+                    {activeWordObj && ` · ${activeWordObj.textUthmani}`}
+                    {activePosition.level === "phoneme" &&
+                      activePosition.tokenId !== undefined &&
+                      ` · ${phonemeIdsToArabic([activePosition.tokenId])}`}
+                  </span>
+                </>
+              ) : (
+                <span>بانتظار التشغيل</span>
+              )}
+            </p>
           </div>
         )}
 
+        <Tabs defaultValue="recitation" className="flex min-h-0 flex-1 flex-col">
+          <TabsList className="mx-3 mt-2 shrink-0">
+            <TabsTrigger value="recitation">التلاوة والآيات</TabsTrigger>
+            <TabsTrigger value="analysis">التحليل والأحكام</TabsTrigger>
+            <TabsTrigger value="settings">إعدادات الجلسة</TabsTrigger>
+          </TabsList>
+          <TabsContent value="recitation" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="shrink-0 px-3 pt-2">
+              <ToggleGroup
+                value={[ayahFilter]}
+                onValueChange={(vals) => {
+                  const v = vals[vals.length - 1];
+                  if (v === "all" || v === "flagged") setAyahFilter(v);
+                }}
+                aria-label="تصفية الآيات"
+              >
+                <ToggleGroupItem value="all">كل الآيات</ToggleGroupItem>
+                <ToggleGroupItem value="flagged">مواضع الملاحظات فقط</ToggleGroupItem>
+              </ToggleGroup>
+            </div>
         <div
           ref={listScrollRef}
-          className="max-h-96 space-y-4 overflow-y-auto pe-1"
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2 pe-1"
         >
           {summary.ayahs.length === 0 ? (
             <div className="rounded-lg border border-border bg-muted/20 p-4 text-center text-sm text-muted-foreground">
               لا توجد تفاصيل آيات محفوظة لهذه الجلسة.
             </div>
           ) : (
-            summary.ayahs.map((ayah) => {
+            visibleAyahs.map((ayah) => {
               const surahName =
                 SURAHS[ayah.surah - 1]?.nameAr ??
                 `سورة ${toArabicNumbers(ayah.surah)}`;
@@ -644,7 +757,7 @@ export function TasmeeSummaryDialog({
                 return c === "tashkeel" || c === "tajweed";
               });
               const ayahKey = `${ayah.surah}:${ayah.ayah}`;
-              const isActiveAyah = activePlaybackWord?.ayahKey === ayahKey;
+              const isActiveAyah = activePosition?.ayahKey === ayahKey;
 
               const renderFlagRow = (
                 flag: TasmeeFlagItem,
@@ -788,6 +901,9 @@ export function TasmeeSummaryDialog({
                       ayah={ayah}
                       flagsByWordKey={primaryFlagByWordKey}
                       activePlaybackWordKey={activePlaybackWordKey}
+                      activePlaybackPhoneme={
+                        activePosition?.ayahKey === ayahKey ? activePlaybackPhoneme : null
+                      }
                       selectedWordKey={selectedWord?.wordKey ?? null}
                       onActiveWordRect={({ top, bottom }) =>
                         scrollTimelineToWord(ayahKey, { top, bottom })
@@ -909,6 +1025,16 @@ export function TasmeeSummaryDialog({
                                   <span>تشغيل</span>
                                 </Button>
                               )}
+                            {summary.audioUrl && wordObj.startMs !== undefined && (
+                              <Button size="xs" variant="secondary" onClick={() => {
+                                const audio = audioRef.current;
+                                if (!audio || wordObj.startMs === undefined) return;
+                                audio.currentTime = wordObj.startMs / 1000;
+                                clipEndMsRef.current = null;
+                                void audio.play().catch(() => {});
+                                setIsPlaying(true);
+                              }}>تشغيل من هنا</Button>
+                            )}
                             {primaryFlag && (
                               <Button
                                 type="button"
@@ -961,10 +1087,118 @@ export function TasmeeSummaryDialog({
             })
           )}
         </div>
+          </TabsContent>
 
-        </div>
+          <TabsContent value="analysis" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+            <div className="space-y-3">
+              <section>
+                <h3 className="mb-1 text-xs font-semibold text-muted-foreground">تغطية القواعد</h3>
+                {summary.ruleCoverage === undefined ? (
+                  <p className="text-xs text-muted-foreground">لا توجد بيانات تغطية محفوظة لهذه الجلسة.</p>
+                ) : (
+                  <ul className="space-y-1">
+                    {[
+                      ...RULE_COVERAGE_ORDER.filter((r) => r in summary.ruleCoverage!.checkedByRule),
+                      ...Object.keys(summary.ruleCoverage.checkedByRule)
+                        .filter((r) => !RULE_COVERAGE_ORDER.includes(r))
+                        .sort(),
+                    ].map((rule) => {
+                      const checked = summary.ruleCoverage!.checkedByRule[rule] ?? 0;
+                      const flagged = Math.min(
+                        checked,
+                        Math.max(0, summary.ruleCoverage!.flaggedByRule[rule] ?? 0),
+                      );
+                      return (
+                        <li key={rule} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs">
+                          <span>{getRuleLabelAr(rule)}</span>
+                          <span className="tabular-nums">
+                            تم فحص {toArabicNumbers(checked)} موضعًا: {toArabicNumbers(checked - flagged)} متقن · {toArabicNumbers(flagged)} تنبيه
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+              <section>
+                <h3 className="mb-1 text-xs font-semibold text-muted-foreground">تشخيصات النموذج</h3>
+                <div className="space-y-1 text-xs">
+                  {summary.headDiagnostics?.meanConfidence !== undefined && (
+                    <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5">
+                      <span>متوسط ثقة النموذج</span>
+                      <span className="tabular-nums">{toArabicNumbers(Math.round(summary.headDiagnostics.meanConfidence * 100))}٪</span>
+                    </div>
+                  )}
+                  {summary.headDiagnostics?.meanBoundaryConfidence !== undefined && (
+                    <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5">
+                      <span>متوسط ثقة الحدود</span>
+                      <span className="tabular-nums">{toArabicNumbers(Math.round(summary.headDiagnostics.meanBoundaryConfidence * 100))}٪</span>
+                    </div>
+                  )}
+                  {summary.headDiagnostics?.meanTimingConfidence !== undefined && (
+                    <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5">
+                      <span>متوسط ثقة التوقيت</span>
+                      <span className="tabular-nums">{toArabicNumbers(Math.round(summary.headDiagnostics.meanTimingConfidence * 100))}٪</span>
+                    </div>
+                  )}
+                  {summary.speakingRate?.hasReliableEstimate && (
+                    <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5">
+                      <span>سرعة التلاوة</span>
+                      <span>
+                        {PACE_LABELS_AR[summary.speakingRate.pace] ?? summary.speakingRate.pace} · متوسط الحركة{" "}
+                        {toArabicNumbers(Math.round(summary.speakingRate.avgShortVowelMs))}{" "}
+                        <span dir="ltr">ms</span>
+                      </span>
+                    </div>
+                  )}
+                  {snrValues.length > 0 && (
+                    <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5">
+                      <span>نسبة الإشارة إلى الضوضاء</span>
+                      <span dir="ltr" className="tabular-nums">
+                        SNR {Math.round(Math.min(...snrValues))}–{Math.round(Math.max(...snrValues))} dB
+                      </span>
+                    </div>
+                  )}
+                  {summary.headDiagnostics && summary.headDiagnostics.headsPresent.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {summary.headDiagnostics.headsPresent.map((h) => (
+                        <Badge key={h} variant="outline" dir="ltr" className="font-mono text-[10px]">{h}</Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </TabsContent>
 
-        <DialogFooter className="shrink-0 flex-wrap gap-2 sm:justify-between">
+          <TabsContent value="settings" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+            <div className="space-y-1 text-xs">
+              {summary.mode && MODE_LABELS_AR[summary.mode] && (
+                <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5"><span>وضع التسميع</span><span>{MODE_LABELS_AR[summary.mode]}</span></div>
+              )}
+              {summary.sensitivity && SENSITIVITY_LABELS_AR[summary.sensitivity] && (
+                <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5"><span>مستوى الصرامة</span><span>{SENSITIVITY_LABELS_AR[summary.sensitivity]}</span></div>
+              )}
+              {summary.detectTajweed !== undefined && (
+                <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5"><span>تفعيل التجويد</span><span>{summary.detectTajweed ? "نعم" : "لا"}</span></div>
+              )}
+              {summary.holdOnMistake !== undefined && (
+                <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5"><span>التثبيت عند الخطأ</span><span>{summary.holdOnMistake ? "نعم" : "لا"}</span></div>
+              )}
+              {summary.maskStyle !== undefined && (
+                <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5"><span>نوع الإخفاء</span><span>{summary.maskStyle}</span></div>
+              )}
+              {summary.exemptLetters !== undefined && (
+                <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5"><span>الحروف المستثناة</span><span>{summary.exemptLetters.length > 0 ? summary.exemptLetters.join("، ") : "لا شيء"}</span></div>
+              )}
+              {summary.mode !== undefined && (
+                <div className="flex items-center justify-between rounded-md bg-muted/35 px-2.5 py-1.5"><span>الاحتساب في الإتقان</span><span>{summary.mode === "follow_along" ? "لا يُحتسب" : "يُحتسب"}</span></div>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
+
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2.5">
           {onRetestMistakes && metrics.weakWordKeys.length > 0 ? (
             <Button
               type="button"
@@ -986,8 +1220,7 @@ export function TasmeeSummaryDialog({
           <Button type="button" onClick={handleClose}>
             إغلاق
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+                </div>
+      </aside>
   );
 }

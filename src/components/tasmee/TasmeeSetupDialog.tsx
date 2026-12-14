@@ -75,6 +75,26 @@ const LISP_CANDIDATE_LETTERS = [
   "غ",
 ] as const;
 
+const SESSION_MODE_LABELS_AR: Record<string, string> = {
+  strict_hide: "تسميع محفوظ",
+  testing_sheikh: "اختبار الشيخ",
+  follow_along: "ضبط التلاوة",
+};
+
+const SESSION_SENSITIVITY_LABELS_AR: Record<string, string> = {
+  strict: "متساهل",
+  balanced: "متوسط",
+  sensitive: "حساس",
+  very_sensitive: "حساس جداً",
+};
+
+function formatSessionDurationMmSs(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return toArabicNumbers(`${mins}:${secs < 10 ? "0" : ""}${secs}`);
+}
+
 function formatSessionDateAr(unixSecs: number): string {
   try {
     const formatted = new Intl.DateTimeFormat("ar", {
@@ -1017,6 +1037,12 @@ export function TasmeeSetupDialog({
                                       : ""}
                                     كلمات: {toArabicNumbers(sess.wordsRecited)} ·
                                     أخطاء: {toArabicNumbers(sess.mistakesCount)}
+                                    {SESSION_MODE_LABELS_AR[sess.mode] &&
+                                      ` · ${SESSION_MODE_LABELS_AR[sess.mode]}`}
+                                    {SESSION_SENSITIVITY_LABELS_AR[sess.sensitivity] &&
+                                      ` · ${SESSION_SENSITIVITY_LABELS_AR[sess.sensitivity]}`}
+                                    {sess.endedAt !== null &&
+                                      ` · المدة ${formatSessionDurationMmSs(sess.endedAt - sess.startedAt)}`}
                                   </span>
                                 </div>
                               </button>

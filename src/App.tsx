@@ -29,7 +29,7 @@ import { AboutDialog } from "@/components/updater/AboutDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
 import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
 import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
-import { TasmeeSummaryDialog } from "@/components/tasmee/TasmeeSummaryDialog";
+import { TasmeeReviewSidebar } from "@/components/tasmee/TasmeeReviewSidebar";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -926,6 +926,15 @@ function App() {
             onDeleteBookmark={deleteBookmark}
           />
 
+          <TasmeeReviewSidebar
+            summary={tasmee.summary}
+            onClose={tasmee.dismissSummary}
+            onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
+            onJumpToAyah={handleJumpToAyah}
+            onFocusWord={handleJumpToAyah}
+            onRetestMistakes={(payload) => void tasmee.startFocusedRetest(payload)}
+          />
+
           <TafsirDialog
             open={isTafsirOpen}
             activeMushafId={activeMushafId}
@@ -1373,19 +1382,6 @@ function App() {
           onOpenChange={setIsTasmeeModelOpen}
           onDownload={() => void tasmee.downloadModel()}
           onRemoveModels={() => void tasmee.clearCachedModel()}
-        />
-
-        <TasmeeSummaryDialog
-          summary={tasmee.summary}
-          onClose={tasmee.dismissSummary}
-          onDismissFlag={(key, ruleClass) =>
-            void tasmee.dismissFlag(key, ruleClass)
-          }
-          onJumpToAyah={handleJumpToAyah}
-          onFocusWord={handleJumpToAyah}
-          onRetestMistakes={(payload) =>
-            void tasmee.startFocusedRetest(payload)
-          }
         />
 
         <CopyAsImageDialog

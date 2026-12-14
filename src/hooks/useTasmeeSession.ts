@@ -101,7 +101,7 @@ import {
   TasmeeVadGate,
   type WindowSnrSummary,
 } from "@/lib/tasmee-vad";
-import type { TasmeeRetestMistakesPayload } from "@/components/tasmee/TasmeeSummaryDialog";
+import type { TasmeeRetestMistakesPayload } from "@/components/tasmee/TasmeeReviewSidebar";
 import type {
   SerializedHeadBuffer,
   TasmeeEvalWorkerResponse,
