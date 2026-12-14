@@ -16,6 +16,7 @@ import {
 } from "./tasmee-ctc.ts";
 import {
   ALL_TAJWEED_HEADS,
+  CORE_TAJWEED_HEADS,
   TasmeeStreamTracker,
   evaluateSnrWindowMap,
   evaluateTakeWithCalibration,
@@ -34,6 +35,7 @@ import {
   phonemeIdsToArabic,
   splitArabicGraphemes,
   computeLetterHighlightRanges,
+  tokenIndexToCharRange,
 } from "./tasmee-phoneme-arabic.ts";
 
 function makeUniformLogProbs(
@@ -541,6 +543,31 @@ test("inspectCalibrationContext detects unverified-only calibration and opt-in e
 test("phonemeIdsToArabic converts phoneme IDs into clean Arabic script without Latin vowels", () => {
   assert.equal(phonemeIdsToArabic([2, 34, 25, 35, 26]), "آمِين");
   assert.equal(phonemeIdsToArabic([3, 32, 13, 25]), "بِسم");
+});
+
+test("tokenIndexToCharRange maps token indices to code-point ranges in the QPC word", () => {
+  const qpc = "بِسْمِ";
+  const tokens = [3, 32, 13, 25];
+  const cpLen = Array.from(qpc).length;
+
+  // First token maps to the first cluster.
+  const first = tokenIndexToCharRange(qpc, tokens, 0);
+  assert.ok(first);
+  assert.equal(first.from, 0);
+  assert.deepEqual(first, { from: 0, to: 1 });
+
+  // Middle token (index 2, second consonant) maps to the second cluster, in bounds.
+  const middle = tokenIndexToCharRange(qpc, tokens, 2);
+  assert.ok(middle);
+  assert.ok(middle.from >= 0 && middle.from <= middle.to && middle.to < cpLen);
+  assert.deepEqual(middle, { from: 2, to: 3 });
+
+  // Out-of-range indices return null.
+  assert.equal(tokenIndexToCharRange(qpc, tokens, -1), null);
+  assert.equal(tokenIndexToCharRange(qpc, tokens, tokens.length), null);
+
+  // Empty QPC word returns null.
+  assert.equal(tokenIndexToCharRange("", tokens, 0), null);
 });
 
 test("TasmeeStreamTracker 3-state feedback: correct, warning, and 3-attempt wrong hold/skip", () => {
@@ -1096,26 +1123,36 @@ test("evaluateTakeWithCalibration falls back to options.wordTimings for SNR tagg
   assert.equal(evaluateSnrWindowMap([noisyWindow], undefined).isUncertain, false);
 });
 
-test("resolveRequestedHeads always returns all 12 V4 heads regardless of detectTajweed", () => {
-  const expected = [
+test("resolveRequestedHeads selects core heads by default and all V4 heads with detectTajweed", () => {
+  assert.deepEqual(resolveRequestedHeads(false), [
     "log_probs",
     "inter1_log_probs",
-    "inter4_log_probs",
-    "id_log_probs",
     "timing_log_probs",
-    "gem",
+    "conf",
+  ]);
+  assert.equal(resolveRequestedHeads(false), CORE_TAJWEED_HEADS);
+
+  const all = resolveRequestedHeads(true);
+  assert.equal(all, ALL_TAJWEED_HEADS);
+  assert.equal(all.length, 7);
+  assert.deepEqual([...all], [
+    "log_probs",
+    "inter1_log_probs",
+    "timing_log_probs",
     "attr_tafkheem",
     "attr_ghunna",
     "attr_qalqalah",
+    "conf",
+  ]);
+  for (const head of [
+    "id_log_probs",
+    "inter4_log_probs",
     "attr_face",
     "boundary",
-    "conf",
-  ];
-  assert.deepEqual([...ALL_TAJWEED_HEADS], expected);
-  assert.deepEqual([...resolveRequestedHeads(true)], expected);
-  assert.deepEqual([...resolveRequestedHeads(false)], expected);
-  assert.deepEqual(resolveRequestedHeads(true), ALL_TAJWEED_HEADS);
-  assert.deepEqual(resolveRequestedHeads(false), ALL_TAJWEED_HEADS);
+    "gem",
+  ]) {
+    assert.ok(!all.includes(head), `unexpected pruned head ${head}`);
+  }
 });
 
 test("evaluateTakeWithCalibration reports head diagnostics and opt-in tafkheem/ghunna advisory flags", () => {
