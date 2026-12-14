@@ -16,7 +16,6 @@ import {
 } from "./tasmee-ctc.ts";
 import {
   ALL_TAJWEED_HEADS,
-  CORE_TAJWEED_HEADS,
   TasmeeStreamTracker,
   evaluateSnrWindowMap,
   evaluateTakeWithCalibration,
@@ -1097,36 +1096,26 @@ test("evaluateTakeWithCalibration falls back to options.wordTimings for SNR tagg
   assert.equal(evaluateSnrWindowMap([noisyWindow], undefined).isUncertain, false);
 });
 
-test("resolveRequestedHeads selects core heads by default and all V4 heads with detectTajweed", () => {
-  assert.deepEqual(resolveRequestedHeads(false), [
+test("resolveRequestedHeads always returns all 12 V4 heads regardless of detectTajweed", () => {
+  const expected = [
     "log_probs",
     "inter1_log_probs",
+    "inter4_log_probs",
+    "id_log_probs",
     "timing_log_probs",
-    "conf",
-  ]);
-  assert.equal(resolveRequestedHeads(false), CORE_TAJWEED_HEADS);
-
-  const all = resolveRequestedHeads(true);
-  assert.equal(all, ALL_TAJWEED_HEADS);
-  assert.equal(all.length, 7);
-  assert.deepEqual([...all], [
-    "log_probs",
-    "inter1_log_probs",
-    "timing_log_probs",
+    "gem",
     "attr_tafkheem",
     "attr_ghunna",
     "attr_qalqalah",
-    "conf",
-  ]);
-  for (const head of [
-    "id_log_probs",
-    "inter4_log_probs",
     "attr_face",
     "boundary",
-    "gem",
-  ]) {
-    assert.ok(!all.includes(head), `unexpected pruned head ${head}`);
-  }
+    "conf",
+  ];
+  assert.deepEqual([...ALL_TAJWEED_HEADS], expected);
+  assert.deepEqual([...resolveRequestedHeads(true)], expected);
+  assert.deepEqual([...resolveRequestedHeads(false)], expected);
+  assert.deepEqual(resolveRequestedHeads(true), ALL_TAJWEED_HEADS);
+  assert.deepEqual(resolveRequestedHeads(false), ALL_TAJWEED_HEADS);
 });
 
 test("evaluateTakeWithCalibration reports head diagnostics and opt-in tafkheem/ghunna advisory flags", () => {
@@ -1250,6 +1239,29 @@ test("evaluateTakeWithCalibration reports head diagnostics and opt-in tafkheem/g
   assert.ok(optedIn.headDiagnostics.headsPresent.includes("attr_tafkheem"));
   assert.equal(typeof optedIn.headDiagnostics.meanConfidence, "number");
   assert.ok(Math.abs((optedIn.headDiagnostics.meanConfidence ?? -1) - 0.5) < 1e-9);
+  assert.equal(typeof optedIn.speakingRate, "object");
+  assert.equal(typeof optedIn.speakingRate.avgShortVowelMs, "number");
+  assert.equal(typeof optedIn.speakingRate.sampleCount, "number");
+  assert.equal(typeof optedIn.speakingRate.hasReliableEstimate, "boolean");
+  const spanWordKeys = Object.keys(optedIn.wordPhonemeSpans);
+  assert.ok(spanWordKeys.length > 0, "wordPhonemeSpans should be non-empty");
+  const unitTokenIdsByWord = new Map<string, number[]>();
+  for (const u of units) {
+    const wk = words[u.rangeWordIndex]?.wordKey;
+    if (wk) {
+      const arr = unitTokenIdsByWord.get(wk) ?? [];
+      arr.push(u.tokenId);
+      unitTokenIdsByWord.set(wk, arr);
+    }
+  }
+  for (const wk of spanWordKeys) {
+    assert.ok(unitTokenIdsByWord.has(wk), `span wordKey ${wk} must be a real slice wordKey`);
+    for (const s of optedIn.wordPhonemeSpans[wk]) {
+      assert.ok(Number.isFinite(s.startMs) && Number.isFinite(s.endMs));
+      assert.ok(s.startMs <= s.endMs);
+      assert.ok(unitTokenIdsByWord.get(wk)?.includes(s.tokenId));
+    }
+  }
 
   const tafkheemFlags = optedIn.flags.filter((f) => f.ruleClass === "tafkheem");
   assert.equal(tafkheemFlags.length, 1);

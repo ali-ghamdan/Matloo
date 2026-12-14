@@ -15,12 +15,20 @@ import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { getQuranEngine, MUSHAF_MAX_PAGE } from "@/lib/quran-engine";
 import { loadIsolatedQvpPage } from "@/lib/quran-image-export";
 import { ensurePageLettersAttached } from "@/lib/quran-tajweed";
-import { computeLetterHighlightRanges } from "@/lib/tasmee-phoneme-arabic";
+import {
+  computeLetterHighlightRanges,
+  tokenIndexToCharRange,
+} from "@/lib/tasmee-phoneme-arabic";
 
 export interface QvpSummaryVerseCanvasProps {
   ayah: TasmeeSummaryAyah;
   flagsByWordKey: ReadonlyMap<string, TasmeeFlagItem>;
   activePlaybackWordKey: string | null;
+  readonly activePlaybackPhoneme?: {
+    readonly wordKey: string;
+    readonly tokenIndexInWord: number;
+    readonly tokenId: number;
+  } | null;
   selectedWordKey: string | null;
   onActiveWordRect?: (info: {
     wordKey: string;
@@ -52,6 +60,7 @@ interface LoadedPassageState {
   pageMap: Map<number, QvpPage>;
   styledDraws: ReturnType<QvpPassage["styledDrawList"]>;
   wordRects: RenderedWordRect[];
+  wordForms: Map<string, { qpc: string }>;
 }
 
 const DEFAULT_WIDTH = 560;
@@ -60,6 +69,7 @@ export function QvpSummaryVerseCanvas({
   ayah,
   flagsByWordKey,
   activePlaybackWordKey,
+  activePlaybackPhoneme,
   selectedWordKey,
   onActiveWordRect,
   onHoverFlagWord,
@@ -70,6 +80,7 @@ export function QvpSummaryVerseCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const loadedRef = useRef<LoadedPassageState | null>(null);
   const wordRectsRef = useRef<RenderedWordRect[]>([]);
+  const wordFormsRef = useRef<Map<string, { qpc: string }>>(new Map());
 
   const [containerWidth, setContainerWidth] = useState(DEFAULT_WIDTH);
   const [renderRev, setRenderRev] = useState(0);
@@ -149,11 +160,16 @@ export function QvpSummaryVerseCanvas({
           pageMap.set(ayah.page + 1, nextPage);
         }
 
+        const wordForms = new Map<string, { qpc: string }>();
         for (const p of segPages) {
           for (const word of ayah.words) {
             const wordIndex = p.findWord(ayah.surah, ayah.ayah, word.wordNumber);
             if (wordIndex < 0) {
               continue;
+            }
+            const qpcForm = p.wordForm(wordIndex, "qpc");
+            if (qpcForm) {
+              wordForms.set(word.wordKey, { qpc: qpcForm });
             }
             if (word.status === "unrecited" || word.fullStatus === "hidden") {
               p.style(Sel.wordChars(wordIndex, 0, 999), "#EDEAE455", {
@@ -295,14 +311,17 @@ export function QvpSummaryVerseCanvas({
           pageMap,
           styledDraws,
           wordRects,
+          wordForms,
         };
         wordRectsRef.current = wordRects;
+        wordFormsRef.current = wordForms;
         setLoadFailed(false);
         setRenderRev((r) => r + 1);
       } catch {
         if (!cancelled) {
           loadedRef.current = null;
           wordRectsRef.current = [];
+          wordFormsRef.current = new Map();
           setLoadFailed(true);
         }
       }
@@ -355,7 +374,38 @@ export function QvpSummaryVerseCanvas({
       const isPlaybackActive = wr.wordKey === activePlaybackWordKey;
       const isSelected = wr.wordKey === selectedWordKey;
 
-      if (isPlaybackActive) {
+      const phonemeRange =
+        activePlaybackPhoneme && wr.wordKey === activePlaybackPhoneme.wordKey
+          ? (() => {
+              const qpc = wordFormsRef.current.get(wr.wordKey)?.qpc;
+              if (!qpc) return null;
+              return tokenIndexToCharRange(
+                qpc,
+                ayahWordByKey.get(wr.wordKey)?.expectedTokenIds ?? [],
+                activePlaybackPhoneme.tokenIndexInWord,
+              );
+            })()
+          : null;
+
+      if (activePlaybackPhoneme && phonemeRange && wr.wordKey === activePlaybackPhoneme.wordKey) {
+        const qpc = wordFormsRef.current.get(wr.wordKey)?.qpc ?? "";
+        const cpLen = Array.from(qpc).length;
+        ctx.fillStyle = "rgba(14,165,233,0.18)";
+        ctx.strokeStyle = "#0EA5E9";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(wr.x - 2, wr.y - 2, wr.w + 4, wr.h + 4, 5);
+        ctx.fill();
+        ctx.stroke();
+        if (cpLen > 0) {
+          const subW = Math.max(3, wr.w * ((phonemeRange.to - phonemeRange.from + 1) / cpLen));
+          const subX = wr.x + wr.w * (1 - (phonemeRange.to + 1) / cpLen);
+          ctx.fillStyle = "rgba(14,165,233,0.55)";
+          ctx.beginPath();
+          ctx.roundRect(subX, wr.y + 2, subW, wr.h - 4, 3);
+          ctx.fill();
+        }
+      } else if (isPlaybackActive) {
         ctx.fillStyle = "rgba(75, 181, 142, 0.28)";
         ctx.strokeStyle = "#4BB58E";
         ctx.lineWidth = 1.5;
@@ -405,6 +455,8 @@ export function QvpSummaryVerseCanvas({
   }, [
     renderRev,
     activePlaybackWordKey,
+    activePlaybackPhoneme,
+    ayahWordByKey,
     selectedWordKey,
     flagsByWordKey,
     onActiveWordRect,

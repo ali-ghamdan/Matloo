@@ -55,6 +55,7 @@ export const ALL_TAJWEED_HEADS: readonly string[] = [
 ];
 
 export function resolveRequestedHeads(_detectTajweed: boolean): readonly string[] {
+  void _detectTajweed;
   return ALL_TAJWEED_HEADS;
 }
 

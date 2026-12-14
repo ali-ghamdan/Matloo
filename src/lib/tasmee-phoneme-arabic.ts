@@ -329,6 +329,30 @@ export interface LetterCharRange {
   readonly status: "warning" | "error";
 }
 
+export function tokenIndexToCharRange(
+  qpcWord: string,
+  expectedTokenIds: readonly number[],
+  tokenIndexInWord: number,
+): { readonly from: number; readonly to: number } | null {
+  if (!qpcWord || tokenIndexInWord < 0 || tokenIndexInWord >= expectedTokenIds.length) {
+    return null;
+  }
+  const clusters = splitArabicGraphemes(qpcWord);
+  if (clusters.length === 0) {
+    return null;
+  }
+  const clusterIdx = mapTokenIndicesToClusters(clusters, expectedTokenIds)[tokenIndexInWord];
+  if (clusterIdx === undefined || clusterIdx < 0 || clusterIdx >= clusters.length) {
+    return null;
+  }
+  let from = 0;
+  for (let i = 0; i < clusterIdx; i += 1) {
+    from += Array.from(clusters[i]).length;
+  }
+  const to = from + Array.from(clusters[clusterIdx]).length - 1;
+  return { from, to };
+}
+
 export function computeLetterHighlightRanges(
   qpcWord: string,
   expectedTokenIds: readonly number[],
