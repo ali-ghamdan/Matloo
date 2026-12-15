@@ -1,8 +1,6 @@
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::TcpListener;
-use std::path::{Component, Path, PathBuf};
-use std::thread;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -808,112 +806,107 @@ pub(crate) fn parse_byte_range(header: &str, total_len: u64) -> Option<(u64, u64
     Some((start, end))
 }
 
-pub struct LocalAudioServerState {
-    pub port: u16,
+const MAX_AUDIO_RESPONSE_BYTES: u64 = 1024 * 1024;
+
+fn local_audio_url(path: &str) -> String {
+    if cfg!(target_os = "windows") {
+        format!("http://matloo-audio.localhost/{path}")
+    } else {
+        format!("matloo-audio://localhost/{path}")
+    }
 }
 
-pub fn start_local_audio_server(app_data_dir: PathBuf) -> Result<LocalAudioServerState, AppError> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| {
-        AppError::Io(io::Error::other(format!(
-            "failed to bind local audio server: {e}"
-        )))
-    })?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| {
-            AppError::Io(io::Error::other(format!(
-                "failed to read local audio server addr: {e}"
-            )))
-        })?
-        .port();
+pub(crate) fn encode_uri_path_segment(segment: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push('%');
+            encoded.push(HEX[(byte >> 4) as usize] as char);
+            encoded.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    encoded
+}
 
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else {
-                continue;
+fn percent_decode_path(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return None;
+            }
+            let hex_digit = |byte: u8| -> Option<u8> {
+                match byte {
+                    b'0'..=b'9' => Some(byte - b'0'),
+                    b'a'..=b'f' => Some(byte - b'a' + 10),
+                    b'A'..=b'F' => Some(byte - b'A' + 10),
+                    _ => None,
+                }
             };
-            let root = app_data_dir.clone();
-            thread::spawn(move || {
-                handle_local_audio_tcp(&mut stream, &root);
-            });
+            let high = hex_digit(bytes[index + 1])?;
+            let low = hex_digit(bytes[index + 2])?;
+            decoded.push((high << 4) | low);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
         }
-    });
-
-    Ok(LocalAudioServerState { port })
+    }
+    String::from_utf8(decoded).ok()
 }
 
-fn write_http_error(stream: &mut std::net::TcpStream, status: &str, body: &[u8]) {
-    let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(body);
-}
-
-fn handle_local_audio_tcp(stream: &mut std::net::TcpStream, app_data_dir: &Path) {
-    let Ok(cloned) = stream.try_clone() else {
-        return;
-    };
-    let mut reader = BufReader::new(cloned);
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() || request_line.is_empty() {
-        return;
+fn resolve_local_audio_file(app_data_dir: &Path, uri_path: &str) -> Option<PathBuf> {
+    let relative = uri_path.strip_prefix('/')?;
+    let decoded = percent_decode_path(relative)?;
+    if decoded.len() > 512 || decoded.contains('\0') || decoded.contains("//") {
+        return None;
     }
-
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or_default();
-    let raw_target = parts.next().unwrap_or_default();
-    if method != "GET" && method != "HEAD" {
-        write_http_error(stream, "405 Method Not Allowed", b"Method Not Allowed");
-        return;
+    let mut segments = decoded.split('/');
+    let safe_dir = segments.next()?;
+    let tier = segments.next()?;
+    let filename = segments.next()?;
+    if segments.next().is_some() {
+        return None;
     }
-
-    let mut range_header: Option<String> = None;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).is_err() {
-            return;
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((name, value)) = trimmed.split_once(':')
-            && name.trim().eq_ignore_ascii_case("range")
-        {
-            range_header = Some(value.trim().to_string());
-        }
-    }
-
-    let uri_path = raw_target.split('?').next().unwrap_or_default();
-    let relative = uri_path.trim_start_matches('/');
-    let rel_path = Path::new(relative);
-    if relative.is_empty()
-        || rel_path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
+    if safe_dir.is_empty()
+        || safe_dir == "."
+        || safe_dir == ".."
+        || safe_dir.contains("..")
+        || safe_dir.contains('\\')
+        || !safe_dir
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
     {
-        write_http_error(stream, "404 Not Found", b"Not Found");
-        return;
+        return None;
+    }
+    if !ALLOWED_TIERS.contains(&tier) {
+        return None;
+    }
+    let (stem, extension) = filename.split_once('.')?;
+    if stem.len() != 3 || !stem.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let surah: u16 = stem.parse().ok()?;
+    if !(1..=114).contains(&surah) || !matches!(extension, "mp3" | "opus") {
+        return None;
     }
 
-    let file_path = app_data_dir.join("recitations").join(rel_path);
-    let Ok(metadata) = fs::metadata(&file_path) else {
-        write_http_error(stream, "404 Not Found", b"Not Found");
-        return;
-    };
-    if !metadata.is_file() {
-        write_http_error(stream, "404 Not Found", b"Not Found");
-        return;
+    let canonical_root = fs::canonicalize(app_data_dir.join("recitations")).ok()?;
+    let canonical_file =
+        fs::canonicalize(canonical_root.join(safe_dir).join(tier).join(filename)).ok()?;
+    if !canonical_file.starts_with(&canonical_root) || !canonical_file.is_file() {
+        return None;
     }
-    let Ok(mut file) = fs::File::open(&file_path) else {
-        write_http_error(stream, "404 Not Found", b"Not Found");
-        return;
-    };
+    Some(canonical_file)
+}
 
-    let total_len = metadata.len();
-    let content_type = match file_path
+fn audio_content_type(path: &Path) -> &'static str {
+    match path
         .extension()
         .and_then(|ext| ext.to_str())
         .unwrap_or_default()
@@ -923,120 +916,90 @@ fn handle_local_audio_tcp(stream: &mut std::net::TcpStream, app_data_dir: &Path)
         "opus" => "audio/ogg",
         "mp3" => "audio/mpeg",
         _ => "application/octet-stream",
-    };
-
-    if let Some((start, end)) = range_header
-        .as_deref()
-        .and_then(|header| parse_byte_range(header, total_len))
-    {
-        let len = end - start + 1;
-        if file.seek(SeekFrom::Start(start)).is_err() {
-            write_http_error(stream, "500 Internal Server Error", b"Seek Error");
-            return;
-        }
-        let header = format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Length: {len}\r\nContent-Range: bytes {start}-{end}/{total_len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
-        );
-        if stream.write_all(header.as_bytes()).is_err() {
-            return;
-        }
-        if method != "HEAD" {
-            let mut limited = file.take(len);
-            let _ = io::copy(&mut limited, stream);
-        }
-        return;
-    }
-
-    let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Length: {total_len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
-    );
-    if stream.write_all(header.as_bytes()).is_err() {
-        return;
-    }
-    if method != "HEAD" {
-        let _ = io::copy(&mut file, stream);
     }
 }
 
-pub fn serve_local_audio_request(
+fn audio_error_response(status: u16, body: &'static str) -> tauri::http::Response<Vec<u8>> {
+    tauri::http::Response::builder()
+        .status(status)
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .body(body.as_bytes().to_vec())
+        .expect("static audio error response")
+}
+
+pub(crate) fn serve_local_audio_request(
     app_data_dir: &Path,
+    method: &str,
     uri_path: &str,
     range_header: Option<&str>,
 ) -> tauri::http::Response<Vec<u8>> {
-    let not_found = || {
-        tauri::http::Response::builder()
-            .status(404)
-            .header("Content-Type", "text/plain; charset=utf-8")
-            .body(b"Not Found".to_vec())
-            .expect("static 404 response")
+    if method != "GET" && method != "HEAD" {
+        let mut response = audio_error_response(405, "Method Not Allowed");
+        response
+            .headers_mut()
+            .insert("Allow", "GET, HEAD".parse().expect("valid Allow header"));
+        return response;
+    }
+
+    let Some(file_path) = resolve_local_audio_file(app_data_dir, uri_path) else {
+        return audio_error_response(404, "Not Found");
     };
-
-    let relative = uri_path.trim_start_matches('/');
-    if relative.is_empty() {
-        return not_found();
-    }
-
-    let rel_path = Path::new(relative);
-    if rel_path
-        .components()
-        .any(|component| !matches!(component, Component::Normal(_)))
-    {
-        return not_found();
-    }
-
-    let file_path = app_data_dir.join("recitations").join(rel_path);
-    let Ok(metadata) = fs::metadata(&file_path) else {
-        return not_found();
+    let Ok(mut file) = fs::File::open(&file_path) else {
+        return audio_error_response(404, "Not Found");
+    };
+    let Ok(metadata) = file.metadata() else {
+        return audio_error_response(404, "Not Found");
     };
     if !metadata.is_file() {
-        return not_found();
+        return audio_error_response(404, "Not Found");
     }
-    let Ok(mut file) = fs::File::open(&file_path) else {
-        return not_found();
-    };
+
     let total_len = metadata.len();
-    let content_type = match file_path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "opus" => "audio/ogg",
-        "mp3" => "audio/mpeg",
-        _ => "application/octet-stream",
+    let (status, start, end) = if let Some(header) = range_header {
+        match parse_byte_range(header, total_len) {
+            Some((start, end)) => {
+                let end = start + (end - start).min(MAX_AUDIO_RESPONSE_BYTES - 1);
+                (206, start, end)
+            }
+            None => {
+                return tauri::http::Response::builder()
+                    .status(416)
+                    .header("Content-Range", format!("bytes */{total_len}"))
+                    .header("Content-Type", "text/plain; charset=utf-8")
+                    .body(b"Range Not Satisfiable".to_vec())
+                    .expect("valid range error response");
+            }
+        }
+    } else if total_len > MAX_AUDIO_RESPONSE_BYTES {
+        (206, 0, MAX_AUDIO_RESPONSE_BYTES - 1)
+    } else {
+        (200, 0, total_len.saturating_sub(1))
     };
 
-    if let Some((start, end)) = range_header.and_then(|header| parse_byte_range(header, total_len)) {
-        let len = end - start + 1;
+    let len = if total_len == 0 { 0 } else { end - start + 1 };
+    let mut body = Vec::new();
+    if method != "HEAD" && len > 0 {
         if file.seek(SeekFrom::Start(start)).is_err() {
-            return not_found();
+            return audio_error_response(500, "Read Error");
         }
         let mut buffer = vec![0u8; len as usize];
         if file.read_exact(&mut buffer).is_err() {
-            return not_found();
+            return audio_error_response(500, "Read Error");
         }
-        return tauri::http::Response::builder()
-            .status(206)
-            .header("Content-Type", content_type)
-            .header("Accept-Ranges", "bytes")
-            .header("Content-Length", len.to_string())
-            .header("Content-Range", format!("bytes {start}-{end}/{total_len}"))
-            .body(buffer)
-            .expect("valid partial response");
+        body = buffer;
     }
 
-    let mut buffer = Vec::with_capacity(total_len as usize);
-    if file.read_to_end(&mut buffer).is_err() {
-        return not_found();
-    }
-    tauri::http::Response::builder()
-        .status(200)
-        .header("Content-Type", content_type)
+    let mut builder = tauri::http::Response::builder()
+        .status(status)
+        .header("Content-Type", audio_content_type(&file_path))
         .header("Accept-Ranges", "bytes")
-        .header("Content-Length", total_len.to_string())
-        .body(buffer)
-        .expect("valid full response")
+        .header("Content-Length", len.to_string());
+    if status == 206 {
+        builder = builder.header("Content-Range", format!("bytes {start}-{end}/{total_len}"));
+    }
+    builder
+        .body(body)
+        .expect("valid local audio response")
 }
 
 struct SurahTierFile {
@@ -2079,7 +2042,6 @@ pub fn audio_resolve_local_surah_url(
     recitation_code: String,
     surah: u16,
     app: AppHandle,
-    server: State<'_, LocalAudioServerState>,
 ) -> Result<Option<String>, AppError> {
     if !(1..=114).contains(&surah) {
         return Err(AppError::Validation(
@@ -2097,10 +2059,13 @@ pub fn audio_resolve_local_surah_url(
         for ext in extensions {
             let filename = format!("{surah:03}.{ext}");
             if base.join(tier).join(&filename).is_file() {
-                return Ok(Some(format!(
-                    "http://127.0.0.1:{}/{safe_dir}/{tier}/{filename}",
-                    server.port
-                )));
+                let path = format!(
+                    "{}/{}/{}",
+                    encode_uri_path_segment(&safe_dir),
+                    encode_uri_path_segment(tier),
+                    encode_uri_path_segment(&filename)
+                );
+                return Ok(Some(local_audio_url(&path)));
             }
         }
     }
@@ -2157,5 +2122,144 @@ mod tests {
         assert_eq!(parse_byte_range("bytes=-0", 1000), None);
         assert_eq!(parse_byte_range("bytes=0-99", 0), None);
         assert_eq!(parse_byte_range("bytes=0-1,5-6", 1000), None);
+    }
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("matloo_audio_test_{tag}_{nanos}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn local_audio_url_uses_app_protocol() {
+        let url = local_audio_url("husary/original/001.mp3");
+        assert!(!url.contains("127.0.0.1"));
+        if cfg!(target_os = "windows") {
+            assert_eq!(url, "http://matloo-audio.localhost/husary/original/001.mp3");
+        } else {
+            assert_eq!(url, "matloo-audio://localhost/husary/original/001.mp3");
+        }
+        assert_eq!(encode_uri_path_segment("ar.alafasy"), "ar.alafasy");
+        assert_eq!(encode_uri_path_segment("a b"), "a%20b");
+    }
+
+    #[test]
+    fn serve_local_audio_request_returns_bounded_chunks_and_validates_requests() {
+        let root = temp_test_dir("serve");
+        let recitations = root.join("recitations");
+        let dir = recitations.join("husary").join("original");
+        fs::create_dir_all(&dir).expect("create recitation dir");
+        let payload: Vec<u8> = (0..(MAX_AUDIO_RESPONSE_BYTES + 17))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let total_len = payload.len() as u64;
+        fs::write(dir.join("001.mp3"), &payload).expect("write audio fixture");
+        fs::write(dir.join("002.mp3"), vec![7u8; 128]).expect("write small audio fixture");
+        fs::write(dir.join("001.mp3.part"), b"partial").expect("write partial fixture");
+        fs::write(root.join("secret.mp3"), b"secret").expect("write secret fixture");
+
+        let response =
+            serve_local_audio_request(&root, "GET", "/husary/original/001.mp3", Some("bytes=0-"));
+        assert_eq!(response.status().as_u16(), 206);
+        assert_eq!(
+            response.headers().get("Content-Length").and_then(|value| value.to_str().ok()),
+            Some("1048576")
+        );
+        assert_eq!(
+            response.headers().get("Content-Range").and_then(|value| value.to_str().ok()),
+            Some(format!("bytes 0-1048575/{total_len}").as_str())
+        );
+        assert_eq!(response.headers().get("Content-Type").and_then(|value| value.to_str().ok()), Some("audio/mpeg"));
+        assert!(response.headers().get("Access-Control-Allow-Origin").is_none());
+        assert_eq!(response.body().len(), MAX_AUDIO_RESPONSE_BYTES as usize);
+        assert_eq!(response.body().as_slice(), &payload[..MAX_AUDIO_RESPONSE_BYTES as usize]);
+
+        let head_response =
+            serve_local_audio_request(&root, "HEAD", "/husary/original/001.mp3", Some("bytes=0-"));
+        assert_eq!(head_response.status().as_u16(), 206);
+        assert!(head_response.body().is_empty());
+        assert_eq!(
+            head_response.headers().get("Content-Length").and_then(|value| value.to_str().ok()),
+            Some("1048576")
+        );
+
+        let second_range = serve_local_audio_request(
+            &root,
+            "GET",
+            "/husary/original/001.mp3",
+            Some("bytes=1048576-"),
+        );
+        assert_eq!(second_range.status().as_u16(), 206);
+        assert_eq!(second_range.body().as_slice(), &payload[MAX_AUDIO_RESPONSE_BYTES as usize..]);
+        assert!(second_range.headers().get("Access-Control-Allow-Origin").is_none());
+
+        let unchunked_large =
+            serve_local_audio_request(&root, "GET", "/husary/original/001.mp3", None);
+        assert_eq!(unchunked_large.status().as_u16(), 206);
+        assert_eq!(unchunked_large.body().len(), MAX_AUDIO_RESPONSE_BYTES as usize);
+
+        let small =
+            serve_local_audio_request(&root, "GET", "/husary/original/002.mp3", None);
+        assert_eq!(small.status().as_u16(), 200);
+        assert_eq!(small.headers().get("Content-Length").and_then(|value| value.to_str().ok()), Some("128"));
+        assert_eq!(small.body().len(), 128);
+
+        let encoded_path = serve_local_audio_request(
+            &root,
+            "GET",
+            "/husary/original/001%2Emp3",
+            Some("bytes=0-15"),
+        );
+        assert_eq!(encoded_path.status().as_u16(), 206);
+        assert_eq!(encoded_path.body().len(), 16);
+
+        let unsatisfiable = serve_local_audio_request(
+            &root,
+            "GET",
+            "/husary/original/001.mp3",
+            Some("bytes=99999999-"),
+        );
+        assert_eq!(unsatisfiable.status().as_u16(), 416);
+        assert_eq!(
+            unsatisfiable.headers().get("Content-Range").and_then(|value| value.to_str().ok()),
+            Some(format!("bytes */{total_len}").as_str())
+        );
+
+        for bad_path in [
+            "/../secret.mp3",
+            "/%2e%2e/secret.mp3",
+            "/husary/original/001.mp3.part",
+            "/husary/invalid/001.mp3",
+            "/husary/original/999.mp3",
+            "/husary/original/missing.mp3",
+            "/husary/original/001%2Emp3%2Epart",
+        ] {
+            let response = serve_local_audio_request(&root, "GET", bad_path, None);
+            assert_eq!(response.status().as_u16(), 404, "unexpected status for {bad_path}");
+        }
+
+        let wrong_method =
+            serve_local_audio_request(&root, "POST", "/husary/original/001.mp3", None);
+        assert_eq!(wrong_method.status().as_u16(), 405);
+        assert_eq!(wrong_method.headers().get("Allow").and_then(|value| value.to_str().ok()), Some("GET, HEAD"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let outside = root.join("outside.mp3");
+            fs::write(&outside, b"outside").expect("write outside fixture");
+            let evil_dir = recitations.join("evil").join("original");
+            fs::create_dir_all(&evil_dir).expect("create evil dir");
+            symlink(&outside, evil_dir.join("003.mp3")).expect("create symlink fixture");
+            let symlink_response =
+                serve_local_audio_request(&root, "GET", "/evil/original/003.mp3", None);
+            assert_eq!(symlink_response.status().as_u16(), 404);
+        }
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -27,6 +27,13 @@ pub fn run() {
             }
         })
         .register_uri_scheme_protocol("matloo-audio", |ctx, request| {
+            if ctx.webview_label() != "main" {
+                return tauri::http::Response::builder()
+                    .status(403)
+                    .header("Content-Type", "text/plain; charset=utf-8")
+                    .body(b"Forbidden".to_vec())
+                    .expect("static forbidden response");
+            }
             let app_data_dir = ctx
                 .app_handle()
                 .path()
@@ -35,8 +42,13 @@ pub fn run() {
             let range = request
                 .headers()
                 .get("range")
-                .and_then(|v| v.to_str().ok());
-            commands::audio::serve_local_audio_request(&app_data_dir, request.uri().path(), range)
+                .and_then(|value| value.to_str().ok());
+            commands::audio::serve_local_audio_request(
+                &app_data_dir,
+                request.method().as_str(),
+                request.uri().path(),
+                range,
+            )
         })
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -63,9 +75,6 @@ pub fn run() {
             app.manage(commands::resources::DownloadRegistry::default());
             app.manage(media_controls::MediaControlsState::default());
             app.manage(audio_stream::AudioStreamState::default());
-            let local_audio_server =
-                commands::audio::start_local_audio_server(app_data_dir.clone())?;
-            app.manage(local_audio_server);
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
             )));
