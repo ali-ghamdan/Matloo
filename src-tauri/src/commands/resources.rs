@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
-use reqwest::header::RANGE;
+use reqwest::header::{CONTENT_TYPE, RANGE};
 use reqwest::StatusCode;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,16 @@ const PART_SUFFIX: &str = ".part";
 const PROGRESS_EVENT_NAME: &str = "resource-download-progress";
 const MIN_PAGE: u16 = 1;
 const MAX_PAGE: u16 = 604;
+const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+const MAX_MANIFEST_RESOURCES: usize = 256;
+const MAX_RESOURCE_FILES: usize = 64;
+const MAX_RESOURCE_TOTAL_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: usize = 4096;
+const MAX_ZIP_ENTRY_NAME_BYTES: usize = 1024;
+const MAX_ZIP_UNCOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_ZIP_COMPRESSION_RATIO: u64 = 200;
+const RESOURCE_REDIRECT_LIMIT: usize = 5;
+const ALLOWED_REMOTE_HOST_SUFFIXES: &[&str] = &["huggingface.co", "hf.co"];
 
 pub struct DownloadRegistry {
     tokens: Mutex<HashMap<String, CancellationToken>>,
@@ -476,33 +487,81 @@ fn is_verified_mushaf(resources_root: &Path, mushaf_id: &str) -> Result<bool, Ap
     verify_receipt_on_disk(&dir, &receipt)
 }
 
+fn copy_zip_entry_limited(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    max_bytes: u64,
+) -> Result<u64, AppError> {
+    let mut buffer = [0u8; 64 * 1024];
+    let mut written = 0u64;
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        let next = written.saturating_add(read as u64);
+        if next > max_bytes {
+            return Err(AppError::Validation(
+                "zip archive exceeds safe extraction limits".into(),
+            ));
+        }
+        writer.write_all(&buffer[..read])?;
+        written = next;
+    }
+    Ok(written)
+}
+
 pub(crate) fn extract_zip_archive(
     archive_path: &Path,
     target_dir: &Path,
 ) -> Result<Vec<LocalVerifiedFile>, AppError> {
     let file = File::open(archive_path)?;
+    let archive_len = file.metadata()?.len().max(1);
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| AppError::Validation(format!("invalid zip archive: {e}")))?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(AppError::Validation(
+            "zip archive contains too many entries".into(),
+        ));
+    }
+    let max_uncompressed = MAX_ZIP_UNCOMPRESSED_BYTES
+        .min(archive_len.saturating_mul(MAX_ZIP_COMPRESSION_RATIO));
     let mut extracted = Vec::new();
+    let mut total_uncompressed = 0u64;
 
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
             .map_err(|e| AppError::Validation(format!("failed reading zip entry: {e}")))?;
+        if entry.name().len() > MAX_ZIP_ENTRY_NAME_BYTES {
+            return Err(AppError::Validation(
+                "zip entry name is too long".into(),
+            ));
+        }
         let Some(enclosed) = entry.enclosed_name() else {
             return Err(AppError::Validation(
-                "zip archive contains unsafe path traversal".to_string(),
+                "zip archive contains unsafe path traversal".into(),
             ));
         };
         let out_path = target_dir.join(&enclosed);
         if entry.is_dir() {
             fs::create_dir_all(&out_path)?;
         } else {
+            if entry.size() > max_uncompressed.saturating_sub(total_uncompressed) {
+                return Err(AppError::Validation(
+                    "zip archive exceeds safe extraction limits".into(),
+                ));
+            }
             if let Some(parent) = out_path.parent() {
                 fs::create_dir_all(parent)?;
             }
             let mut out_file = File::create(&out_path)?;
-            io::copy(&mut entry, &mut out_file)?;
+            let written = copy_zip_entry_limited(
+                &mut entry,
+                &mut out_file,
+                max_uncompressed.saturating_sub(total_uncompressed),
+            )?;
+            total_uncompressed = total_uncompressed.saturating_add(written);
             let sha256 = compute_file_sha256(&out_path)?;
             let size = fs::metadata(&out_path)?.len();
             extracted.push(LocalVerifiedFile {
@@ -632,22 +691,183 @@ fn remove_part_files_recursive(dir: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
+fn is_allowed_remote_url(url: &reqwest::Url) -> bool {
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    ALLOWED_REMOTE_HOST_SUFFIXES
+        .iter()
+        .any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}")))
+}
+
+fn validate_remote_url(raw: &str) -> Result<reqwest::Url, AppError> {
+    let url = reqwest::Url::parse(raw)
+        .map_err(|_| AppError::Validation(format!("invalid remote URL: {raw}")))?;
+    if !is_allowed_remote_url(&url) {
+        return Err(AppError::Validation(format!(
+            "remote URL is not an allowed HTTPS origin: {raw}"
+        )));
+    }
+    Ok(url)
+}
+
+fn build_resource_http_client() -> Result<reqwest::Client, AppError> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= RESOURCE_REDIRECT_LIMIT {
+                attempt.error("too many redirects")
+            } else if is_allowed_remote_url(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.error("redirect to untrusted host")
+            }
+        }))
+        .build()
+        .map_err(|e| AppError::Network(e.to_string()))
+}
+
+async fn read_response_limited(
+    response: reqwest::Response,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, AppError> {
+    if let Some(length) = response.content_length()
+        && length > max_bytes
+    {
+        return Err(AppError::Validation(format!(
+            "{label} response exceeds the size limit"
+        )));
+    }
+    let mut stream = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| AppError::Network(e.to_string()))?;
+        if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+            return Err(AppError::Validation(format!(
+                "{label} response exceeds the size limit"
+            )));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+async fn fetch_url_limited(
+    client: &reqwest::Client,
+    url: &reqwest::Url,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, AppError> {
+    let response = client
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|e| AppError::Network(e.to_string()))?
+        .error_for_status()
+        .map_err(|e| AppError::Network(e.to_string()))?;
+    read_response_limited(response, max_bytes, label).await
+}
+
+fn validate_manifest_resource(resource: &ManifestResource) -> Result<(), AppError> {
+    validate_resource_type(&resource.resource_type)?;
+    validate_segment(&resource.id, "resource id")?;
+    if resource.files.is_empty() || resource.files.len() > MAX_RESOURCE_FILES {
+        return Err(AppError::Validation(format!(
+            "resource '{}' has an invalid number of files",
+            resource.id
+        )));
+    }
+    let mut names = HashSet::new();
+    let mut total_bytes = 0u64;
+    for file in &resource.files {
+        resolve_safe_relative_path(Path::new("."), &file.name)?;
+        if file.name.contains('\\')
+            || file
+                .name
+                .split('/')
+                .any(|segment| segment.starts_with('.'))
+        {
+            return Err(AppError::Validation(format!(
+                "resource '{}' has an unsafe file name",
+                resource.id
+            )));
+        }
+        if !names.insert(file.name.clone()) {
+            return Err(AppError::Validation(format!(
+                "resource '{}' has duplicate file names",
+                resource.id
+            )));
+        }
+        validate_remote_url(&file.url)?;
+        if file.sha256.len() != 64 || !file.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(AppError::Validation(format!(
+                "resource '{}' has an invalid SHA-256 value",
+                resource.id
+            )));
+        }
+        total_bytes = total_bytes.checked_add(file.size).ok_or_else(|| {
+            AppError::Validation(format!("resource '{}' size overflow", resource.id))
+        })?;
+        if total_bytes > MAX_RESOURCE_TOTAL_BYTES {
+            return Err(AppError::Validation(format!(
+                "resource '{}' exceeds the total size limit",
+                resource.id
+            )));
+        }
+    }
+    if let Some(preview_url) = resource
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get("preview_url"))
+        .and_then(|value| value.as_str())
+    {
+        validate_remote_url(preview_url)?;
+    }
+    Ok(())
+}
+
+fn validate_manifest(manifest: &Manifest) -> Result<(), AppError> {
+    if manifest.resources.len() > MAX_MANIFEST_RESOURCES {
+        return Err(AppError::Validation(
+            "manifest contains too many resources".into(),
+        ));
+    }
+    let mut seen = HashSet::new();
+    for resource in &manifest.resources {
+        validate_manifest_resource(resource)?;
+        if !seen.insert((resource.resource_type.clone(), resource.id.clone())) {
+            return Err(AppError::Validation(format!(
+                "manifest contains duplicate resource '{}'",
+                resource.id
+            )));
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn fetch_resources_manifest(
     manifest_url: String,
     app: AppHandle,
 ) -> Result<Vec<ResourceStatusDto>, AppError> {
-    let client = reqwest::Client::new();
-    let manifest: Manifest = client
-        .get(&manifest_url)
-        .send()
-        .await
-        .map_err(|e| AppError::Network(e.to_string()))?
-        .error_for_status()
-        .map_err(|e| AppError::Network(e.to_string()))?
-        .json()
-        .await
-        .map_err(|e| AppError::Network(e.to_string()))?;
+    let client = build_resource_http_client()?;
+    let url = validate_remote_url(&manifest_url)?;
+    let bytes = fetch_url_limited(
+        &client,
+        &url,
+        MAX_MANIFEST_BYTES,
+        "resource manifest",
+    )
+    .await?;
+    let manifest: Manifest = serde_json::from_slice(&bytes)
+        .map_err(|e| AppError::Network(format!("invalid resource manifest: {e}")))?;
+    validate_manifest(&manifest)?;
 
     let root = resources_root_dir(&app)?;
     write_cached_manifest(&root, &manifest)?;
@@ -698,26 +918,22 @@ pub fn inspect_local_resources(
     }
 }
 
-fn preview_extension_from_url(url: &str) -> &'static str {
-    let path_part = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
-    if path_part.ends_with(".webp") {
-        "webp"
-    } else if path_part.ends_with(".png") {
-        "png"
-    } else if path_part.ends_with(".jpg") || path_part.ends_with(".jpeg") {
-        "jpg"
-    } else if path_part.ends_with(".svg") {
-        "svg"
+fn detect_preview_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpg")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
     } else {
-        "webp"
+        None
     }
 }
 
 fn mime_for_preview_ext(ext: &str) -> &'static str {
     match ext {
         "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "svg" => "image/svg+xml",
+        "jpg" => "image/jpeg",
         _ => "image/webp",
     }
 }
@@ -726,13 +942,25 @@ fn find_cached_preview_file(root: &Path, resource_type: &str, id: &str) -> Resul
     validate_resource_type(resource_type)?;
     validate_segment(id, "resource id")?;
     let dir = root.join(PREVIEWS_DIR).join(resource_type);
-    for ext in ["webp", "png", "jpg", "svg"] {
+    for ext in ["webp", "png", "jpg"] {
         let candidate = dir.join(format!("{id}.{ext}"));
         if candidate.is_file() && fs::metadata(&candidate).map(|m| m.len() > 0).unwrap_or(false) {
             return Ok(Some((candidate, ext)));
         }
     }
     Ok(None)
+}
+
+fn read_validated_preview(path: &Path) -> Result<(Vec<u8>, &'static str), AppError> {
+    if fs::metadata(path)?.len() > MAX_PREVIEW_BYTES as u64 {
+        return Err(AppError::Validation(
+            "cached preview image exceeds the size limit".into(),
+        ));
+    }
+    let bytes = fs::read(path)?;
+    let ext = detect_preview_extension(&bytes)
+        .ok_or_else(|| AppError::Validation("cached preview image has an unsupported format".into()))?;
+    Ok((bytes, ext))
 }
 
 #[tauri::command]
@@ -742,8 +970,8 @@ pub fn read_cached_resource_preview(
     app: AppHandle,
 ) -> Result<Option<String>, AppError> {
     let root = resources_root_dir(&app)?;
-    if let Some((path, ext)) = find_cached_preview_file(&root, &resource_type, &id)? {
-        let bytes = fs::read(&path)?;
+    if let Some((path, _)) = find_cached_preview_file(&root, &resource_type, &id)? {
+        let (bytes, ext) = read_validated_preview(&path)?;
         let mime = mime_for_preview_ext(ext);
         return Ok(Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes))));
     }
@@ -759,36 +987,48 @@ pub async fn cache_resource_preview(
 ) -> Result<String, AppError> {
     validate_resource_type(&resource_type)?;
     validate_segment(&id, "resource id")?;
+    let url = validate_remote_url(&url)?;
     let root = resources_root_dir(&app)?;
-    if let Some((path, ext)) = find_cached_preview_file(&root, &resource_type, &id)? {
-        let bytes = fs::read(&path)?;
-        let mime = mime_for_preview_ext(ext);
-        return Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+    if let Some((path, _)) = find_cached_preview_file(&root, &resource_type, &id)? {
+        match read_validated_preview(&path) {
+            Ok((bytes, ext)) => {
+                let mime = mime_for_preview_ext(ext);
+                return Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+            }
+            Err(_) => {
+                let _ = fs::remove_file(&path);
+            }
+        }
     }
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err(AppError::Validation("invalid preview image URL".into()));
-    }
-    let ext = preview_extension_from_url(&url);
-    let dir = root.join(PREVIEWS_DIR).join(&resource_type);
-    tokio::fs::create_dir_all(&dir).await?;
-    let dest = dir.join(format!("{id}.{ext}"));
 
-    let client = reqwest::Client::new();
-    let resp = client
-        .get(&url)
+    let client = build_resource_http_client()?;
+    let response = client
+        .get(url)
         .send()
         .await
         .map_err(|e| AppError::Network(e.to_string()))?
         .error_for_status()
         .map_err(|e| AppError::Network(e.to_string()))?;
-
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| AppError::Network(e.to_string()))?;
-    if bytes.is_empty() || bytes.len() > MAX_PREVIEW_BYTES {
-        return Err(AppError::Validation("preview image size out of bounds".into()));
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !content_type.starts_with("image/") {
+        return Err(AppError::Validation(
+            "preview response is not an image".into(),
+        ));
     }
+    let bytes = read_response_limited(response, MAX_PREVIEW_BYTES as u64, "preview image").await?;
+    if bytes.is_empty() {
+        return Err(AppError::Validation("preview image is empty".into()));
+    }
+    let ext = detect_preview_extension(&bytes)
+        .ok_or_else(|| AppError::Validation("unsupported preview image format".into()))?;
+    let dir = root.join(PREVIEWS_DIR).join(&resource_type);
+    tokio::fs::create_dir_all(&dir).await?;
+    let dest = dir.join(format!("{id}.{ext}"));
     tokio::fs::write(&dest, &bytes).await?;
     let mime = mime_for_preview_ext(ext);
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(&bytes)))
@@ -800,6 +1040,7 @@ pub async fn download_resource(
     app: AppHandle,
     registry: State<'_, DownloadRegistry>,
 ) -> Result<ResourceStatusDto, AppError> {
+    validate_manifest_resource(&resource)?;
     let root = resources_root_dir(&app)?;
     let target_dir = resource_dir(&root, &resource.resource_type, &resource.id)?;
     let key = resource_key(&resource.resource_type, &resource.id);
@@ -814,7 +1055,7 @@ pub async fn download_resource(
         target_dir.clone()
     };
 
-    let client = reqwest::Client::new();
+    let client = build_resource_http_client()?;
     let total_files = resource.files.len().max(1);
     let total_bytes: u64 = resource.files.iter().map(|f| f.size).sum();
 
@@ -1515,6 +1756,173 @@ mod tests {
         assert_eq!(s_verified.status, ResourceInstallStatus::Verified);
         assert_eq!(s_verified.installed_version, Some(3));
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remote_urls_require_allowed_https_hosts() {
+        for good in [
+            "https://huggingface.co/datasets/ali-ghamdan/matloo-resources/resolve/main/resources/manifest.json",
+            "https://us.aws.cdn.hf.co/xet-bridge-us/example/file",
+        ] {
+            assert!(validate_remote_url(good).is_ok(), "expected allowed URL: {good}");
+        }
+        for bad in [
+            "http://huggingface.co/file",
+            "https://localhost/file",
+            "https://127.0.0.1/file",
+            "https://[::1]/file",
+            "https://evil.example/file",
+            "https://huggingface.co.evil.example/file",
+            "https://user:pass@huggingface.co/file",
+        ] {
+            assert!(validate_remote_url(bad).is_err(), "expected rejected URL: {bad}");
+        }
+    }
+
+    #[test]
+    fn preview_extension_detection_rejects_svg() {
+        assert_eq!(detect_preview_extension(b"\x89PNG\r\n\x1a\nrest"), Some("png"));
+        assert_eq!(detect_preview_extension(b"RIFF\0\0\0\0WEBPrest"), Some("webp"));
+        assert_eq!(detect_preview_extension(b"\xff\xd8\xffrest"), Some("jpg"));
+        assert_eq!(detect_preview_extension(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"), None);
+        assert_eq!(detect_preview_extension(b"not an image"), None);
+    }
+
+    #[test]
+    fn validate_manifest_resource_rejects_bad_urls_and_hashes() {
+        let mut resource = ManifestResource {
+            id: "warsh_madani".into(),
+            resource_type: "mushaf".into(),
+            name: "Warsh".into(),
+            description: String::new(),
+            version: 1,
+            upgrade_note: None,
+            metadata: None,
+            files: vec![ManifestFile {
+                name: "warsh.zip".into(),
+                archive: true,
+                url: "https://huggingface.co/file.zip".into(),
+                sha256: "a".repeat(64),
+                size: 1,
+            }],
+        };
+        validate_manifest_resource(&resource).expect("valid resource");
+
+        resource.files[0].url = "http://127.0.0.1/file.zip".into();
+        assert!(validate_manifest_resource(&resource).is_err());
+        resource.files[0].url = "https://huggingface.co/file.zip".into();
+        resource.files[0].sha256 = "not-a-hash".into();
+        assert!(validate_manifest_resource(&resource).is_err());
+        resource.files[0].sha256 = "a".repeat(64);
+        resource.files[0].name = "../escape.zip".into();
+        assert!(validate_manifest_resource(&resource).is_err());
+
+        resource.files[0].name = ".resource.json".into();
+        assert!(validate_manifest_resource(&resource).is_err());
+        resource.files[0].name = "sub/.hidden.zip".into();
+        assert!(validate_manifest_resource(&resource).is_err());
+        resource.files[0].name = "sub\\.hidden.zip".into();
+        assert!(validate_manifest_resource(&resource).is_err());
+        resource.files[0].name = "warsh.zip".into();
+        resource.files.push(resource.files[0].clone());
+        assert!(validate_manifest_resource(&resource).is_err());
+
+        resource.files.truncate(1);
+        resource.metadata = Some(serde_json::json!({ "preview_url": "http://127.0.0.1/p.png" }));
+        assert!(validate_manifest_resource(&resource).is_err());
+        resource.metadata = Some(serde_json::json!({ "preview_url": "https://huggingface.co/p.webp" }));
+        validate_manifest_resource(&resource).expect("valid preview url");
+    }
+
+    #[test]
+    fn read_validated_preview_enforces_size_and_magic() {
+        let root = temp_test_dir("preview-validate");
+
+        let png = root.join("ok.png");
+        fs::write(&png, b"\x89PNG\r\n\x1a\npayload").expect("write png");
+        let (bytes, ext) = read_validated_preview(&png).expect("valid png");
+        assert_eq!(ext, "png");
+        assert_eq!(bytes, b"\x89PNG\r\n\x1a\npayload");
+
+        let jpg = root.join("ok.jpg");
+        fs::write(&jpg, b"\xff\xd8\xffpayload").expect("write jpg");
+        assert_eq!(read_validated_preview(&jpg).expect("valid jpg").1, "jpg");
+
+        let webp = root.join("ok.webp");
+        fs::write(&webp, b"RIFF\0\0\0\0WEBPpayload").expect("write webp");
+        assert_eq!(read_validated_preview(&webp).expect("valid webp").1, "webp");
+
+        let wrong_magic = root.join("bogus.png");
+        fs::write(&wrong_magic, b"<svg/>").expect("write bogus");
+        assert!(matches!(
+            read_validated_preview(&wrong_magic),
+            Err(AppError::Validation(_))
+        ));
+
+        let oversized = root.join("huge.png");
+        fs::write(&oversized, vec![0u8; MAX_PREVIEW_BYTES + 1]).expect("write oversized");
+        assert!(matches!(
+            read_validated_preview(&oversized),
+            Err(AppError::Validation(_))
+        ));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extract_zip_archive_rejects_expansion_bombs() {
+        let root = temp_test_dir("zip-bomb");
+        let zip_path = root.join("bomb.zip");
+        let out_dir = root.join("out");
+        fs::create_dir_all(&out_dir).expect("mkdir out");
+
+        {
+            let file = File::create(&zip_path).expect("create zip");
+            let mut writer = zip::ZipWriter::new(file);
+            writer
+                .start_file(
+                    "zeros.bin",
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated),
+                )
+                .expect("start file");
+            writer
+                .write_all(&vec![0u8; 4 * 1024 * 1024])
+                .expect("write zero payload");
+            writer.finish().expect("finish zip");
+        }
+
+        let error = extract_zip_archive(&zip_path, &out_dir)
+            .expect_err("high-ratio zip must be rejected");
+        assert!(matches!(error, AppError::Validation(_)));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extract_zip_archive_rejects_too_many_entries() {
+        let root = temp_test_dir("zip-entries");
+        let zip_path = root.join("many.zip");
+        let out_dir = root.join("out");
+        fs::create_dir_all(&out_dir).expect("mkdir out");
+
+        {
+            let file = File::create(&zip_path).expect("create zip");
+            let mut writer = zip::ZipWriter::new(file);
+            for index in 0..=MAX_ZIP_ENTRIES {
+                writer
+                    .start_file(
+                        format!("{index:04}.txt"),
+                        zip::write::SimpleFileOptions::default(),
+                    )
+                    .expect("start file");
+            }
+            writer.finish().expect("finish zip");
+        }
+
+        let error = extract_zip_archive(&zip_path, &out_dir)
+            .expect_err("too many zip entries must be rejected");
+        assert!(matches!(error, AppError::Validation(_)));
         let _ = fs::remove_dir_all(&root);
     }
 }
