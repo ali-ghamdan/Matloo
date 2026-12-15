@@ -444,6 +444,10 @@ pub fn scan_local_resources_offline(resources_root: &Path) -> Result<Vec<Resourc
             continue;
         }
         for id_entry in fs::read_dir(&type_path)?.flatten() {
+            let id_name = id_entry.file_name();
+            if id_name.to_str().map(|name| name.starts_with('.')).unwrap_or(false) {
+                continue;
+            }
             let id_path = id_entry.path();
             if !id_path.is_dir() {
                 continue;
@@ -692,6 +696,81 @@ fn remove_part_files_recursive(dir: &Path) -> Result<(), AppError> {
         {
             fs::remove_file(&path)?;
         }
+    }
+    Ok(())
+}
+
+fn staging_dir_for(target_dir: &Path) -> Result<PathBuf, AppError> {
+    let id = target_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| AppError::Validation("resource directory has no name".into()))?;
+    let parent = target_dir
+        .parent()
+        .ok_or_else(|| AppError::Validation("resource directory has no parent".into()))?;
+    Ok(parent.join(format!(".staging-{id}")))
+}
+
+fn backup_dir_for(target_dir: &Path) -> Result<PathBuf, AppError> {
+    let id = target_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| AppError::Validation("resource directory has no name".into()))?;
+    let parent = target_dir
+        .parent()
+        .ok_or_else(|| AppError::Validation("resource directory has no parent".into()))?;
+    Ok(parent.join(format!(".backup-{id}")))
+}
+
+fn recover_interrupted_activation(target_dir: &Path) -> Result<(), AppError> {
+    let backup_dir = backup_dir_for(target_dir)?;
+    if !target_dir.exists() && backup_dir.is_dir() {
+        fs::rename(&backup_dir, target_dir)?;
+    }
+    Ok(())
+}
+
+fn activate_staged_resource(
+    staging_dir: &Path,
+    target_dir: &Path,
+) -> Result<(), AppError> {
+    if !staging_dir.is_dir() {
+        return Err(AppError::Validation(
+            "staged resource directory is missing".into(),
+        ));
+    }
+    let receipt = read_receipt(staging_dir).ok_or_else(|| {
+        AppError::Validation("staged resource receipt is missing".into())
+    })?;
+    if !verify_receipt_on_disk(staging_dir, &receipt).unwrap_or(false) {
+        return Err(AppError::Validation(
+            "staged resource verification failed".into(),
+        ));
+    }
+
+    let backup_dir = backup_dir_for(target_dir)?;
+    if backup_dir.exists() {
+        if backup_dir.is_dir() {
+            fs::remove_dir_all(&backup_dir)?;
+        } else {
+            return Err(AppError::Validation(
+                "resource backup path is blocked by a file".into(),
+            ));
+        }
+    }
+
+    let had_previous = target_dir.exists();
+    if had_previous {
+        fs::rename(target_dir, &backup_dir)?;
+    }
+    if let Err(error) = fs::rename(staging_dir, target_dir) {
+        if had_previous {
+            let _ = fs::rename(&backup_dir, target_dir);
+        }
+        return Err(error.into());
+    }
+    if had_previous {
+        let _ = fs::remove_dir_all(&backup_dir);
     }
     Ok(())
 }
@@ -1113,14 +1192,8 @@ pub async fn download_resource(
     let key = resource_key(&resource.resource_type, &resource.id);
     let token = registry.register(&key)?;
 
-    let is_update = read_receipt(&target_dir)
-        .map(|r| !manifest_sha256_match(&r.files, &resource.files))
-        .unwrap_or(false);
-    let staging_base = if is_update {
-        target_dir.join(UPDATE_STAGING_DIR)
-    } else {
-        target_dir.clone()
-    };
+    recover_interrupted_activation(&target_dir)?;
+    let staging_base = staging_dir_for(&target_dir)?;
 
     let client = build_resource_http_client()?;
     let total_files = resource.files.len().max(1);
@@ -1189,35 +1262,6 @@ pub async fn download_resource(
             completed_bytes = completed_bytes.saturating_add(file.size);
         }
 
-        if is_update {
-            let old_files: HashSet<String> = read_receipt(&target_dir)
-                .map(|r| {
-                    if !r.extracted_files.is_empty() {
-                        r.extracted_files.into_iter().map(|f| f.name).collect()
-                    } else {
-                        r.files.into_iter().map(|f| f.name).collect()
-                    }
-                })
-                .unwrap_or_default();
-            let new_files: HashSet<String> = staged_paths.iter().cloned().collect();
-
-            for rel in &staged_paths {
-                let src = resolve_safe_relative_path(&staging_base, rel)?;
-                let dst = resolve_safe_relative_path(&target_dir, rel)?;
-                if let Some(parent) = dst.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::rename(&src, &dst)?;
-            }
-
-            for stale in old_files.difference(&new_files) {
-                if let Ok(stale_path) = resolve_safe_relative_path(&target_dir, stale) {
-                    let _ = fs::remove_file(stale_path);
-                }
-            }
-            let _ = fs::remove_dir_all(&staging_base);
-        }
-
         let receipt = LocalResourceReceipt {
             id: resource.id.clone(),
             resource_type: resource.resource_type.clone(),
@@ -1229,9 +1273,10 @@ pub async fn download_resource(
             extracted_files,
         };
         let receipt_json = serde_json::to_string_pretty(&receipt)?;
-        let receipt_tmp = target_dir.join(format!("{RECEIPT_FILENAME}.tmp"));
+        let receipt_tmp = staging_base.join(format!("{RECEIPT_FILENAME}.tmp"));
         fs::write(&receipt_tmp, receipt_json)?;
-        fs::rename(&receipt_tmp, target_dir.join(RECEIPT_FILENAME))?;
+        fs::rename(&receipt_tmp, staging_base.join(RECEIPT_FILENAME))?;
+        activate_staged_resource(&staging_base, &target_dir)?;
 
         let _ = app.emit(
             PROGRESS_EVENT_NAME,
@@ -1281,6 +1326,10 @@ pub fn cancel_resource_download(
     let key = resource_key(&resource_type, &id);
     registry.cancel(&key)?;
     remove_part_files_recursive(&dir)?;
+    let staging_dir = staging_dir_for(&dir)?;
+    if staging_dir.is_dir() {
+        fs::remove_dir_all(&staging_dir)?;
+    }
     Ok(())
 }
 
@@ -1299,6 +1348,12 @@ pub fn delete_resource(
 
     if dir.exists() {
         fs::remove_dir_all(&dir)?;
+    }
+
+    for sibling in [staging_dir_for(&dir)?, backup_dir_for(&dir)?] {
+        if sibling.is_dir() {
+            let _ = fs::remove_dir_all(&sibling);
+        }
     }
 
     if resource_type == "mushaf" {
@@ -2052,6 +2107,129 @@ mod tests {
         let error = extract_zip_archive(&zip_path, &out_dir)
             .expect_err("too many zip entries must be rejected");
         assert!(matches!(error, AppError::Validation(_)));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn write_test_receipt(dir: &Path, file_name: &str, contents: &[u8], version: u32) {
+        fs::create_dir_all(dir).expect("mkdir receipt dir");
+        let receipt = LocalResourceReceipt {
+            id: "hafs".to_string(),
+            resource_type: "mushaf".to_string(),
+            name: "Hafs".to_string(),
+            description: String::new(),
+            version,
+            metadata: None,
+            files: vec![ManifestFile {
+                name: file_name.to_string(),
+                archive: false,
+                url: "https://huggingface.co/test-file".to_string(),
+                sha256: sha256_bytes(contents),
+                size: contents.len() as u64,
+            }],
+            extracted_files: Vec::new(),
+        };
+        fs::write(
+            dir.join(RECEIPT_FILENAME),
+            serde_json::to_string_pretty(&receipt).expect("serialize receipt"),
+        )
+        .expect("write receipt");
+    }
+
+    #[test]
+    fn activation_swaps_staged_resource_and_discards_old_files() {
+        let root = temp_test_dir("activation-swap");
+        let target_dir = root.join("mushaf").join("hafs");
+        let staging_dir = staging_dir_for(&target_dir).expect("staging dir");
+
+        fs::create_dir_all(&target_dir).expect("mkdir target");
+        fs::write(target_dir.join("old.txt"), b"old").expect("write old file");
+        write_test_receipt(&target_dir, "old.txt", b"old", 1);
+
+        fs::create_dir_all(&staging_dir).expect("mkdir staging");
+        fs::write(staging_dir.join("new.txt"), b"new").expect("write new file");
+        write_test_receipt(&staging_dir, "new.txt", b"new", 2);
+
+        activate_staged_resource(&staging_dir, &target_dir).expect("activate staged resource");
+
+        assert_eq!(fs::read(target_dir.join("new.txt")).expect("read new"), b"new");
+        assert!(!target_dir.join("old.txt").exists(), "old file must be discarded");
+        assert_eq!(
+            read_receipt(&target_dir).expect("receipt present").version,
+            2,
+            "new receipt must be active"
+        );
+        assert!(!staging_dir.exists(), "staging must be consumed by activation");
+        assert!(
+            !backup_dir_for(&target_dir).expect("backup dir").exists(),
+            "backup must be removed after successful activation"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn activation_failure_leaves_old_version_intact() {
+        let root = temp_test_dir("activation-failure");
+        let target_dir = root.join("mushaf").join("hafs");
+        let staging_dir = staging_dir_for(&target_dir).expect("staging dir");
+        let backup_dir = backup_dir_for(&target_dir).expect("backup dir");
+
+        fs::create_dir_all(&target_dir).expect("mkdir target");
+        fs::write(target_dir.join("old.txt"), b"old").expect("write old file");
+        write_test_receipt(&target_dir, "old.txt", b"old", 1);
+
+        fs::create_dir_all(&staging_dir).expect("mkdir staging");
+        fs::write(staging_dir.join("new.txt"), b"new").expect("write new file");
+        write_test_receipt(&staging_dir, "new.txt", b"new", 2);
+
+        // Fault injection: the backup path is a regular file, so activation
+        // must fail before touching the live directory.
+        fs::create_dir_all(backup_dir.parent().expect("parent"))
+            .expect("mkdir parent");
+        fs::write(&backup_dir, b"blocker").expect("write backup blocker");
+
+        assert!(activate_staged_resource(&staging_dir, &target_dir).is_err());
+
+        assert_eq!(fs::read(target_dir.join("old.txt")).expect("read old"), b"old");
+        assert!(!target_dir.join("new.txt").exists(), "new file must not leak into live dir");
+        assert_eq!(
+            read_receipt(&target_dir).expect("receipt present").version,
+            1,
+            "old receipt must remain active after failed activation"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recovery_restores_backup_when_activation_was_interrupted() {
+        let root = temp_test_dir("activation-recovery");
+        let target_dir = root.join("mushaf").join("hafs");
+        let backup_dir = backup_dir_for(&target_dir).expect("backup dir");
+
+        fs::create_dir_all(&backup_dir).expect("mkdir backup");
+        fs::write(backup_dir.join("old.txt"), b"old").expect("write old file");
+        write_test_receipt(&backup_dir, "old.txt", b"old", 1);
+
+        recover_interrupted_activation(&target_dir).expect("recover backup");
+
+        assert_eq!(fs::read(target_dir.join("old.txt")).expect("read recovered"), b"old");
+        assert_eq!(read_receipt(&target_dir).expect("receipt present").version, 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn offline_scan_skips_staging_and_backup_dirs() {
+        let root = temp_test_dir("scan-hidden");
+        let staging_dir = root.join("mushaf").join(".staging-hafs");
+        let backup_dir = root.join("mushaf").join(".backup-hafs");
+        fs::create_dir_all(&staging_dir).expect("mkdir staging");
+        fs::write(staging_dir.join("a.txt"), b"a").expect("write staged file");
+        write_test_receipt(&staging_dir, "a.txt", b"a", 2);
+        fs::create_dir_all(&backup_dir).expect("mkdir backup");
+        fs::write(backup_dir.join("a.txt"), b"a").expect("write backup file");
+        write_test_receipt(&backup_dir, "a.txt", b"a", 1);
+
+        let scanned = scan_local_resources_offline(&root).expect("scan offline resources");
+        assert!(scanned.is_empty(), "staging/backup dirs must not appear as resources");
         let _ = fs::remove_dir_all(&root);
     }
 }
