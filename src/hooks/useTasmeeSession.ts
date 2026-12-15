@@ -1586,6 +1586,7 @@ export function useTasmeeSession(
       });
 
       const isSheikhQuiz = sheikhQuestionsRef.current.length > 0;
+      const config = lastConfigRef.current;
       const currentAyahs = buildSummaryAyahs(
         currentSlice,
         uthmanicWordsRef.current,
@@ -1595,9 +1596,13 @@ export function useTasmeeSession(
         snap?.wordStatuses ?? {},
         evaluationExtrasRef.current.wordPhonemeSpans,
       );
+      const scopedAyahs =
+        config?.rangeType !== "ayah_range"
+          ? trimSummaryAyahsToRecited(currentAyahs)
+          : currentAyahs;
       const allAyahs = isSheikhQuiz
-        ? [...sheikhCompletedAyahsRef.current, ...currentAyahs]
-        : currentAyahs;
+        ? [...sheikhCompletedAyahsRef.current, ...scopedAyahs]
+        : scopedAyahs;
       const allWordRecords = isSheikhQuiz
         ? [...sheikhCompletedWordsRef.current, ...(snap?.words ?? [])]
         : (snap?.words ?? []);
@@ -1614,7 +1619,6 @@ export function useTasmeeSession(
         ? computeFairAccuracy(allWordRecords, accuracyWeights)
         : null;
       const endedAtMs = Date.now();
-      const config = lastConfigRef.current;
       const summaryObj: TasmeeSessionSummary = {
         mode: activeMode,
         startedAt: startedAtRef.current ?? undefined,
@@ -2408,6 +2412,26 @@ function buildTasmeeFlagItem(
     isUncertain: extras?.isUncertain,
     snrDb: extras?.snrDb ?? undefined,
   };
+}
+
+export function trimSummaryAyahsToRecited(
+  ayahs: readonly TasmeeSummaryAyah[],
+): TasmeeSummaryAyah[] {
+  let lastRecitedAyahIndex = -1;
+  for (let i = ayahs.length - 1; i >= 0; i -= 1) {
+    const hasRecitedWord = ayahs[i].words.some((word) =>
+      word.fullStatus !== undefined
+        ? word.fullStatus !== "hidden"
+        : word.status !== "unrecited",
+    );
+    if (hasRecitedWord) {
+      lastRecitedAyahIndex = i;
+      break;
+    }
+  }
+  return lastRecitedAyahIndex >= 0
+    ? ayahs.slice(0, lastRecitedAyahIndex + 1)
+    : [];
 }
 
 function buildSummaryAyahs(

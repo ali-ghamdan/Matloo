@@ -672,6 +672,51 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.wordStatuses["1:1:5"], "correct");
   });
 
+  it("recovers cursor forward after repeating earlier words", () => {
+    const slice = buildSlice([
+      [3, 31, 4], // w1
+      [5, 32, 6], // w2
+      [7, 33, 8], // w3
+      [9, 31, 10], // w4
+      [11, 32, 12], // w5
+      [13, 33, 14], // w6
+      [15, 31, 16], // w7
+    ]);
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    // Recite w1..w5 -> cursor on w6.
+    let snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1], false),
+    );
+    assert.equal(snap.cursorWordIndex, 5);
+
+    // Repeat w2, w3.
+    tracker.pushChunk(
+      mkChunk(
+        [3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1,
+         5, 32, 6, 1, 7, 33, 8, 1],
+        false,
+      ),
+    );
+
+    // Continue w4, w5, w6, w7.
+    snap = tracker.pushChunk(
+      mkChunk([
+        3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1,
+        5, 32, 6, 1, 7, 33, 8, 1,
+        9, 31, 10, 1, 11, 32, 12, 1, 13, 33, 14, 1, 15, 31, 16, 1,
+      ]),
+    );
+
+    assert.equal(snap.cursorWordIndex, 7);
+    assert.equal(snap.wordStatuses["1:1:5"], "correct");
+    assert.equal(snap.wordStatuses["1:1:6"], "correct");
+    assert.equal(snap.wordStatuses["1:1:7"], "correct");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.accuracy.skippedCount, 0);
+    assert.equal(snap.attemptsOnCurrentWord, 0);
+  });
+
   it("caps backtrack search to backtrackLookbackWords (default 12) within a long ayah", () => {
     const words: readonly (readonly number[])[] = Array.from(
       { length: 16 },
