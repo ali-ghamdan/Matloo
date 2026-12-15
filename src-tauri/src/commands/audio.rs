@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use reqwest::StatusCode;
-use reqwest::header::{ETAG, IF_NONE_MATCH, RANGE, USER_AGENT};
+use reqwest::header::{CONTENT_RANGE, ETAG, IF_NONE_MATCH, RANGE, USER_AGENT};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -1252,6 +1252,16 @@ fn pause_download(
     Ok(())
 }
 
+fn parse_content_range_total(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let value = headers.get(CONTENT_RANGE)?.to_str().ok()?;
+    let total = value.rsplit('/').next()?.trim();
+    if total == "*" {
+        None
+    } else {
+        total.parse().ok()
+    }
+}
+
 async fn download_audio_file_with_resume<F>(
     client: &reqwest::Client,
     url: &str,
@@ -1267,86 +1277,98 @@ where
         tokio::fs::create_dir_all(parent).await?;
     }
 
-    let existing_len = tokio::fs::metadata(part_path)
-        .await
-        .map(|m| m.len())
-        .unwrap_or(0);
+    for attempt in 0..2 {
+        let existing_len = tokio::fs::metadata(part_path)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
 
-    let mut req = client.get(url).header(USER_AGENT, user_agent_header());
-    if existing_len > 0 {
-        req = req.header(RANGE, format!("bytes={existing_len}-"));
-    }
-
-    let response = req
-        .send()
-        .await
-        .map_err(|e| AppError::Network(e.to_string()))?;
-
-    let status = response.status();
-    let (mut file, mut downloaded) = if status == StatusCode::PARTIAL_CONTENT && existing_len > 0 {
-        let file = tokio::fs::OpenOptions::new()
-            .append(true)
-            .open(part_path)
-            .await?;
-        (file, existing_len)
-    } else if status.is_success() {
-        (tokio::fs::File::create(part_path).await?, 0u64)
-    } else if status == StatusCode::RANGE_NOT_SATISFIABLE && existing_len > 0 {
-        if let Some(expected) = expected_sha256 {
-            let actual = compute_file_sha256(part_path)?;
-            if !actual.eq_ignore_ascii_case(expected) {
-                return Err(AppError::Validation(format!(
-                    "SHA-256 mismatch on resumed file: expected {expected}, got {actual}"
-                )));
-            }
+        let mut req = client.get(url).header(USER_AGENT, user_agent_header());
+        if attempt == 0 && existing_len > 0 {
+            req = req.header(RANGE, format!("bytes={existing_len}-"));
         }
-        on_chunk(existing_len);
-        return Ok(());
-    } else {
-        return Err(AppError::Network(format!(
-            "unexpected HTTP status {status} for {url}"
-        )));
-    };
 
-    on_chunk(downloaded);
-    let mut stream = response.bytes_stream();
+        let response = req
+            .send()
+            .await
+            .map_err(|e| AppError::Network(e.to_string()))?;
 
-    loop {
-        tokio::select! {
-            _ = token.cancelled() => {
-                file.flush().await?;
-                return Err(AppError::Cancelled);
+        let status = response.status();
+        if status == StatusCode::RANGE_NOT_SATISFIABLE && attempt == 0 && existing_len > 0 {
+            let complete = if let Some(expected) = expected_sha256 {
+                compute_file_sha256(part_path)?.eq_ignore_ascii_case(expected)
+            } else {
+                parse_content_range_total(response.headers()) == Some(existing_len)
+            };
+            if complete {
+                on_chunk(existing_len);
+                return Ok(());
             }
-            next = stream.next() => {
-                match next {
-                    Some(Ok(chunk)) => {
-                        file.write_all(&chunk).await?;
-                        downloaded = downloaded.saturating_add(chunk.len() as u64);
-                        on_chunk(downloaded);
+            let _ = tokio::fs::remove_file(part_path).await;
+            continue;
+        }
+
+        let (mut file, mut downloaded) =
+            if status == StatusCode::PARTIAL_CONTENT && attempt == 0 && existing_len > 0 {
+                let file = tokio::fs::OpenOptions::new()
+                    .append(true)
+                    .open(part_path)
+                    .await?;
+                (file, existing_len)
+            } else if status.is_success() {
+                (tokio::fs::File::create(part_path).await?, 0u64)
+            } else {
+                return Err(AppError::Network(format!(
+                    "unexpected HTTP status {status} for {url}"
+                )));
+            };
+
+        on_chunk(downloaded);
+        let mut stream = response.bytes_stream();
+
+        loop {
+            tokio::select! {
+                _ = token.cancelled() => {
+                    file.flush().await?;
+                    return Err(AppError::Cancelled);
+                }
+                next = stream.next() => {
+                    match next {
+                        Some(Ok(chunk)) => {
+                            file.write_all(&chunk).await?;
+                            downloaded = downloaded.saturating_add(chunk.len() as u64);
+                            on_chunk(downloaded);
+                        }
+                        Some(Err(e)) => {
+                            file.flush().await?;
+                            return Err(AppError::Network(e.to_string()));
+                        }
+                        None => break,
                     }
-                    Some(Err(e)) => {
-                        file.flush().await?;
-                        return Err(AppError::Network(e.to_string()));
-                    }
-                    None => break,
                 }
             }
         }
-    }
 
-    file.flush().await?;
-    drop(file);
+        file.flush().await?;
+        drop(file);
 
-    if let Some(expected) = expected_sha256 {
-        let actual = compute_file_sha256(part_path)?;
-        if !actual.eq_ignore_ascii_case(expected) {
-            return Err(AppError::Validation(format!(
-                "SHA-256 mismatch: expected {expected}, got {actual}"
-            )));
+        if let Some(expected) = expected_sha256 {
+            let actual = compute_file_sha256(part_path)?;
+            if actual.eq_ignore_ascii_case(expected) {
+                return Ok(());
+            }
+            let _ = tokio::fs::remove_file(part_path).await;
+            if attempt == 1 {
+                return Err(AppError::Validation(format!(
+                    "SHA-256 mismatch: expected {expected}, got {actual}"
+                )));
+            }
+            continue;
         }
+        return Ok(());
     }
 
-    Ok(())
+    Err(AppError::Validation("download failed after retry".into()))
 }
 
 async fn ensure_surah_timings(
@@ -2432,6 +2454,186 @@ mod tests {
             let _ = fs::remove_dir_all(&outside);
         }
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn spawn_mock_http_server<F>(
+        handler: F,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Option<String>>>>)
+    where
+        F: Fn(Option<&str>, usize) -> (u16, Vec<u8>, Option<String>) + Send + Sync + 'static,
+    {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock server");
+        let addr = listener.local_addr().expect("mock server addr");
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let handler = std::sync::Arc::new(handler);
+        std::thread::spawn(move || {
+            for (index, stream) in listener.incoming().enumerate() {
+                let Ok(mut stream) = stream else {
+                    continue;
+                };
+                let mut buffer = [0u8; 8192];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let text = String::from_utf8_lossy(&buffer[..read]).to_string();
+                let range = text.lines().find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    if name.trim().eq_ignore_ascii_case("range") {
+                        Some(value.trim().to_string())
+                    } else {
+                        None
+                    }
+                });
+                seen.lock()
+                    .expect("requests lock")
+                    .push(range.clone());
+                let (status, body, content_range) = handler(range.as_deref(), index);
+                let reason = match status {
+                    206 => "Partial Content",
+                    416 => "Range Not Satisfiable",
+                    _ => "OK",
+                };
+                let mut response =
+                    format!("HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\n", body.len());
+                if let Some(content_range) = content_range {
+                    response.push_str(&format!("Content-Range: {content_range}\r\n"));
+                }
+                response.push_str("Connection: close\r\n\r\n");
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.write_all(&body);
+                let _ = stream.flush();
+            }
+        });
+        (format!("http://{addr}/file"), requests)
+    }
+
+    fn sha256_hex(data: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(data);
+        hex::encode(hasher.finalize())
+    }
+
+    #[tokio::test]
+    async fn audio_resume_accepts_416_without_hash_only_when_total_matches() {
+        let payload = b"correct-audio-bytes".to_vec();
+        let root = temp_test_dir("audio-416-total-match");
+        let part_path = root.join("001.mp3.part");
+        fs::write(&part_path, &payload).expect("seed complete part");
+
+        let body = payload.clone();
+        let (url, requests) = spawn_mock_http_server(move |range, _index| {
+            if range.is_some() {
+                (416, Vec::new(), Some(format!("bytes */{}", body.len())))
+            } else {
+                (200, body.clone(), None)
+            }
+        });
+
+        let client = reqwest::Client::new();
+        let token = CancellationToken::new();
+        download_audio_file_with_resume(&client, &url, &part_path, None, &token, |_| {})
+            .await
+            .expect("416 with matching total must be accepted without a hash");
+
+        assert_eq!(fs::read(&part_path).expect("read part"), payload);
+        assert_eq!(requests.lock().expect("requests lock").len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn audio_resume_retries_when_416_total_differs() {
+        let payload = b"correct-audio-bytes".to_vec();
+        let root = temp_test_dir("audio-416-total-mismatch");
+        let part_path = root.join("001.mp3.part");
+        fs::write(&part_path, b"short").expect("seed short part");
+
+        let body = payload.clone();
+        let (url, requests) = spawn_mock_http_server(move |range, _index| {
+            if range.is_some() {
+                (
+                    416,
+                    Vec::new(),
+                    Some(format!("bytes */{}", body.len())),
+                )
+            } else {
+                (200, body.clone(), None)
+            }
+        });
+
+        let client = reqwest::Client::new();
+        let token = CancellationToken::new();
+        download_audio_file_with_resume(&client, &url, &part_path, None, &token, |_| {})
+            .await
+            .expect("416 with a different total must retry from scratch");
+
+        assert_eq!(fs::read(&part_path).expect("read part"), payload);
+        let requests = requests.lock().expect("requests lock");
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].is_none(), "retry must not send a Range header");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn audio_resume_retries_when_416_hash_mismatches() {
+        let payload = b"correct-audio-bytes".to_vec();
+        let expected = sha256_hex(&payload);
+        let root = temp_test_dir("audio-416-hash-mismatch");
+        let part_path = root.join("001.mp3.part");
+        fs::write(&part_path, b"corrupt!").expect("seed corrupt part");
+
+        let body = payload.clone();
+        let (url, requests) = spawn_mock_http_server(move |range, _index| {
+            if range.is_some() {
+                (416, Vec::new(), Some("bytes */8".to_string()))
+            } else {
+                (200, body.clone(), None)
+            }
+        });
+
+        let client = reqwest::Client::new();
+        let token = CancellationToken::new();
+        download_audio_file_with_resume(
+            &client,
+            &url,
+            &part_path,
+            Some(&expected),
+            &token,
+            |_| {},
+        )
+        .await
+        .expect("corrupt part must be discarded and re-downloaded");
+
+        assert_eq!(fs::read(&part_path).expect("read part"), payload);
+        assert_eq!(requests.lock().expect("requests lock").len(), 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn audio_resume_deletes_part_after_final_mismatch() {
+        let payload = b"correct-audio-bytes".to_vec();
+        let expected = sha256_hex(&payload);
+        let (url, _requests) = spawn_mock_http_server(move |_range, _index| {
+            (200, b"wrong-bytes".to_vec(), None)
+        });
+
+        let root = temp_test_dir("audio-final-mismatch");
+        let part_path = root.join("001.mp3.part");
+
+        let client = reqwest::Client::new();
+        let token = CancellationToken::new();
+        let result = download_audio_file_with_resume(
+            &client,
+            &url,
+            &part_path,
+            Some(&expected),
+            &token,
+            |_| {},
+        )
+        .await;
+        assert!(matches!(result, Err(AppError::Validation(_))));
+        assert!(!part_path.exists(), "corrupt part must be deleted after final mismatch");
         let _ = fs::remove_dir_all(&root);
     }
 }
