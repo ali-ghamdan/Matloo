@@ -2,6 +2,7 @@ import type { TajweedChunk } from "@quran-lab/tajweedformer";
 import {
   extractStreamPhonemes,
   tokenSimilarity,
+  type ActivePhonemePosition,
   type WordTimingSpan,
 } from "./tasmee-feedback.ts";
 import {
@@ -77,6 +78,7 @@ export interface DefensiveTrackerSnapshot extends TasmeeStateMachineSnapshot {
   readonly wordTimings: Readonly<Record<string, WordTimingSpan>>;
   readonly lastEvent: DefensiveRecitationEvent | null;
   readonly speakingRate: SpeakingRateSnapshot;
+  readonly activePhoneme: ActivePhonemePosition | null;
 }
 
 export interface SilenceHintResult {
@@ -373,6 +375,7 @@ export class TasmeeDefensiveTracker {
   private highWaterCursor = 0;
   private takeTimeOffsetMs = 0;
   private trailingHeardPhonemes: number[] = [];
+  private activePhoneme: ActivePhonemePosition | null = null;
   private readonly wordTimings: Record<string, WordTimingSpan> = {};
   private eventSeq = 0;
   private lastEvent: DefensiveRecitationEvent | null = null;
@@ -421,6 +424,7 @@ export class TasmeeDefensiveTracker {
     this.takeStartWordIndex = this.stateMachine.getCursorWordIndex();
     this.consumedHeardCount = 0;
     this.trailingHeardPhonemes = [];
+    this.activePhoneme = null;
     this.takeTimeOffsetMs = Math.max(0, elapsedMs);
   }
 
@@ -444,12 +448,16 @@ export class TasmeeDefensiveTracker {
       this.highWaterCursor = 0;
       this.stateMachine.setBacktracking(false);
       this.attemptsOnCurrentWord = 0;
+      this.activePhoneme = null;
     }
 
     if (
       phonemes.length === 0 ||
       this.stateMachine.getCursorWordIndex() >= totalWords
     ) {
+      if (this.stateMachine.getCursorWordIndex() >= totalWords) {
+        this.activePhoneme = null;
+      }
       this.trailingHeardPhonemes = [
         ...phonemes.slice(this.consumedHeardCount),
         ...tentative.phonemes,
@@ -463,6 +471,7 @@ export class TasmeeDefensiveTracker {
       if (tail.length === 0) {
         break;
       }
+      this.activePhoneme = null;
 
       // 0. Free recitation: lock onto whichever ayah is recited first
       if (this.freeRecitation && !this.hasLockedFreeAyah) {
@@ -648,6 +657,17 @@ export class TasmeeDefensiveTracker {
         tail.length < expectedLen &&
         tokenSimilarity(tail, expected.tokenIds.slice(0, tail.length)) >= 0.65
       ) {
+        const tokenIndexInWord = Math.min(match.bestL, expectedLen) - 1;
+        if (tokenIndexInWord >= 0) {
+          this.activePhoneme = {
+            wordKey: expected.wordKey,
+            tokenIndexInWord,
+            tokenId:
+              match.candidate[tokenIndexInWord] ??
+              expected.tokenIds[tokenIndexInWord] ??
+              0,
+          };
+        }
         break;
       }
 
@@ -852,6 +872,11 @@ export class TasmeeDefensiveTracker {
 
   snapshot(): DefensiveTrackerSnapshot {
     const smSnap = this.stateMachine.getSnapshot();
+    const activePhoneme =
+      this.activePhoneme &&
+      this.activePhoneme.wordKey === smSnap.activeWordKey
+        ? this.activePhoneme
+        : null;
     return {
       ...smSnap,
       isComplete: this.freeRecitation ? false : smSnap.isComplete,
@@ -860,6 +885,7 @@ export class TasmeeDefensiveTracker {
       wordTimings: { ...this.wordTimings },
       lastEvent: this.lastEvent,
       speakingRate: this.speakingRateTracker.getSnapshot(),
+      activePhoneme,
     };
   }
 

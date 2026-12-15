@@ -27,7 +27,10 @@ import {
   highlightUthmanicWordLetters,
   phonemeIdsToArabic,
 } from "@/lib/tasmee-phoneme-arabic";
-import { resolveActivePlaybackPosition } from "@/lib/tasmee-review-playback";
+import {
+  resolveActivePlaybackPosition,
+  type ActivePlaybackPosition,
+} from "@/lib/tasmee-review-playback";
 
 const MODE_LABELS_AR: Record<string, string> = {
   strict_hide: "تسميع محفوظ",
@@ -59,6 +62,7 @@ export interface TasmeeReviewSidebarProps {
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
   onFocusWord?: (target: AyahTeleportTarget) => void;
+  onActivePlaybackPosition?: (position: ActivePlaybackPosition | null) => void;
   onRetestMistakes?: (payload: TasmeeRetestMistakesPayload) => void;
 }
 
@@ -245,6 +249,7 @@ export function TasmeeReviewSidebar({
   onDismissFlag,
   onJumpToAyah,
   onFocusWord,
+  onActivePlaybackPosition,
   onRetestMistakes,
 }: TasmeeReviewSidebarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -327,6 +332,14 @@ export function TasmeeReviewSidebar({
           tokenId: activePosition.tokenId ?? 0,
         }
       : null;
+
+  useEffect(() => {
+    onActivePlaybackPosition?.(activePosition);
+  }, [activePosition, onActivePlaybackPosition]);
+
+  useEffect(() => {
+    return () => onActivePlaybackPosition?.(null);
+  }, [onActivePlaybackPosition]);
 
   const scrollTimelineToWord = useCallback(
     (ayahKey: string, wordOffset?: { top: number; bottom: number }) => {

@@ -53,7 +53,10 @@ import {
   getAyahSegment,
   type ResolvedAyahSegment,
 } from "@/lib/quran-segments";
-import { phonemeIdsToArabic } from "@/lib/tasmee-phoneme-arabic";
+import {
+  phonemeIdsToArabic,
+  tokenIndexToCharRange,
+} from "@/lib/tasmee-phoneme-arabic";
 import {
   getAudioActiveColorForTheme,
   getMushafInkHexForTheme,
@@ -940,13 +943,51 @@ export function MushafPageCanvas({
                 layer: 3,
               });
             } else {
-              const activeHandle = page.style(
-                Sel.wordChars(activeIdx, 0, 999),
-                getAudioActiveColorForTheme(resolvedTheme),
-                { ms: 0, layer: LAYER.HIGHLIGHT },
-              );
-              if (activeHandle >= 0) {
-                audioStyleHandlesRef.current.push(activeHandle);
+              const activePhoneme = tasmeeOverlay.activePhoneme;
+              let styledPhoneme = false;
+              if (
+                activePhoneme &&
+                activePhoneme.wordKey === tasmeeOverlay.activeWordKey
+              ) {
+                try {
+                  const qpc = page.wordForm(activeIdx, "qpc");
+                  const expectedTokenIds =
+                    tasmeeOverlay.activePhonemeTokenIds ??
+                    tasmeeOverlay.rangeWords.find(
+                      (word) => word.wordKey === activePhoneme.wordKey,
+                    )?.tokenIds ??
+                    [];
+                  const charRange = qpc
+                    ? tokenIndexToCharRange(
+                        qpc,
+                        expectedTokenIds,
+                        activePhoneme.tokenIndexInWord,
+                      )
+                    : null;
+                  if (charRange) {
+                    const phonemeHandle = page.style(
+                      Sel.wordChars(activeIdx, charRange.from, charRange.to),
+                      getAudioActiveColorForTheme(resolvedTheme),
+                      { ms: 0, layer: LAYER.HIGHLIGHT },
+                    );
+                    if (phonemeHandle >= 0) {
+                      audioStyleHandlesRef.current.push(phonemeHandle);
+                    }
+                    styledPhoneme = true;
+                  }
+                } catch {
+                  // Best-effort; fall back to whole-word highlight.
+                }
+              }
+              if (!styledPhoneme) {
+                const activeHandle = page.style(
+                  Sel.wordChars(activeIdx, 0, 999),
+                  getAudioActiveColorForTheme(resolvedTheme),
+                  { ms: 0, layer: LAYER.HIGHLIGHT },
+                );
+                if (activeHandle >= 0) {
+                  audioStyleHandlesRef.current.push(activeHandle);
+                }
               }
             }
           }
@@ -1020,7 +1061,11 @@ export function MushafPageCanvas({
     }
 
     // Audio player sync overlay: foreground text color (bright blue) without background bands.
-    if (audioOverlay?.active && audioOverlay.hasActiveMatch) {
+    if (
+      !tasmeeOverlay?.active &&
+      audioOverlay?.active &&
+      audioOverlay.hasActiveMatch
+    ) {
       const pushStyleHandle = (handle: number) => {
         if (handle >= 0) {
           audioStyleHandlesRef.current.push(handle);

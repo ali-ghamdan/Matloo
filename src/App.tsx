@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { XIcon } from "lucide-react";
 import {
@@ -54,7 +54,10 @@ import { useAudioPlayer, type AudioPlaybackRange } from "@/hooks/useAudioPlayer"
 import { useRadioPlayer } from "@/hooks/useRadioPlayer";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
-import { useTasmeeSession } from "@/hooks/useTasmeeSession";
+import {
+  useTasmeeSession,
+  type TasmeeCanvasOverlay,
+} from "@/hooks/useTasmeeSession";
 import {
   formatCopiedAyahsText,
   type CopyableAyahEntry,
@@ -84,6 +87,7 @@ import {
   setEngineActiveMushaf,
 } from "@/lib/quran-engine";
 import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
+import type { ActivePlaybackPosition } from "@/lib/tasmee-review-playback";
 
 const SAVE_DEBOUNCE_MS = 200;
 
@@ -454,7 +458,59 @@ function App() {
     setHighlightedAyah((prev) => (prev?.token === token ? null : prev));
   }, []);
 
+  const [reviewPlaybackPosition, setReviewPlaybackPosition] =
+    useState<ActivePlaybackPosition | null>(null);
+
+  const handleActivePlaybackPosition = useCallback(
+    (position: ActivePlaybackPosition | null) => {
+      setReviewPlaybackPosition((prev) => {
+        if (!prev && !position) {
+          return prev;
+        }
+        if (
+          prev &&
+          position &&
+          prev.level === position.level &&
+          prev.ayahKey === position.ayahKey &&
+          prev.wordKey === position.wordKey &&
+          prev.tokenIndexInWord === position.tokenIndexInWord &&
+          prev.tokenId === position.tokenId
+        ) {
+          return prev;
+        }
+        return position;
+      });
+    },
+    [],
+  );
+
   const tasmee = useTasmeeSession(handleJumpToAyah);
+
+  useEffect(() => {
+    if (
+      !reviewPlaybackPosition ||
+      tasmee.isActive ||
+      reviewPlaybackPosition.level !== "ayah"
+    ) {
+      return;
+    }
+    const ayah = tasmee.summary?.ayahs.find(
+      (item) =>
+        `${item.surah}:${item.ayah}` === reviewPlaybackPosition.ayahKey,
+    );
+    if (ayah && ayah.page !== currentPage) {
+      const frame = window.requestAnimationFrame(() => {
+        handlePageJump(ayah.page);
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+  }, [
+    reviewPlaybackPosition,
+    tasmee.isActive,
+    tasmee.summary,
+    currentPage,
+    handlePageJump,
+  ]);
 
   const audioPlayer = useAudioPlayer({
     activeMushafId,
@@ -814,6 +870,46 @@ function App() {
   const isTajweedSupported = isHafsActive || isQiraatTajweedSupported;
   const effectiveTajweedEnabled = isTajweedSupported && isTajweedEnabled;
 
+  const reviewTasmeeOverlay = useMemo<TasmeeCanvasOverlay | null>(() => {
+    if (!reviewPlaybackPosition || !tasmee.summary || tasmee.isActive) {
+      return null;
+    }
+    const { level, wordKey, tokenIndexInWord, tokenId } =
+      reviewPlaybackPosition;
+    if (level === "ayah" || !wordKey) {
+      return null;
+    }
+    const activePhoneme =
+      level === "phoneme"
+        ? {
+            wordKey,
+            tokenIndexInWord: tokenIndexInWord ?? 0,
+            tokenId: tokenId ?? 0,
+          }
+        : null;
+    const word = tasmee.summary.ayahs
+      .flatMap((ayah) => ayah.words)
+      .find((item) => item.wordKey === wordKey);
+    return {
+      active: true,
+      mode: "follow_along",
+      maskStyle: "none",
+      rangeWords: [],
+      revealedWordKeySet: new Set<string>(),
+      wordStatuses: {},
+      activeWordKey: wordKey,
+      activePhoneme,
+      activePhonemeTokenIds: activePhoneme
+        ? (word?.expectedTokenIds ?? [])
+        : null,
+      pendingWarningWordKey: null,
+      tempUnmaskedAyahKey: null,
+      flaggedWords: new Map(),
+    };
+  }, [reviewPlaybackPosition, tasmee.isActive, tasmee.summary]);
+
+  const activeTasmeeOverlay = tasmee.canvasOverlay ?? reviewTasmeeOverlay;
+
   return (
     <TooltipProvider delay={300}>
       <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
@@ -970,7 +1066,7 @@ function App() {
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
               resolvedTheme={display.resolvedTheme}
-              tasmeeOverlay={tasmee.canvasOverlay}
+              tasmeeOverlay={activeTasmeeOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={
                 radioPlayer.isActive
@@ -1094,7 +1190,7 @@ function App() {
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
               resolvedTheme={display.resolvedTheme}
-              tasmeeOverlay={tasmee.canvasOverlay}
+              tasmeeOverlay={activeTasmeeOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={
                 radioPlayer.isActive
@@ -1319,6 +1415,7 @@ function App() {
             onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
             onJumpToAyah={handleJumpToAyah}
             onFocusWord={handleJumpToAyah}
+            onActivePlaybackPosition={handleActivePlaybackPosition}
             onRetestMistakes={(payload) => void tasmee.startFocusedRetest(payload)}
           />
         </main>

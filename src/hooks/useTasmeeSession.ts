@@ -56,6 +56,7 @@ import {
   type TakeEvaluationResult,
   type TakeHeadDiagnostics,
   type WordPhonemeSpan,
+  type ActivePhonemePosition,
   type StreamCursorSnapshot,
   type WordTimingSpan,
 } from "@/lib/tasmee-feedback";
@@ -139,6 +140,8 @@ export interface TasmeeCanvasOverlay {
   readonly wordStatuses: Readonly<Record<string, LiveWordStatus>>;
   readonly wordFullStatuses?: Readonly<Record<string, WordStatus>>;
   readonly activeWordKey: string | null;
+  readonly activePhoneme?: ActivePhonemePosition | null;
+  readonly activePhonemeTokenIds?: readonly number[] | null;
   readonly pendingWarningWordKey: string | null;
   readonly tempUnmaskedAyahKey: string | null;
   readonly flaggedWords: ReadonlyMap<string, TasmeeFlagItem>;
@@ -476,6 +479,7 @@ export function useTasmeeSession(
       return {
         cursorWordIndex: snap.cursorWordIndex,
         activeWordKey: snap.activeWordKey,
+        activePhoneme: snap.activePhoneme,
         revealedWordKeys,
         pendingWarningWordKey: null,
         selfCorrectedWordKeys,
@@ -2066,6 +2070,7 @@ export function useTasmeeSession(
       wordStatuses: cursorSnapshot?.wordStatuses ?? {},
       wordFullStatuses,
       activeWordKey: cursorSnapshot?.activeWordKey ?? null,
+      activePhoneme: cursorSnapshot?.activePhoneme ?? null,
       pendingWarningWordKey: cursorSnapshot?.pendingWarningWordKey ?? null,
       tempUnmaskedAyahKey,
       flaggedWords: flagMap,

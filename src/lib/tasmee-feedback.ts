@@ -162,11 +162,18 @@ export interface LiveRecitationEvent {
   readonly endMs?: number;
 }
 
+export interface ActivePhonemePosition {
+  readonly wordKey: string;
+  readonly tokenIndexInWord: number;
+  readonly tokenId: number;
+}
+
 export interface StreamCursorSnapshot {
   /** 0-based index into `slice.words` of the next word expected (`slice.words.length` when complete). */
   readonly cursorWordIndex: number;
   /** Canonical `"surah:ayah:word"` key of the active expected word, or `null` if complete. */
   readonly activeWordKey: string | null;
+  readonly activePhoneme: ActivePhonemePosition | null;
   /** Word keys confirmed recited so far. */
   readonly revealedWordKeys: readonly string[];
   /** Word key currently showing a tentative amber mismatch while reciting. */
@@ -1510,6 +1517,7 @@ export class TasmeeStreamTracker {
     return {
       cursorWordIndex: this.cursor,
       activeWordKey: active ? active.wordKey : null,
+      activePhoneme: null,
       revealedWordKeys: Array.from(this.revealed),
       pendingWarningWordKey: null,
       selfCorrectedWordKeys: Array.from(this.selfCorrected),
