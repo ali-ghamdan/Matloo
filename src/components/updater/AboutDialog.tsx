@@ -112,7 +112,7 @@ export function AboutDialog({
 
             {updateState.status === "idle" && (
               <p className="text-xs text-muted-foreground">
-                يتم التحقق تلقائياً في الخلفية عند تشغيل التطبيق.
+                التحقق من التحديثات يدوي فقط ولا يتم تلقائياً عند تشغيل التطبيق.
               </p>
             )}
 

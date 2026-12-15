@@ -30,8 +30,6 @@ export interface UseAppUpdaterResult {
   relaunchApp: () => Promise<void>;
 }
 
-const BACKGROUND_CHECK_DELAY_MS = 1500;
-
 function errorMessage(err: unknown, fallback: string): string {
   if (typeof err === "string" && err.trim().length > 0) return err;
   if (err instanceof Error && err.message.trim().length > 0) {
@@ -56,32 +54,6 @@ export function useAppUpdater(): UseAppUpdaterResult {
       .catch(() => {});
     return () => {
       active = false;
-    };
-  }, []);
-
-  // Silent background check once on startup.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    const timerId = window.setTimeout(() => {
-      check()
-        .then((update) => {
-          if (!active) return;
-          if (update) {
-            setAvailableUpdate(update);
-            setState((prev) =>
-              prev.status === "idle" ? { status: "available", update } : prev,
-            );
-          }
-        })
-        .catch(() => {
-          // Stay silent on offline/background check failures.
-        });
-    }, BACKGROUND_CHECK_DELAY_MS);
-
-    return () => {
-      active = false;
-      window.clearTimeout(timerId);
     };
   }, []);
 
