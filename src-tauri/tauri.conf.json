@@ -24,7 +24,8 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://web.quranlab.ai https://web2.quranlab.ai https://web-b.tajweedformer.com https://web-g.tajweedformer.com https://web-a.tajweedformer.com blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https: matloo-audio: http://matloo-audio.localhost; connect-src 'self' https: ipc: http://ipc.localhost; worker-src 'self' blob:; frame-src https://web.quranlab.ai https://web2.quranlab.ai https://web-b.tajweedformer.com https://web-g.tajweedformer.com https://web-a.tajweedformer.com; object-src 'none'; base-uri 'self'; form-action 'self'",
+      "devCsp": "default-src 'self' http://localhost:* ws://localhost:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://web.quranlab.ai https://web2.quranlab.ai https://web-b.tajweedformer.com https://web-g.tajweedformer.com https://web-a.tajweedformer.com blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://localhost:*; font-src 'self' data: http://localhost:*; media-src 'self' data: blob: https: matloo-audio: http://matloo-audio.localhost http://localhost:*; connect-src 'self' https: ipc: http://ipc.localhost ws://localhost:* http://localhost:*; worker-src 'self' blob: http://localhost:*; frame-src https://web.quranlab.ai https://web2.quranlab.ai https://web-b.tajweedformer.com https://web-g.tajweedformer.com https://web-a.tajweedformer.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
   },
   "bundle": {
