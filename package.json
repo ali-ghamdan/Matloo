@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:tasmee": "node --experimental-strip-types --test src/lib/tasmee-*.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {

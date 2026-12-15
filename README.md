@@ -64,7 +64,7 @@ sudo rpm --import https://raw.githubusercontent.com/ali-ghamdan/matloo/main/GPG-
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm lint && node --test src/lib/tasmee-feedback.test.ts && pnpm build
+pnpm lint && pnpm test && pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml   # يجتاز 22 اختباراً في Rust
 pnpm tauri dev
 ```

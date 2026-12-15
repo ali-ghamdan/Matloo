@@ -96,7 +96,7 @@ pnpm install --frozen-lockfile
 
 # Run frontend lint, unit tests, and typecheck + Vite build
 pnpm lint
-node --test src/lib/tasmee-feedback.test.ts
+pnpm test
 pnpm build
 
 # Run Rust tests and Clippy checks
