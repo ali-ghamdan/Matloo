@@ -196,14 +196,27 @@ pub(crate) fn resources_root_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(config_dir.join("matloo").join("resources"))
 }
 
+const ALLOWED_RESOURCE_TYPES: &[&str] = &["mushaf", "tafsir"];
+
+fn validate_resource_type(resource_type: &str) -> Result<(), AppError> {
+    if !ALLOWED_RESOURCE_TYPES.contains(&resource_type) {
+        return Err(AppError::Validation(format!(
+            "invalid resource type: {resource_type}"
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_segment(segment: &str, label: &str) -> Result<(), AppError> {
+    let has_safe_chars = segment
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
     if segment.is_empty()
+        || segment == "."
+        || segment.starts_with('.')
+        || segment.ends_with('.')
         || segment.contains("..")
-        || segment.contains('/')
-        || segment.contains('\\')
-        || !segment
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        || !has_safe_chars
     {
         return Err(AppError::Validation(format!(
             "invalid {label} segment: {segment}"
@@ -233,9 +246,26 @@ fn resolve_safe_relative_path(base_dir: &Path, relative: &str) -> Result<PathBuf
 }
 
 pub(crate) fn resource_dir(root: &Path, resource_type: &str, id: &str) -> Result<PathBuf, AppError> {
-    validate_segment(resource_type, "resource type")?;
+    validate_resource_type(resource_type)?;
     validate_segment(id, "resource id")?;
-    Ok(root.join(resource_type).join(id))
+    let dir = root.join(resource_type).join(id);
+    let mut parts = dir
+        .strip_prefix(root)
+        .map(|path| path.components())
+        .map_err(|_| {
+            AppError::Validation(format!(
+                "resource path escapes root: {resource_type}/{id}"
+            ))
+        })?;
+    if !matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(Component::Normal(_)), Some(Component::Normal(_)), None)
+    ) {
+        return Err(AppError::Validation(format!(
+            "resource path escapes root: {resource_type}/{id}"
+        )));
+    }
+    Ok(dir)
 }
 
 fn resource_key(resource_type: &str, id: &str) -> String {
@@ -693,7 +723,7 @@ fn mime_for_preview_ext(ext: &str) -> &'static str {
 }
 
 fn find_cached_preview_file(root: &Path, resource_type: &str, id: &str) -> Result<Option<(PathBuf, &'static str)>, AppError> {
-    validate_segment(resource_type, "resource type")?;
+    validate_resource_type(resource_type)?;
     validate_segment(id, "resource id")?;
     let dir = root.join(PREVIEWS_DIR).join(resource_type);
     for ext in ["webp", "png", "jpg", "svg"] {
@@ -727,6 +757,8 @@ pub async fn cache_resource_preview(
     url: String,
     app: AppHandle,
 ) -> Result<String, AppError> {
+    validate_resource_type(&resource_type)?;
+    validate_segment(&id, "resource id")?;
     let root = resources_root_dir(&app)?;
     if let Some((path, ext)) = find_cached_preview_file(&root, &resource_type, &id)? {
         let bytes = fs::read(&path)?;
@@ -922,7 +954,7 @@ pub fn pause_resource_download(
     id: String,
     registry: State<'_, DownloadRegistry>,
 ) -> Result<(), AppError> {
-    validate_segment(&resource_type, "resource type")?;
+    validate_resource_type(&resource_type)?;
     validate_segment(&id, "resource id")?;
     let key = resource_key(&resource_type, &id);
     registry.cancel(&key)?;
@@ -1324,10 +1356,50 @@ mod tests {
 
     #[test]
     fn rejects_path_traversal_segments_and_relative_paths() {
-        assert!(validate_segment("../etc", "id").is_err());
-        assert!(validate_segment("a/b", "id").is_err());
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "trailing.",
+            "a..b",
+            "../etc",
+            "a/b",
+            "a\\b",
+            "bad name",
+        ] {
+            assert!(
+                validate_segment(bad, "id").is_err(),
+                "expected segment to be rejected: {bad:?}"
+            );
+        }
+        assert!(validate_segment("warsh_madani", "id").is_ok());
+        assert!(validate_segment("douri-madani.v2", "id").is_ok());
         assert!(resolve_safe_relative_path(Path::new("/tmp"), "../secret.db").is_err());
         assert!(resolve_safe_relative_path(Path::new("/tmp"), "001.mp3").is_ok());
+
+        let root = temp_test_dir("segments");
+        let sentinel = root.join("keep.txt");
+        fs::write(&sentinel, b"keep").expect("write sentinel");
+
+        for (resource_type, id) in [
+            (".", "."),
+            ("mushaf", "."),
+            ("mushaf", ".."),
+            (".previews", "image"),
+            ("recitations", "hafs"),
+        ] {
+            assert!(
+                resource_dir(&root, resource_type, id).is_err(),
+                "expected resource_dir to reject {resource_type:?}/{id:?}"
+            );
+        }
+        assert_eq!(
+            resource_dir(&root, "mushaf", "hafs").expect("valid resource dir"),
+            root.join("mushaf").join("hafs")
+        );
+        assert!(sentinel.is_file(), "invalid paths must not touch the root");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
