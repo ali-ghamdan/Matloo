@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -676,15 +676,42 @@ fn validate_tier(tier: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+fn is_windows_reserved_stem(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let Some(rest) = upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+    else {
+        return false;
+    };
+    matches!(rest, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
+}
+
+fn is_safe_recitation_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && !segment.starts_with('.')
+        && !segment.ends_with('.')
+        && !segment.contains("..")
+        && segment
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && !is_windows_reserved_stem(segment.split('.').next().unwrap_or_default())
+}
+
 pub(crate) fn sanitize_recitation_dir(code: &str) -> Result<String, AppError> {
     let trimmed = code.trim();
-    if trimmed.is_empty() || trimmed.contains("..") || trimmed.contains('\\') {
+    if trimmed.is_empty() {
         return Err(AppError::Validation(format!(
             "invalid recitation code '{code}'"
         )));
     }
     for segment in trimmed.split('/') {
-        if segment.is_empty() || segment == "." {
+        if !is_safe_recitation_segment(segment) {
             return Err(AppError::Validation(format!(
                 "invalid recitation code '{code}'"
             )));
@@ -701,14 +728,64 @@ fn recitations_root(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(app_data_dir.join("recitations"))
 }
 
+fn recitation_dir_under_root(
+    root: &Path,
+    safe_dir: &str,
+    tier: &str,
+) -> Result<PathBuf, AppError> {
+    validate_tier(tier)?;
+    if !is_safe_recitation_segment(safe_dir) {
+        return Err(AppError::Validation(format!(
+            "invalid recitation directory '{safe_dir}'"
+        )));
+    }
+    let mut safe_components = Path::new(safe_dir).components();
+    if !matches!(
+        (safe_components.next(), safe_components.next()),
+        (Some(Component::Normal(_)), None)
+    ) {
+        return Err(AppError::Validation(format!(
+            "invalid recitation directory '{safe_dir}'"
+        )));
+    }
+
+    let dir = root.join(safe_dir).join(tier);
+    let relative = dir.strip_prefix(root).map_err(|_| {
+        AppError::Validation(format!("recitation path escapes root: {safe_dir}/{tier}"))
+    })?;
+    let mut components = relative.components();
+    if !matches!(
+        (components.next(), components.next(), components.next()),
+        (Some(Component::Normal(_)), Some(Component::Normal(_)), None)
+    ) {
+        return Err(AppError::Validation(format!(
+            "recitation path escapes root: {safe_dir}/{tier}"
+        )));
+    }
+
+    if let Ok(canonical_root) = fs::canonicalize(root) {
+        for candidate in [root.join(safe_dir), dir.clone()] {
+            if let Ok(canonical) = fs::canonicalize(candidate)
+                && (!canonical.starts_with(&canonical_root) || canonical == canonical_root)
+            {
+                return Err(AppError::Validation(format!(
+                    "recitation path escapes root: {safe_dir}/{tier}"
+                )));
+            }
+        }
+    }
+
+    Ok(dir)
+}
+
 fn recitation_tier_dir(
     app: &AppHandle,
     recitation_code: &str,
     tier: &str,
 ) -> Result<PathBuf, AppError> {
-    Ok(recitations_root(app)?
-        .join(sanitize_recitation_dir(recitation_code)?)
-        .join(tier))
+    let root = recitations_root(app)?;
+    let safe_dir = sanitize_recitation_dir(recitation_code)?;
+    recitation_dir_under_root(&root, &safe_dir, tier)
 }
 
 fn download_key(recitation_code: &str, tier: &str) -> Result<String, AppError> {
@@ -2258,6 +2335,101 @@ mod tests {
             let symlink_response =
                 serve_local_audio_request(&root, "GET", "/evil/original/003.mp3", None);
             assert_eq!(symlink_response.status().as_u16(), 404);
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sanitize_recitation_dir_rejects_windows_and_path_unsafe_codes() {
+        for bad in [
+            "",
+            " ",
+            ".",
+            "..",
+            "/",
+            "foo/",
+            "/foo",
+            "foo//bar",
+            "foo/../bar",
+            ".hidden/r1",
+            "foo./r1",
+            "foo /r1",
+            "foo./bar",
+            "foo..bar",
+            "foo\\bar",
+            "C:foo",
+            "foo:bar",
+            "foo*bar",
+            "foo?bar",
+            "foo\"bar",
+            "foo<bar",
+            "foo>bar",
+            "foo|bar",
+            "CON",
+            "con/r1",
+            "CON.txt",
+            "prn",
+            "AUX",
+            "NUL",
+            "COM1",
+            "com9.txt",
+            "LPT1/r1",
+            "lpt9",
+            "foo bar",
+            "foo\tbar",
+            "مقرئ/r1",
+            "〜/r1",
+        ] {
+            assert!(
+                sanitize_recitation_dir(bad).is_err(),
+                "expected unsafe recitation code to be rejected: {bad:?}"
+            );
+        }
+
+        assert_eq!(
+            sanitize_recitation_dir("husary/r1").expect("valid code"),
+            "husary__r1"
+        );
+        assert_eq!(
+            sanitize_recitation_dir("ar.alafasy_v2-r1").expect("valid code"),
+            "ar.alafasy_v2-r1"
+        );
+    }
+
+    #[test]
+    fn recitation_dir_under_root_rejects_escaped_components() {
+        let root = temp_test_dir("recitation_dirs");
+        let safe_dir = sanitize_recitation_dir("husary/r1").expect("valid code");
+
+        assert_eq!(
+            recitation_dir_under_root(&root, &safe_dir, "original").expect("valid dir"),
+            root.join("husary__r1").join("original")
+        );
+        for (bad_dir, bad_tier) in [
+            ("../escape", "original"),
+            ("husary__r1", "../original"),
+            ("husary__r1", "invalid"),
+            ("a/b", "original"),
+            ("a\\b", "original"),
+        ] {
+            assert!(
+                recitation_dir_under_root(&root, bad_dir, bad_tier).is_err(),
+                "expected recitation directory to be rejected: {bad_dir}/{bad_tier}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let outside = temp_test_dir("outside_recitation");
+            let link = root.join("linked");
+            symlink(&outside, &link).expect("create symlink fixture");
+            assert!(
+                recitation_dir_under_root(&root, "linked", "original").is_err(),
+                "symlinked recitation directory must stay inside the recitations root"
+            );
+            let _ = fs::remove_dir_all(&outside);
         }
 
         let _ = fs::remove_dir_all(&root);
