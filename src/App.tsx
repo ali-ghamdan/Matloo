@@ -865,7 +865,8 @@ function App() {
           onJumpToAyah={handleJumpToAyah}
         />
 
-        <main className="relative min-h-0 flex-1 overflow-hidden bg-background text-foreground">
+        <main className="flex min-h-0 flex-1 overflow-hidden bg-background text-foreground">
+          <div className="relative min-h-0 flex-1 overflow-hidden">
           {updater.availableUpdate && !updater.isBannerDismissed && (
             <div
               role="status"
@@ -924,15 +925,6 @@ function App() {
             onCreateBookmark={createBookmark}
             onUpdateBookmark={updateBookmark}
             onDeleteBookmark={deleteBookmark}
-          />
-
-          <TasmeeReviewSidebar
-            summary={tasmee.summary}
-            onClose={tasmee.dismissSummary}
-            onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
-            onJumpToAyah={handleJumpToAyah}
-            onFocusWord={handleJumpToAyah}
-            onRetestMistakes={(payload) => void tasmee.startFocusedRetest(payload)}
           />
 
           <TafsirDialog
@@ -1319,6 +1311,16 @@ function App() {
               </div>
             </div>
           )}
+          </div>
+
+          <TasmeeReviewSidebar
+            summary={tasmee.summary}
+            onClose={tasmee.dismissSummary}
+            onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
+            onJumpToAyah={handleJumpToAyah}
+            onFocusWord={handleJumpToAyah}
+            onRetestMistakes={(payload) => void tasmee.startFocusedRetest(payload)}
+          />
         </main>
 
         {!(isFocusMode && !isFocusChromeVisible) && (
