@@ -17,7 +17,6 @@ export const TOKEN_SHORT_VOWEL_MIN = 31;
 export const TOKEN_SHORT_VOWEL_MAX = 33;
 export const TOKEN_LONG_VOWEL_MIN = 34;
 export const TOKEN_LONG_VOWEL_MAX = 36;
-export const TOKEN_FOREIGN = 37;
 
 export interface AyahRef {
   readonly surah: number;

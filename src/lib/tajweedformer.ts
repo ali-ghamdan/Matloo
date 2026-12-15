@@ -5,14 +5,12 @@ import {
   TajweedError,
   type TajweedChunk,
   type TajweedClientOptions,
-  type TajweedDiagnosis,
   type TajweedHeads,
   type TajweedModel,
   type TajweedSession,
 } from "@quran-lab/tajweedformer";
 import {
   nativeTajweedCancelSession,
-  nativeTajweedDiagnose,
   nativeTajweedFinishSession,
   nativeTajweedIsConfigured,
   nativeTajweedIsSupported,
@@ -63,16 +61,7 @@ export interface TajweedStorageSummary {
   hasCachedModel: boolean;
 }
 
-export interface TajweedSampleRunResult {
-  clipName: string;
-  durationMs: number;
-  decodedText: string;
-  wordCount: number;
-  chunkCount: number;
-}
-
 let clientPromise: Promise<TajweedClient> | null = null;
-let clientInstance: TajweedClient | null = null;
 let modelPromise: Promise<TajweedModel> | null = null;
 let modelInstance: TajweedModel | null = null;
 let referenceReady = false;
@@ -124,12 +113,10 @@ export function getTajweedClient(): Promise<TajweedClient> {
 
   clientPromise = TajweedClient.create(options)
     .then((client) => {
-      clientInstance = client;
       return client;
     })
     .catch((error: unknown) => {
       clientPromise = null;
-      clientInstance = null;
       throw error;
     });
 
@@ -466,55 +453,6 @@ export async function removeTajweedModels(): Promise<void> {
   await client.removeModels();
 }
 
-/** Returns a structured SDK diagnostic snapshot safe for support/debugging. */
-export async function diagnoseTajweedClient(): Promise<TajweedDiagnosis> {
-  if (await isNativeTajweedBackend()) {
-    const raw = await nativeTajweedDiagnose();
-    return JSON.parse(raw) as TajweedDiagnosis;
-  }
-  const client = await getTajweedClient();
-  return client.diagnose();
-}
-
-/**
- * Runs one of the model's built-in self-test audio clips through `model.listen`
- * for headless/no-microphone verification.
- */
-export async function runTajweedSampleClip(
-  clipIndex = 0,
-  onChunk?: (chunk: TajweedChunk) => void,
-): Promise<TajweedSampleRunResult> {
-  const model = await getTajweedModel();
-  const clip = model.sampleClips[clipIndex];
-  if (!clip) {
-    throw new Error(`Sample clip index ${clipIndex} is not available.`);
-  }
-
-  const session = await model.listen({
-    from: clip,
-    pace: "fast",
-  });
-
-  let chunkCount = 0;
-  let decodedText = "";
-  let wordCount = 0;
-
-  for await (const chunk of session.chunks) {
-    chunkCount += 1;
-    decodedText = chunk.decoded.text;
-    wordCount = chunk.decoded.words.length;
-    onChunk?.(chunk);
-  }
-
-  return {
-    clipName: clip.name,
-    durationMs: clip.durationMs,
-    decodedText,
-    wordCount,
-    chunkCount,
-  };
-}
-
 /** Maps SDK and configuration errors to clear Arabic user-facing feedback. */
 export function mapTajweedErrorToArabic(error: unknown): TajweedUserError {
   if (error instanceof TajweedError) {
@@ -530,20 +468,4 @@ export function mapTajweedErrorToArabic(error: unknown): TajweedUserError {
   return mapUnknownTajweedErrorToArabic(error, {
     isWebConfigured: isTajweedFormerConfigured(),
   });
-}
-
-/** Cleanly closes the open model and client handles. */
-export async function disposeTajweedClient(): Promise<void> {
-  if (modelInstance) {
-    await modelInstance.close();
-    modelInstance = null;
-  }
-  modelPromise = null;
-  referenceReady = false;
-
-  if (clientInstance) {
-    await clientInstance.close();
-    clientInstance = null;
-  }
-  clientPromise = null;
 }

@@ -1,5 +1,4 @@
 import {
-  TOKEN_IKHFA_NASAL,
   TOKEN_LONG_VOWEL_MAX,
   TOKEN_LONG_VOWEL_MIN,
   TOKEN_SHORT_VOWEL_MAX,
@@ -38,10 +37,6 @@ export function isShortVowelToken(id: number): boolean {
 
 export function isLongVowelToken(id: number): boolean {
   return id >= TOKEN_LONG_VOWEL_MIN && id <= TOKEN_LONG_VOWEL_MAX;
-}
-
-export function isGhunnahToken(id: number): boolean {
-  return id === TOKEN_IKHFA_NASAL;
 }
 
 export function classifyRecitationPace(avgShortVowelMs: number): RecitationPace {

@@ -8,11 +8,9 @@ import {
   buildQiraatLegend,
   describeQiraatRuleFromCatalogue,
   getAnnotatedAyahsInSurahFromPack,
-  getKhilafAyahsFromPack,
   getQiraatRiwayahForMushaf,
   getQiraatRuleColors,
   getWordRulesFromPack,
-  hasAnyQiraatDataInAyah,
   hasKhilafInPack,
   hasWordRulesInAyahFromPack,
   mapBaseLetterRangeToCodePoints,
@@ -53,10 +51,6 @@ const PACKS_BY_RIWAYAH: Readonly<Record<QiraatRiwayahSlug, RawQiraatTajweedPack>
   susi: susiRaw as unknown as RawQiraatTajweedPack,
 };
 
-export function getAvailableQiraatRiwayat(): readonly QiraatRiwayahSlug[] {
-  return ["warsh", "qaloon", "shubah", "duri", "susi"];
-}
-
 export function getQiraatPackForMushaf(
   mushafId: string,
 ): RawQiraatTajweedPack | null {
@@ -76,17 +70,6 @@ export function getQiraatLegend(mushafId: string): QiraatLegendItem[] {
   return buildQiraatLegend(pack, RULES_CATALOGUE);
 }
 
-export function getQiraatKhilafAyahs(
-  mushafId: string,
-  surah: number,
-): readonly number[] {
-  const pack = getQiraatPackForMushaf(mushafId);
-  if (!pack) {
-    return [];
-  }
-  return getKhilafAyahsFromPack(pack, surah);
-}
-
 export function hasQiraatKhilaf(
   mushafId: string,
   surah: number,
@@ -97,18 +80,6 @@ export function hasQiraatKhilaf(
     return false;
   }
   return hasKhilafInPack(pack, surah, ayah);
-}
-
-export function hasQiraatAnnotations(
-  mushafId: string,
-  surah: number,
-  ayah: number,
-): boolean {
-  const pack = getQiraatPackForMushaf(mushafId);
-  if (!pack) {
-    return false;
-  }
-  return hasAnyQiraatDataInAyah(pack, surah, ayah);
 }
 
 export function getQiraatAnnotatedAyahsInSurah(

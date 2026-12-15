@@ -114,24 +114,6 @@ export function pickLowestSizeTierFromFiles(
   return "original";
 }
 
-export function pickLowestSizeAudioUrl(
-  filesJson: string | null | undefined,
-  template: RecitationAudioTemplate,
-  surah: number,
-): string | null {
-  const files = parseSurahFilesJson(filesJson);
-  const tier = pickLowestSizeTierFromFiles(files);
-  if (files[tier]?.url) {
-    return files[tier].url;
-  }
-  for (const fallbackTier of LOWEST_SIZE_TIER_ORDER) {
-    if (template.files[fallbackTier]) {
-      return buildSurahAudioUrl(template, surah, fallbackTier);
-    }
-  }
-  return buildSurahAudioUrl(template, surah, "original");
-}
-
 export function buildSurahAudioUrl(
   template: RecitationAudioTemplate,
   surah: number,

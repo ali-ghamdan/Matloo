@@ -34,7 +34,6 @@ interface CachedPageEntry {
 }
 
 let enginePromise: Promise<QvpEngine> | null = null;
-let engineInstance: QvpEngine | null = null;
 let usageCounter = 0;
 let activeMushafId = "hafs";
 
@@ -87,11 +86,9 @@ export function getQuranEngine(): Promise<QvpEngine> {
     }
     const wasmBytes = new Uint8Array(await response.arrayBuffer());
     const engine = await QvpEngine.init(wasmBytes);
-    engineInstance = engine;
     return engine;
   })().catch((error: unknown) => {
     enginePromise = null;
-    engineInstance = null;
     throw error;
   });
 
@@ -279,17 +276,4 @@ export async function getSurahsOnActiveMushafPage(
       releaseMushafPage(safePage, targetMushafId);
     }
   }
-}
-
-export function disposeQuranEngine(): void {
-  for (const entry of pageCache.values()) {
-    entry.page.free();
-  }
-  pageCache.clear();
-  pendingPages.clear();
-  if (engineInstance) {
-    engineInstance.free();
-    engineInstance = null;
-  }
-  enginePromise = null;
 }
