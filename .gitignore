@@ -28,3 +28,6 @@ dist-ssr
 .env
 
 src-tauri/vendor/
+keystore.properties
+*.jks
+*.keystore

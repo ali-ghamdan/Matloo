@@ -1,4 +1,8 @@
 mod audio_cache;
+#[cfg(desktop)]
+mod audio_stream;
+#[cfg(mobile)]
+#[path = "audio_stream_mobile.rs"]
 mod audio_stream;
 mod commands;
 mod db;
@@ -88,6 +92,11 @@ pub fn run() {
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app_data_dir.join("tajweedformer"),
             )));
+
+            #[cfg(mobile)]
+            if let Some(cfg) = app.config().app.windows.first() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?.build()?;
+            }
 
             #[cfg(desktop)]
             {

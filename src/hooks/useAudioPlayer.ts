@@ -49,6 +49,7 @@ import {
   type RecitationItem,
   type TimingLevel,
 } from "@/lib/mp3quran";
+import { supportsNativeAudioStream } from "@/lib/platform";
 
 export type AudioPlayerStatus =
   | "closed"
@@ -501,11 +502,11 @@ export function useAudioPlayer(options: {
           ? findAyahTimeRange(ayahTimings, recSeekAyah)
           : null;
 
-      if (localUrl !== null || !isTauri()) {
+      if (localUrl !== null || !supportsNativeAudioStream()) {
         isStreamModeRef.current = false;
         activeStreamUrlRef.current = null;
         activeStreamDurationRef.current = 0;
-        if (isTauri()) {
+        if (supportsNativeAudioStream()) {
           void audioStreamStop().catch(() => {});
         }
 
@@ -781,7 +782,7 @@ export function useAudioPlayer(options: {
 
   const stop = useCallback(() => {
     clearCooldown();
-    if (isTauri()) {
+    if (supportsNativeAudioStream()) {
       void audioStreamStop().catch(() => {});
     }
     isStreamModeRef.current = false;
@@ -1279,7 +1280,7 @@ export function useAudioPlayer(options: {
   }, [ensureAudioElement, handleTrackEnded, processPlaybackPositionMs]);
 
   useEffect(() => {
-    if (!isTauri()) {
+    if (!supportsNativeAudioStream()) {
       return;
     }
     let unlistenTime: (() => void) | null = null;
@@ -1445,7 +1446,7 @@ export function useAudioPlayer(options: {
   }, [nextAyah, pause, prevAyah, resume, stop]);
 
   useEffect(() => {
-    if (!isTauri()) {
+    if (!supportsNativeAudioStream()) {
       return;
     }
     let unlisten: (() => void) | null = null;
@@ -1493,7 +1494,7 @@ export function useAudioPlayer(options: {
   useEffect(() => {
     return () => {
       clearCooldown();
-      if (isTauri()) {
+      if (supportsNativeAudioStream()) {
         void audioStreamStop().catch(() => {});
       }
       const audio = audioRef.current;

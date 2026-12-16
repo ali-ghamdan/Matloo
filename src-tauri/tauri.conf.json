@@ -65,6 +65,9 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    },
+    "android": {
+      "minSdkVersion": 26
     }
   },
   "plugins": {
