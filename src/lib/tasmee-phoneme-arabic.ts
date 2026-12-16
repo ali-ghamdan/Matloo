@@ -1,4 +1,9 @@
-import { TOKEN_BLANK, TOKEN_WORD_BAR } from "./tasmee-reference.ts";
+import {
+  TOKEN_BLANK,
+  TOKEN_SHORT_VOWEL_MAX,
+  TOKEN_SHORT_VOWEL_MIN,
+  TOKEN_WORD_BAR,
+} from "./tasmee-reference.ts";
 
 const CONSONANT_MAP: Readonly<Record<number, string>> = {
   2: "ء",
@@ -381,4 +386,180 @@ export function computeLetterHighlightRanges(
     cpOffset += cpLen;
   }
   return ranges;
+}
+
+export interface ExpectedHeardPair {
+  /** Arabic phoneme(s) the reference expected, e.g. "رَ". */
+  readonly expected: string;
+  /** Arabic phoneme(s) the model heard, e.g. "رُ"; "—" when nothing was heard. */
+  readonly heard: string;
+}
+
+const SILENT_TOKEN_IDS = new Set<number>([TOKEN_BLANK, TOKEN_WORD_BAR, 37]);
+
+function isShortVowelToken(id: number): boolean {
+  return id >= TOKEN_SHORT_VOWEL_MIN && id <= TOKEN_SHORT_VOWEL_MAX;
+}
+
+function audibleTokenIds(units: readonly number[]): number[] {
+  return units.filter((id) => !SILENT_TOKEN_IDS.has(id));
+}
+
+/** Groups a token run into syllables: a consonant/madd plus its following short vowel. */
+function tokenSyllables(units: readonly number[]): number[][] {
+  const syllables: number[][] = [];
+  for (const id of units) {
+    const last = syllables[syllables.length - 1];
+    if (
+      last &&
+      last.length === 1 &&
+      isConsonantOrMaddToken(last[0]) &&
+      isShortVowelToken(id)
+    ) {
+      last.push(id);
+      continue;
+    }
+    syllables.push([id]);
+  }
+  return syllables;
+}
+
+function syllablesEqual(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+type SyllableEdit =
+  | { readonly kind: "equal"; readonly expected: number; readonly heard: number }
+  | { readonly kind: "replace"; readonly expected: number; readonly heard: number }
+  | { readonly kind: "delete"; readonly expected: number }
+  | { readonly kind: "insert"; readonly heard: number };
+
+function alignSyllables(
+  expected: readonly (readonly number[])[],
+  heard: readonly (readonly number[])[],
+): SyllableEdit[] {
+  const n = expected.length;
+  const m = heard.length;
+  const cost: number[][] = Array.from({ length: n + 1 }, () =>
+    new Array<number>(m + 1).fill(0),
+  );
+  for (let i = 0; i <= n; i += 1) cost[i][0] = i;
+  for (let j = 0; j <= m; j += 1) cost[0][j] = j;
+  for (let i = 1; i <= n; i += 1) {
+    for (let j = 1; j <= m; j += 1) {
+      const same = syllablesEqual(expected[i - 1], heard[j - 1]);
+      cost[i][j] = Math.min(
+        cost[i - 1][j - 1] + (same ? 0 : 1),
+        cost[i - 1][j] + 1,
+        cost[i][j - 1] + 1,
+      );
+    }
+  }
+  const edits: SyllableEdit[] = [];
+  let i = n;
+  let j = m;
+  while (i > 0 || j > 0) {
+    if (
+      i > 0 &&
+      j > 0 &&
+      syllablesEqual(expected[i - 1], heard[j - 1]) &&
+      cost[i][j] === cost[i - 1][j - 1]
+    ) {
+      edits.push({ kind: "equal", expected: i - 1, heard: j - 1 });
+      i -= 1;
+      j -= 1;
+    } else if (i > 0 && j > 0 && cost[i][j] === cost[i - 1][j - 1] + 1) {
+      edits.push({ kind: "replace", expected: i - 1, heard: j - 1 });
+      i -= 1;
+      j -= 1;
+    } else if (i > 0 && cost[i][j] === cost[i - 1][j] + 1) {
+      edits.push({ kind: "delete", expected: i - 1 });
+      i -= 1;
+    } else {
+      edits.push({ kind: "insert", heard: j - 1 });
+      j -= 1;
+    }
+  }
+  edits.reverse();
+  return edits;
+}
+
+/**
+ * Turns a calibrated flag's expected/heard token windows into readable
+ * "expected <phoneme> / heard <phoneme>" pairs (e.g. رَ / رُ), so a wrong
+ * haraka is shown on the letter that carries it.
+ */
+export function diffExpectedHeardUnits(
+  expectedUnits: readonly number[],
+  heardUnits: readonly number[],
+  maxPairs = 3,
+): ExpectedHeardPair[] {
+  const expected = tokenSyllables(audibleTokenIds(expectedUnits));
+  const heard = tokenSyllables(audibleTokenIds(heardUnits));
+
+  if (expected.length === 0 && heard.length === 0) {
+    return [];
+  }
+  if (expected.length === 0) {
+    return [
+      {
+        expected: "—",
+        heard: phonemeIdsToArabic(audibleTokenIds(heardUnits)),
+      },
+    ];
+  }
+  if (heard.length === 0) {
+    return [
+      {
+        expected: phonemeIdsToArabic(audibleTokenIds(expectedUnits)),
+        heard: "—",
+      },
+    ];
+  }
+
+  const edits = alignSyllables(expected, heard);
+  const pairs: ExpectedHeardPair[] = [];
+  let pendingExpected: string[] = [];
+  let pendingHeard: string[] = [];
+
+  const flush = () => {
+    if (pendingExpected.length === 0 && pendingHeard.length === 0) {
+      return;
+    }
+    pairs.push({
+      expected: pendingExpected.length > 0 ? pendingExpected.join("") : "—",
+      heard: pendingHeard.length > 0 ? pendingHeard.join("") : "—",
+    });
+    pendingExpected = [];
+    pendingHeard = [];
+  };
+
+  for (const edit of edits) {
+    if (edit.kind === "equal") {
+      flush();
+      continue;
+    }
+    if (edit.kind === "replace") {
+      pendingExpected.push(phonemeIdsToArabic(expected[edit.expected]));
+      pendingHeard.push(phonemeIdsToArabic(heard[edit.heard]));
+    } else if (edit.kind === "delete") {
+      pendingExpected.push(phonemeIdsToArabic(expected[edit.expected]));
+    } else {
+      pendingHeard.push(phonemeIdsToArabic(heard[edit.heard]));
+    }
+  }
+  flush();
+
+  if (pairs.length === 0) {
+    return [];
+  }
+  if (pairs.length > maxPairs) {
+    return [
+      {
+        expected: phonemeIdsToArabic(audibleTokenIds(expectedUnits)) || "—",
+        heard: phonemeIdsToArabic(audibleTokenIds(heardUnits)) || "—",
+      },
+    ];
+  }
+  return pairs;
 }
