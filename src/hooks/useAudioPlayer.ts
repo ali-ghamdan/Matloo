@@ -14,6 +14,11 @@ import {
   type SurahTimingsTrack,
 } from "@/lib/audio-timings";
 import {
+  planVerseBoundary,
+  type VerseBoundaryPlan,
+  type VersePauseSetting,
+} from "@/lib/audio-repeat";
+import {
   isHafsRiwayahCode,
   mapDisplayAyahToRecitationAyahs,
   mapRecitationAyahToDisplayAyahs,
@@ -67,15 +72,16 @@ export interface AudioPlaybackRange {
   readonly endAyah: number;
 }
 
-export type RepeatPauseSetting = "auto" | number;
-
 export interface AudioHifzRepeat {
   /** 0 = no repeat (1x), N > 0 = repeat N extra times, -1 = infinite */
   readonly ayahRepeat: number;
   /** 0 = no repeat (1x), N > 0 = repeat N extra times, -1 = infinite */
   readonly rangeRepeat: number;
-  /** Pause between repeats: seconds, "auto" = verse duration, undefined = 0 */
-  readonly pauseBetweenRepeats?: RepeatPauseSetting;
+  /**
+   * Pause after every verse play instance: "auto" = that verse's duration,
+   * seconds otherwise, 0/undefined = none.
+   */
+  readonly pauseAfterVerse?: VersePauseSetting;
 }
 
 export interface AudioAyahProgress {
@@ -217,7 +223,7 @@ export function useAudioPlayer(options: {
   const [hifzRepeat, setHifzRepeatState] = useState<AudioHifzRepeat>({
     ayahRepeat: 0,
     rangeRepeat: 0,
-    pauseBetweenRepeats: 0,
+    pauseAfterVerse: 0,
   });
   const [autoFollow, setAutoFollowState] = useState<boolean>(true);
   const [currentSurah, setCurrentSurah] = useState<number>(1);
@@ -265,11 +271,8 @@ export function useAudioPlayer(options: {
   const activeStreamUrlRef = useRef<string | null>(null);
   const activeStreamDurationRef = useRef<number>(0);
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const pendingCooldownReplayRef = useRef<
-    | { kind: "ayah"; startMs: number }
-    | { kind: "range"; startSurah: number; startAyah: number }
-    | null
-  >(null);
+  const pendingCooldownReplayRef = useRef<(() => void) | null>(null);
+  const boundaryPausePendingRef = useRef(false);
 
   const clearCooldown = useCallback(() => {
     if (cooldownTimerRef.current !== null) {
@@ -277,6 +280,7 @@ export function useAudioPlayer(options: {
       cooldownTimerRef.current = null;
     }
     pendingCooldownReplayRef.current = null;
+    boundaryPausePendingRef.current = false;
     setCooldownState(null);
   }, []);
 
@@ -387,6 +391,7 @@ export function useAudioPlayer(options: {
       trackRef.current = null;
       ayahTimingsRef.current = [];
       lastAyahSeenRef.current = 0;
+      ayahRepeatDoneRef.current = 0;
       setActiveMatch(null);
 
       const localUrl = await audioResolveLocalSurahUrl(rec.code, surah);
@@ -964,6 +969,112 @@ export function useAudioPlayer(options: {
     [currentAyah, ensureAudioElement, loadSurahMediaAndTimings],
   );
 
+  const pausePlayback = useCallback(() => {
+    if (isStreamModeRef.current) {
+      void audioStreamPause().catch(() => {});
+    } else {
+      audioRef.current?.pause();
+    }
+  }, []);
+
+  const playFromMs = useCallback((ms: number) => {
+    const safeMs = Math.max(0, Math.round(ms));
+    if (isStreamModeRef.current) {
+      const streamUrl = activeStreamUrlRef.current;
+      if (streamUrl) {
+        void audioStreamPlay({
+          url: streamUrl,
+          startMs: safeMs,
+          durationMs: activeStreamDurationRef.current,
+        }).catch(() => {});
+      }
+    } else {
+      const audio = audioRef.current;
+      if (audio) {
+        audio.currentTime = safeMs / 1000;
+        void audio.play().catch(() => {});
+      }
+    }
+    setCurrentTimeMs(safeMs);
+  }, []);
+
+  const resumePlayback = useCallback(() => {
+    if (isStreamModeRef.current) {
+      void audioStreamResume().catch(() => {});
+    } else {
+      void audioRef.current?.play().catch(() => {});
+    }
+  }, []);
+
+  const advanceBeyondCurrentSurah = useCallback(() => {
+    const activeRange = rangeRef.current;
+    const surah = currentSurahRef.current;
+    if (activeRange && surah < activeRange.endSurah) {
+      void jumpToAyahInCurrentOrAdjacentSurah(surah + 1, 1);
+      return;
+    }
+    const repeat = hifzRepeatRef.current;
+    if (
+      activeRange &&
+      (repeat.rangeRepeat === -1 ||
+        rangeRepeatDoneRef.current < repeat.rangeRepeat)
+    ) {
+      rangeRepeatDoneRef.current += 1;
+      void jumpToAyahInCurrentOrAdjacentSurah(
+        activeRange.startSurah,
+        activeRange.startAyah,
+      );
+      return;
+    }
+    setStatus("ended");
+  }, [jumpToAyahInCurrentOrAdjacentSurah]);
+
+  const startCooldown = useCallback(
+    (plan: VerseBoundaryPlan, onFinished: () => void) => {
+      if (plan.cooldownMs <= 0) {
+        onFinished();
+        return;
+      }
+      boundaryPausePendingRef.current = true;
+      pausePlayback();
+      if (!isStreamModeRef.current) {
+        const audio = audioRef.current;
+        if (audio) {
+          audio.currentTime = Math.max(0, plan.pauseAtMs) / 1000;
+        }
+      }
+      if (cooldownTimerRef.current !== null) {
+        clearInterval(cooldownTimerRef.current);
+        cooldownTimerRef.current = null;
+      }
+      const finish = () => {
+        if (cooldownTimerRef.current !== null) {
+          clearInterval(cooldownTimerRef.current);
+          cooldownTimerRef.current = null;
+        }
+        pendingCooldownReplayRef.current = null;
+        boundaryPausePendingRef.current = false;
+        setCooldownState(null);
+        onFinished();
+      };
+      pendingCooldownReplayRef.current = finish;
+      const endAt = Date.now() + plan.cooldownMs;
+      setCooldownState({
+        remainingMs: plan.cooldownMs,
+        totalMs: plan.cooldownMs,
+      });
+      cooldownTimerRef.current = setInterval(() => {
+        const remaining = Math.max(0, endAt - Date.now());
+        if (remaining <= 0) {
+          pendingCooldownReplayRef.current?.();
+          return;
+        }
+        setCooldownState({ remainingMs: remaining, totalMs: plan.cooldownMs });
+      }, 50);
+    },
+    [pausePlayback],
+  );
+
   const processPlaybackPositionMs = useCallback(
     (timeMs: number) => {
       setCurrentTimeMs(timeMs);
@@ -989,178 +1100,58 @@ export function useAudioPlayer(options: {
             : null,
       );
 
-      // Check single-ayah Hifz repeat when crossing an ayah's endMs
-      const repeat = hifzRepeatRef.current;
+      if (boundaryPausePendingRef.current) {
+        return;
+      }
 
-      const cooldownMsFor = (verseDurationMs: number): number => {
-        const pauseSetting = repeat.pauseBetweenRepeats ?? 0;
-        return pauseSetting === "auto"
-          ? verseDurationMs
-          : Math.max(0, pauseSetting) * 1000;
-      };
-
-      const beginCooldown = (
-        cooldownMs: number,
-        pending:
-          | { kind: "ayah"; startMs: number }
-          | { kind: "range"; startSurah: number; startAyah: number },
-      ) => {
-        if (isStreamModeRef.current) {
-          void audioStreamPause().catch(() => {});
-        } else {
-          audioRef.current?.pause();
-        }
-        if (cooldownTimerRef.current !== null) {
-          clearInterval(cooldownTimerRef.current);
-          cooldownTimerRef.current = null;
-        }
-        pendingCooldownReplayRef.current = pending;
-        const endAt = Date.now() + cooldownMs;
-        setCooldownState({ remainingMs: cooldownMs, totalMs: cooldownMs });
-        cooldownTimerRef.current = setInterval(() => {
-          const remaining = Math.max(0, endAt - Date.now());
-          if (remaining <= 0) {
-            const replay = pendingCooldownReplayRef.current;
-            clearCooldown();
-            if (!replay) return;
-            if (replay.kind === "ayah") {
-              const streamUrl = activeStreamUrlRef.current;
-              if (isStreamModeRef.current && streamUrl) {
-                void audioStreamPlay({
-                  url: streamUrl,
-                  startMs: replay.startMs,
-                  durationMs: activeStreamDurationRef.current,
-                });
-              } else if (audioRef.current) {
-                audioRef.current.currentTime = replay.startMs / 1000;
-                void audioRef.current.play().catch(() => {});
-              }
-            } else {
-              void (async () => {
-                await jumpToAyahInCurrentOrAdjacentSurah(
-                  replay.startSurah,
-                  replay.startAyah,
-                );
-                if (!isStreamModeRef.current) {
-                  void audioRef.current?.play().catch(() => {});
-                }
-              })();
-            }
-            return;
-          }
-          setCooldownState({ remainingMs: remaining, totalMs: cooldownMs });
-        }, 50);
-      };
+      // Every finished verse pauses, then either replays while the ayah
+      // budget lasts or advances to the next verse.
       if (
-        repeat.ayahRepeat !== 0 &&
         lastAyahSeenRef.current > 0 &&
         ayahTuple &&
         ayahTuple[0] !== lastAyahSeenRef.current
       ) {
-        if (
-          repeat.ayahRepeat === -1 ||
-          ayahRepeatDoneRef.current < repeat.ayahRepeat
-        ) {
-          const prevRange = findAyahTimeRange(
+        const endedAyah = lastAyahSeenRef.current;
+        const finished = findAyahTimeRange(track.ayahTimings, endedAyah);
+        if (finished) {
+          const nextRange = findAyahTimeRange(
             track.ayahTimings,
-            lastAyahSeenRef.current,
+            endedAyah + 1,
           );
-          if (prevRange) {
-            ayahRepeatDoneRef.current += 1;
-            const verseDurationMs = Math.max(
-              500,
-              prevRange.endMs - prevRange.startMs,
-            );
-            const cooldownMs = cooldownMsFor(verseDurationMs);
-            if (cooldownMs > 0) {
-              beginCooldown(cooldownMs, {
-                kind: "ayah",
-                startMs: prevRange.startMs,
-              });
-            } else {
-              const streamUrl = activeStreamUrlRef.current;
-              if (isStreamModeRef.current && streamUrl) {
-                void audioStreamPlay({
-                  url: streamUrl,
-                  startMs: prevRange.startMs,
-                  durationMs: activeStreamDurationRef.current,
-                });
-              } else if (audioRef.current) {
-                audioRef.current.currentTime = prevRange.startMs / 1000;
-              }
-            }
-            return;
-          }
-        } else {
-          ayahRepeatDoneRef.current = 0;
-        }
-      }
+          const plan = planVerseBoundary({
+            verseStartMs: finished.startMs,
+            verseEndMs: finished.endMs,
+            pauseAfterVerse: hifzRepeatRef.current.pauseAfterVerse,
+            ayahRepeat: hifzRepeatRef.current.ayahRepeat,
+            ayahRepeatDone: ayahRepeatDoneRef.current,
+          });
+          ayahRepeatDoneRef.current = plan.ayahRepeatDone;
 
-      // Check end-of-range boundary
-      const activeRange = rangeRef.current;
-      if (
-        activeRange &&
-        currentSurahRef.current === activeRange.endSurah &&
-        activeAyah > 0
-      ) {
-        const recEndAyahs = recitationRef.current
-          ? mapDisplayAyahToRecitationAyahs(
-              activeMushafIdRef.current,
-              recitationRef.current.riwayahCode,
-              activeRange.endSurah,
-              activeRange.endAyah,
-            )
-          : [activeRange.endAyah];
-        const recEndAyah =
-          recEndAyahs[recEndAyahs.length - 1] ?? activeRange.endAyah;
-        const endRangeMs = findAyahTimeRange(
-          track.ayahTimings,
-          recEndAyah,
-        );
-        if (endRangeMs && timeMs >= endRangeMs.endMs) {
-          if (
-            repeat.rangeRepeat === -1 ||
-            rangeRepeatDoneRef.current < repeat.rangeRepeat
-          ) {
-            rangeRepeatDoneRef.current += 1;
-            const recStartAyahs = recitationRef.current
-              ? mapDisplayAyahToRecitationAyahs(
-                  activeMushafIdRef.current,
-                  recitationRef.current.riwayahCode,
-                  activeRange.startSurah,
-                  activeRange.startAyah,
-                )
-              : [activeRange.startAyah];
-            const startRangeMs = findAyahTimeRange(
-              track.ayahTimings,
-              recStartAyahs[0] ?? activeRange.startAyah,
-            );
-            const verseDurationMs = Math.max(
-              500,
-              endRangeMs.endMs - (startRangeMs?.startMs ?? endRangeMs.startMs),
-            );
-            const cooldownMs = cooldownMsFor(verseDurationMs);
-            if (cooldownMs > 0) {
-              beginCooldown(cooldownMs, {
-                kind: "range",
-                startSurah: activeRange.startSurah,
-                startAyah: activeRange.startAyah,
-              });
-            } else {
-              void jumpToAyahInCurrentOrAdjacentSurah(
-                activeRange.startSurah,
-                activeRange.startAyah,
-              );
-            }
+          if (plan.cooldownMs > 0 || plan.action === "repeat") {
+            startCooldown(plan, () => {
+              if (plan.action === "repeat") {
+                playFromMs(finished.startMs);
+                return;
+              }
+              if (nextRange) {
+                const nextTuple = findActiveAyahAtMs(
+                  track.ayahTimings,
+                  nextRange.startMs,
+                );
+                const nextAyah = nextTuple?.[0] ?? endedAyah + 1;
+                lastAyahSeenRef.current = nextAyah;
+                setCurrentAyah(nextAyah);
+                if (isStreamModeRef.current) {
+                  resumePlayback();
+                } else {
+                  playFromMs(nextRange.startMs);
+                }
+                return;
+              }
+              advanceBeyondCurrentSurah();
+            });
             return;
           }
-          if (isStreamModeRef.current) {
-            void audioStreamStop().catch(() => {});
-          } else {
-            audioRef.current?.pause();
-          }
-          setStatus("ended");
-          return;
         }
       }
 
@@ -1188,33 +1179,34 @@ export function useAudioPlayer(options: {
       const match = findActiveTimingAtMs(track, timeMs);
       setActiveMatch(match);
     },
-    [clearCooldown, jumpToAyahInCurrentOrAdjacentSurah, onJumpToAyah],
+    [
+      advanceBeyondCurrentSurah,
+      onJumpToAyah,
+      playFromMs,
+      resumePlayback,
+      startCooldown,
+    ],
   );
 
   const handleTrackEnded = useCallback(() => {
-    const activeRange = rangeRef.current;
-    if (activeRange && currentSurahRef.current < activeRange.endSurah) {
-      void jumpToAyahInCurrentOrAdjacentSurah(
-        currentSurahRef.current + 1,
-        1,
-      );
-      return;
-    }
     const repeat = hifzRepeatRef.current;
-    if (
-      activeRange &&
-      (repeat.rangeRepeat === -1 ||
-        rangeRepeatDoneRef.current < repeat.rangeRepeat)
-    ) {
-      rangeRepeatDoneRef.current += 1;
-      void jumpToAyahInCurrentOrAdjacentSurah(
-        activeRange.startSurah,
-        activeRange.startAyah,
-      );
+    const timings = ayahTimingsRef.current;
+    const lastTuple = timings[timings.length - 1] ?? null;
+    const wantsPause =
+      repeat.pauseAfterVerse !== undefined && repeat.pauseAfterVerse !== 0;
+    if (wantsPause && lastTuple && cooldownTimerRef.current === null) {
+      const plan = planVerseBoundary({
+        verseStartMs: lastTuple[1],
+        verseEndMs: lastTuple[2],
+        pauseAfterVerse: repeat.pauseAfterVerse,
+        ayahRepeat: 0,
+        ayahRepeatDone: 0,
+      });
+      startCooldown(plan, advanceBeyondCurrentSurah);
       return;
     }
-    setStatus("ended");
-  }, [jumpToAyahInCurrentOrAdjacentSurah]);
+    advanceBeyondCurrentSurah();
+  }, [advanceBeyondCurrentSurah, startCooldown]);
 
   useEffect(() => {
     const audio = ensureAudioElement();

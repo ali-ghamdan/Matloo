@@ -79,7 +79,7 @@ const REPEAT_COUNTS: readonly { value: number; badge: string; label: string }[] 
   { value: -1, badge: "∞", label: "مستمر" },
 ];
 
-const PAUSE_BETWEEN_REPEATS_OPTIONS: readonly {
+const PAUSE_AFTER_VERSE_OPTIONS: readonly {
   value: string;
   label: string;
 }[] = [
@@ -90,6 +90,9 @@ const PAUSE_BETWEEN_REPEATS_OPTIONS: readonly {
   { value: "5", label: "سكتة: ٥ث" },
   { value: "8", label: "سكتة: ٨ث" },
   { value: "10", label: "سكتة: ١٠ث" },
+  { value: "15", label: "سكتة: ١٥ث" },
+  { value: "20", label: "سكتة: ٢٠ث" },
+  { value: "30", label: "سكتة: ٣٠ث" },
 ];
 
 const TIMING_LEVEL_OPTIONS: readonly { value: TimingLevel; label: string }[] = [
@@ -640,30 +643,30 @@ export function AudioPlayerHud({
         )}
 
         <Select
-          value={String(hifzRepeat.pauseBetweenRepeats ?? 0)}
+          value={String(hifzRepeat.pauseAfterVerse ?? 0)}
           onValueChange={(val) => {
             onSetHifzRepeat({
               ...hifzRepeat,
-              pauseBetweenRepeats: val === "auto" ? "auto" : Number(val),
+              pauseAfterVerse: val === "auto" ? "auto" : Number(val),
             });
           }}
         >
           <SelectTrigger
             className="h-7 w-32 text-xs"
-            aria-label="السكتة بين التكرارات"
+            aria-label="السكتة بعد الآية"
           >
             <SelectValue>
               {
-                PAUSE_BETWEEN_REPEATS_OPTIONS.find(
+                PAUSE_AFTER_VERSE_OPTIONS.find(
                   (opt) =>
-                    opt.value === String(hifzRepeat.pauseBetweenRepeats ?? 0),
+                    opt.value === String(hifzRepeat.pauseAfterVerse ?? 0),
                 )?.label
               }
             </SelectValue>
           </SelectTrigger>
           <SelectContent dir="rtl">
             <SelectGroup>
-              {PAUSE_BETWEEN_REPEATS_OPTIONS.map((opt) => (
+              {PAUSE_AFTER_VERSE_OPTIONS.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>
                   {opt.label}
                 </SelectItem>
