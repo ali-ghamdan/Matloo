@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod bookmarks;
 pub mod export;
+pub mod platform;
 pub mod resources;
 pub mod state;
 pub mod tafsir;

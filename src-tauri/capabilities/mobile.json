@@ -1,0 +1,10 @@
+{
+  "identifier": "mobile",
+  "description": "enables the default permissions for Android and iOS",
+  "windows": ["main"],
+  "platforms": ["android", "iOS"],
+  "permissions": [
+    "core:default",
+    "process:allow-restart"
+  ]
+}

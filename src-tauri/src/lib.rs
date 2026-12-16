@@ -3,29 +3,39 @@ mod audio_stream;
 mod commands;
 mod db;
 mod error;
+#[cfg(desktop)]
+mod media_controls;
+#[cfg(mobile)]
+#[path = "media_controls_mobile.rs"]
 mod media_controls;
 mod tajweed;
 
 use std::sync::{Arc, Mutex};
 
-use tauri::{Emitter, Manager, WebviewWindowBuilder};
+use tauri::Manager;
 
 #[cfg(desktop)]
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 #[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+#[cfg(desktop)]
+use tauri::{Emitter, WebviewWindowBuilder};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .on_window_event(|window, event| {
-            if window.label() == "main" {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+    let builder = tauri::Builder::default();
+
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(|window, event| {
+        if window.label() == "main" {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
             }
-        })
+        }
+    });
+
+    builder
         .register_uri_scheme_protocol("matloo-audio", |ctx, request| {
             if ctx.webview_label() != "main" {
                 return tauri::http::Response::builder()
@@ -79,59 +89,63 @@ pub fn run() {
                 app_data_dir.join("tajweedformer"),
             )));
 
-            let webview_data_dir = app.path().config_dir()?.join("matloo").join("webview");
-            std::fs::create_dir_all(&webview_data_dir)?;
+            #[cfg(desktop)]
+            {
+                let webview_data_dir =
+                    app.path().config_dir()?.join("matloo").join("webview");
+                std::fs::create_dir_all(&webview_data_dir)?;
 
-            if let Some(window_config) = app.config().app.windows.first() {
-                #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
-                let window = WebviewWindowBuilder::from_config(app.handle(), window_config)?
-                    .data_directory(webview_data_dir.clone())
-                    .build()?;
+                if let Some(window_config) = app.config().app.windows.first() {
+                    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+                    let window = WebviewWindowBuilder::from_config(app.handle(), window_config)?
+                        .data_directory(webview_data_dir.clone())
+                        .build()?;
 
-                #[cfg(target_os = "linux")]
-                {
-                    use webkit2gtk::glib::object::ObjectExt;
-                    use webkit2gtk::{
-                        CookieAcceptPolicy, CookieManagerExt, CookiePersistentStorage,
-                        PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt,
-                        WebsiteDataManagerExt,
-                    };
+                    #[cfg(target_os = "linux")]
+                    {
+                        use webkit2gtk::glib::object::ObjectExt;
+                        use webkit2gtk::{
+                            CookieAcceptPolicy, CookieManagerExt, CookiePersistentStorage,
+                            PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
+                            WebViewExt, WebsiteDataManagerExt,
+                        };
 
-                    let cookies_path = webview_data_dir.join("cookies.sqlite");
-                    let _ = window.with_webview(move |webview| {
-                        let wk = webview.inner();
+                        let cookies_path = webview_data_dir.join("cookies.sqlite");
+                        let _ = window.with_webview(move |webview| {
+                            let wk = webview.inner();
 
-                        if let Some(settings) = wk.settings() {
-                            settings.set_enable_media_stream(true);
-                            settings.set_enable_webaudio(true);
-                        }
+                            if let Some(settings) = wk.settings() {
+                                settings.set_enable_media_stream(true);
+                                settings.set_enable_webaudio(true);
+                            }
 
-                        if let Some(data_manager) = wk.website_data_manager() {
-                            data_manager.set_itp_enabled(false);
-                            if let Some(cookie_manager) = data_manager.cookie_manager() {
-                                cookie_manager.set_accept_policy(CookieAcceptPolicy::Always);
-                                if let Some(path_str) = cookies_path.to_str() {
-                                    cookie_manager.set_persistent_storage(
-                                        path_str,
-                                        CookiePersistentStorage::Sqlite,
-                                    );
+                            if let Some(data_manager) = wk.website_data_manager() {
+                                data_manager.set_itp_enabled(false);
+                                if let Some(cookie_manager) = data_manager.cookie_manager() {
+                                    cookie_manager.set_accept_policy(CookieAcceptPolicy::Always);
+                                    if let Some(path_str) = cookies_path.to_str() {
+                                        cookie_manager.set_persistent_storage(
+                                            path_str,
+                                            CookiePersistentStorage::Sqlite,
+                                        );
+                                    }
                                 }
                             }
-                        }
 
-                        wk.connect_permission_request(|_wv, request| {
-                            if request.is::<UserMediaPermissionRequest>() {
-                                request.allow();
-                                true
-                            } else {
-                                false
-                            }
+                            wk.connect_permission_request(|_wv, request| {
+                                if request.is::<UserMediaPermissionRequest>() {
+                                    request.allow();
+                                    true
+                                } else {
+                                    false
+                                }
+                            });
                         });
-                    });
-                }
+                    }
 
-                let media_state = app.state::<media_controls::MediaControlsState>();
-                media_controls::register_app_handle(&media_state, app.handle().clone());
+                    let media_state = app.state::<media_controls::MediaControlsState>();
+                    media_controls::register_app_handle(&media_state, app.handle().clone());
+                }
             }
 
             #[cfg(desktop)]
@@ -228,6 +242,7 @@ pub fn run() {
             commands::tafsir::set_active_tafsir,
             commands::tafsir::get_ayah_tafsir,
             commands::export::save_image_with_dialog,
+            commands::platform::get_runtime_platform,
             commands::tasmee::create_tasmee_session,
             commands::tasmee::record_tasmee_event,
             commands::tasmee::update_tasmee_session_progress,

@@ -886,7 +886,7 @@ pub(crate) fn parse_byte_range(header: &str, total_len: u64) -> Option<(u64, u64
 const MAX_AUDIO_RESPONSE_BYTES: u64 = 1024 * 1024;
 
 fn local_audio_url(path: &str) -> String {
-    if cfg!(target_os = "windows") {
+    if cfg!(any(target_os = "windows", target_os = "android")) {
         format!("http://matloo-audio.localhost/{path}")
     } else {
         format!("matloo-audio://localhost/{path}")
