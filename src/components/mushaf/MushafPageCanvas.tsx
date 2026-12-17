@@ -6,6 +6,7 @@ import {
   useState,
   type MouseEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   CanvasRenderer,
   LAYER,
@@ -1670,7 +1671,11 @@ export function MushafPageCanvas({
 
             hoverTimerRef.current = window.setTimeout(() => {
               hoverTimerRef.current = null;
-              setTajweedTooltip({ family: tooltipFamily, x: vx, y: vy });
+              setTajweedTooltip({
+                family: tooltipFamily,
+                x: rect.left + vx,
+                y: rect.top + vy,
+              });
             }, 250);
           }
         }
@@ -1706,7 +1711,11 @@ export function MushafPageCanvas({
 
             segmentHoverTimerRef.current = window.setTimeout(() => {
               segmentHoverTimerRef.current = null;
-              setSegmentTooltip({ segment: visibleSegment, x: vx, y: vy });
+              setSegmentTooltip({
+                segment: visibleSegment,
+                x: rect.left + vx,
+                y: rect.top + vy,
+              });
             }, 250);
           }
         }
@@ -1862,46 +1871,52 @@ export function MushafPageCanvas({
         />
       </AyahContextMenu>
 
-      {visibleTajweedTooltip && (
-        <div
-          dir="rtl"
-          role="tooltip"
-          className="pointer-events-none absolute z-20 max-w-60 rounded-md border border-border bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
-          style={{
-            left: Math.min(Math.max(visibleTajweedTooltip.x, 48), width - 48),
-            top: Math.max(8, visibleTajweedTooltip.y - 48),
-            transform: "translateX(-50%)",
-          }}
-        >
-          <div className="flex items-center gap-1.5 font-medium">
-            <span
-              aria-hidden="true"
-              className="size-2 shrink-0 rounded-full"
-              style={{
-                backgroundColor: isDarkTheme
-                  ? visibleTajweedTooltip.family.darkColor
-                  : visibleTajweedTooltip.family.lightColor,
-              }}
-            />
-            <span>{visibleTajweedTooltip.family.labelAr}</span>
-          </div>
-          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-            {visibleTajweedTooltip.family.descriptionAr}
-          </p>
-        </div>
-      )}
+      {visibleTajweedTooltip &&
+        createPortal(
+          <div
+            dir="rtl"
+            role="tooltip"
+            className="pointer-events-none fixed z-[120] max-w-60 rounded-md border border-border bg-popover/95 px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
+            style={{
+              left: Math.min(
+                Math.max(visibleTajweedTooltip.x, 80),
+                Math.max(80, window.innerWidth - 80),
+              ),
+              top: Math.max(8, visibleTajweedTooltip.y - 48),
+              transform: "translateX(-50%)",
+            }}
+          >
+            <div className="flex items-center gap-1.5 font-medium">
+              <span
+                aria-hidden="true"
+                className="size-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: isDarkTheme
+                    ? visibleTajweedTooltip.family.darkColor
+                    : visibleTajweedTooltip.family.lightColor,
+                }}
+              />
+              <span>{visibleTajweedTooltip.family.labelAr}</span>
+            </div>
+          </div>,
+          document.body,
+        )}
 
-      {visibleSegmentTooltip && (
-        <div
-          dir="rtl"
-          role="tooltip"
-          className="pointer-events-none absolute z-20 max-w-68 rounded-md border border-border bg-popover/95 px-2.5 py-2 text-xs text-popover-foreground shadow-md"
-          style={{
-            left: Math.min(Math.max(visibleSegmentTooltip.x, 64), width - 64),
-            top: Math.max(8, visibleSegmentTooltip.y - 68),
-            transform: "translateX(-50%)",
-          }}
-        >
+      {visibleSegmentTooltip &&
+        createPortal(
+          <div
+            dir="rtl"
+            role="tooltip"
+            className="pointer-events-none fixed z-[120] max-w-68 rounded-md border border-border bg-popover/95 px-2.5 py-2 text-xs text-popover-foreground shadow-md"
+            style={{
+              left: Math.min(
+                Math.max(visibleSegmentTooltip.x, 96),
+                Math.max(96, window.innerWidth - 96),
+              ),
+              top: Math.max(8, visibleSegmentTooltip.y - 68),
+              transform: "translateX(-50%)",
+            }}
+          >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-medium">
               <span
@@ -1924,8 +1939,9 @@ export function MushafPageCanvas({
           <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
             {visibleSegmentTooltip.segment.description}
           </p>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
       {tasmeeOverlay?.active && tasmeeWordPopover && (
         <div
