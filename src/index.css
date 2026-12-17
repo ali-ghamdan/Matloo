@@ -215,6 +215,12 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    -webkit-tap-highlight-color: transparent;
+    }
+  canvas {
+    -webkit-touch-callout: none;
+    user-select: none;
+    overscroll-behavior: none;
     }
   body {
     @apply bg-background text-foreground;

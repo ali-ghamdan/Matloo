@@ -104,7 +104,7 @@ Gate: app boots on Android without native-feature crashes; page restore, bookmar
 
 ### Phase 2 — Mobile UI shell
 
-**Status:** Wave 3 done — native safe-area insets (status bar overlap fix), `MobileChrome` top/bottom shell, and fit-width single page implemented. Touch gestures (long-press context menu) and touch multi-select action bar deferred to Wave 4.
+**Status:** Wave 4 done — Wave 3 shell plus touch selection: tap select, 450ms long-press context menu, and a mobile multi-select bar (تحديد نطاق / نسخ / تفسير / تشغيل / مسح) with range-select mode. Verified on a physical arm64 device (tap, long-press menu, range to ٤ آيات, نسخ/تفسير/مسح, no crashes); desktop Shift+Click/context menu unchanged.
 
 1. `src/lib/platform.ts`: cached `isMobilePlatform()` from `get_runtime_platform`.
 2. New `MobileChrome.tsx`:
@@ -113,7 +113,7 @@ Gate: app boots on Android without native-feature crashes; page restore, bookmar
    - safe-area padding, no drag regions, no window controls, no updater banner.
 3. `index.html`: `viewport-fit=cover`; CSS `overscroll-behavior: none`, tap-highlight removal, touch-action tuning.
 4. Mushaf sizing: `useReadingMode` mobile branch → single page fit to viewport width (`min(viewportWidth - 24, 552)`), continuous vertical scroll. Desktop keeps locked 100%.
-5. Touch interaction in `MushafPageCanvas`: tap = select, long-press (~450ms, cancelled on move) = ayah context menu at touch point; replace `Shift+Click` with a multi-select action bar.
+5. Touch interaction in `MushafPageCanvas`: done — tap = select, long-press (450ms, cancelled on move >10px/up/cancel/leave, skipped during Tasmee overlay or multi-touch) = synthetic `contextmenu` at the touch point, with the following click suppressed so it cannot overwrite the context selection; `MobileSelectionBar` replaces `Shift+Click` on Android (range mode via تحديد نطاق, reset after the range tap or on clear; a mobile range tap does not auto-open the context menu). Residual: Android BACK exits the app instead of dismissing the context menu (pre-existing shell behaviour); clipboard contents after نسخ and the تشغيل button were not verified end-to-end on device (audio/clipboard verification belongs to Phase 3).
 6. Hide keyboard shortcuts/Kbd hints, focus mode, tray-related UI on mobile.
 
 Gate: usable on 360×800 and 390×844; no horizontal scroll; scrolling at 60fps; ayah menu reachable one-handed.

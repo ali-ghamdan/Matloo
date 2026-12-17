@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -109,6 +110,7 @@ export interface MushafPageCanvasProps {
   selectedAyahKeySet: ReadonlySet<string>;
   onSelectSingleAyah: (ayah: SelectedAyah) => void;
   onSelectRangeToAyah: (ayah: SelectedAyah) => void;
+  forceRangeSelection?: boolean;
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
@@ -488,6 +490,7 @@ export function MushafPageCanvas({
   selectedAyahKeySet,
   onSelectSingleAyah,
   onSelectRangeToAyah,
+  forceRangeSelection = false,
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
@@ -519,6 +522,14 @@ export function MushafPageCanvas({
   const hoverTargetKeyRef = useRef<string | null>(null);
   const segmentHoverTimerRef = useRef<number | null>(null);
   const segmentHoverKeyRef = useRef<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{
+    pointerId: number;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
   const [status, setStatus] = useState<RenderStatus | null>(null);
   const [tajweedRevision, setTajweedRevision] = useState(0);
   const [tajweedTooltip, setTajweedTooltip] =
@@ -1609,6 +1620,12 @@ export function MushafPageCanvas({
       if (segmentHoverTimerRef.current !== null) {
         window.clearTimeout(segmentHoverTimerRef.current);
       }
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
     };
   }, []);
 
@@ -1733,9 +1750,94 @@ export function MushafPageCanvas({
     ],
   );
 
+  const cancelLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  }, []);
+
+  const handleCanvasPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLCanvasElement>) => {
+      if (event.pointerType !== "touch" || tasmeeOverlay?.active) {
+        return;
+      }
+      if (!event.isPrimary || longPressStartRef.current !== null) {
+        cancelLongPress();
+        return;
+      }
+      const { pointerId, clientX, clientY } = event;
+      longPressStartRef.current = { pointerId, clientX, clientY };
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        const canvas = canvasRef.current;
+        if (!canvas) {
+          return;
+        }
+        if (!resolveAyahAtClientPoint(clientX, clientY)) {
+          return;
+        }
+        suppressNextClickRef.current = true;
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+        }
+        suppressClickTimerRef.current = window.setTimeout(() => {
+          suppressClickTimerRef.current = null;
+          suppressNextClickRef.current = false;
+        }, 1000);
+        canvas.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX,
+            clientY,
+            button: 2,
+          }),
+        );
+      }, 450);
+    },
+    [cancelLongPress, resolveAyahAtClientPoint, tasmeeOverlay?.active],
+  );
+
+  const handleCanvasPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLCanvasElement>) => {
+      const start = longPressStartRef.current;
+      if (!start || event.pointerId !== start.pointerId) {
+        return;
+      }
+      if (
+        Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) >
+        10
+      ) {
+        cancelLongPress();
+      }
+    },
+    [cancelLongPress],
+  );
+
+  const handleCanvasPointerEnd = useCallback(
+    (event: ReactPointerEvent<HTMLCanvasElement>) => {
+      const start = longPressStartRef.current;
+      if (start && event.pointerId !== start.pointerId) {
+        return;
+      }
+      cancelLongPress();
+    },
+    [cancelLongPress],
+  );
+
   const handleCanvasClick = useCallback(
     (event: MouseEvent<HTMLCanvasElement>) => {
       event.stopPropagation();
+      if (suppressNextClickRef.current) {
+        suppressNextClickRef.current = false;
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+          suppressClickTimerRef.current = null;
+        }
+        return;
+      }
       clearAllHovers();
       if (tasmeeOverlay?.active) {
         const canvas = canvasRef.current;
@@ -1789,22 +1891,24 @@ export function MushafPageCanvas({
         return;
       }
 
-      if (event.shiftKey) {
+      if (event.shiftKey || forceRangeSelection) {
         onSelectRangeToAyah(hitAyah);
-        const canvasEl = canvasRef.current;
-        const { clientX, clientY } = event;
-        if (canvasEl) {
-          window.requestAnimationFrame(() => {
-            canvasEl.dispatchEvent(
-              new MouseEvent("contextmenu", {
-                bubbles: true,
-                cancelable: true,
-                clientX,
-                clientY,
-                button: 2,
-              }),
-            );
-          });
+        if (event.shiftKey) {
+          const canvasEl = canvasRef.current;
+          const { clientX, clientY } = event;
+          if (canvasEl) {
+            window.requestAnimationFrame(() => {
+              canvasEl.dispatchEvent(
+                new MouseEvent("contextmenu", {
+                  bubbles: true,
+                  cancelable: true,
+                  clientX,
+                  clientY,
+                  button: 2,
+                }),
+              );
+            });
+          }
         }
       } else {
         onSelectSingleAyah(hitAyah);
@@ -1818,6 +1922,7 @@ export function MushafPageCanvas({
       onClearSelection,
       onSelectRangeToAyah,
       onSelectSingleAyah,
+      forceRangeSelection,
     ],
   );
 
@@ -1863,9 +1968,14 @@ export function MushafPageCanvas({
         <canvas
           ref={canvasRef}
           onClick={handleCanvasClick}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerEnd}
+          onPointerCancel={handleCanvasPointerEnd}
+          onPointerLeave={handleCanvasPointerEnd}
           onMouseMove={handleCanvasMouseMove}
           onMouseLeave={clearAllHovers}
-          className="block size-full"
+          className="block size-full select-none touch-manipulation"
           style={{ width, height }}
           aria-label={`صفحة المصحف رقم ${safePage}`}
         />

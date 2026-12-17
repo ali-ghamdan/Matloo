@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { XIcon } from "lucide-react";
 import { MobileChrome } from "@/components/chrome/MobileChrome";
+import { MobileSelectionBar } from "@/components/chrome/MobileSelectionBar";
 import {
   Titlebar,
   type InstalledMushafOption,
@@ -180,6 +181,8 @@ function App() {
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [isMobileRangeSelecting, setIsMobileRangeSelecting] =
+    useState<boolean>(false);
   const { stepUiZoom, resetUiZoom } = display;
 
   const toggleFocusMode = useCallback(() => {
@@ -694,9 +697,29 @@ function App() {
   const handleSelectRangeToAyah = useCallback(
     (ayah: SelectedAyah) => {
       setHighlightedAyah(null);
+      setIsMobileRangeSelecting(false);
       selectRangeToAyah(ayah);
     },
     [selectRangeToAyah],
+  );
+
+  const handlePlaySelectedRange = useCallback(
+    (ayahs: readonly SelectedAyah[]) => {
+      const sorted = [...ayahs].sort(compareAyahs);
+      const first = sorted[0];
+      const last = sorted[sorted.length - 1];
+      if (first && last) {
+        requestAudioAction({
+          range: {
+            startSurah: first.surah,
+            startAyah: first.ayah,
+            endSurah: last.surah,
+            endAyah: last.ayah,
+          },
+        });
+      }
+    },
+    [requestAudioAction],
   );
 
   const handleEnsureContextSelection = useCallback(
@@ -709,6 +732,7 @@ function App() {
 
   const handleClearSelection = useCallback(() => {
     setHighlightedAyah(null);
+    setIsMobileRangeSelecting(false);
     clearSelection();
   }, [clearSelection]);
 
@@ -917,6 +941,7 @@ function App() {
   }, [reviewPlaybackPosition, tasmee.isActive, tasmee.summary]);
 
   const activeTasmeeOverlay = tasmee.canvasOverlay ?? reviewTasmeeOverlay;
+  const showMobileSelectionBar = isAndroid && selectedAyahs.length > 0;
 
   return (
     <TooltipProvider delay={300}>
@@ -995,7 +1020,7 @@ function App() {
         )}
 
         <main
-          className={`flex min-h-0 flex-1 overflow-hidden bg-background text-foreground${isAndroid ? " pb-14" : ""}`}
+          className={`flex min-h-0 flex-1 overflow-hidden bg-background text-foreground${isAndroid ? (showMobileSelectionBar ? " pb-40" : " pb-14") : ""}`}
         >
           <div className="relative min-h-0 flex-1 overflow-hidden">
           {!isAndroid && updater.availableUpdate && !updater.isBannerDismissed && (
@@ -1131,23 +1156,7 @@ function App() {
                   },
                 });
               }}
-              onPlaySelectedRange={(ayahs) => {
-                const sorted = [...ayahs].sort((a, b) =>
-                  a.surah !== b.surah ? a.surah - b.surah : a.ayah - b.ayah,
-                );
-                const first = sorted[0];
-                const last = sorted[sorted.length - 1];
-                if (first && last) {
-                  requestAudioAction({
-                    range: {
-                      startSurah: first.surah,
-                      startAyah: first.ayah,
-                      endSurah: last.surah,
-                      endAyah: last.ayah,
-                    },
-                  });
-                }
-              }}
+              onPlaySelectedRange={handlePlaySelectedRange}
               onTasmeeFromAyah={(ayah) => {
                 const endAyah =
                   SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
@@ -1257,23 +1266,7 @@ function App() {
                   },
                 });
               }}
-              onPlaySelectedRange={(ayahs) => {
-                const sorted = [...ayahs].sort((a, b) =>
-                  a.surah !== b.surah ? a.surah - b.surah : a.ayah - b.ayah,
-                );
-                const first = sorted[0];
-                const last = sorted[sorted.length - 1];
-                if (first && last) {
-                  requestAudioAction({
-                    range: {
-                      startSurah: first.surah,
-                      startAyah: first.ayah,
-                      endSurah: last.surah,
-                      endAyah: last.ayah,
-                    },
-                  });
-                }
-              }}
+              onPlaySelectedRange={handlePlaySelectedRange}
               onTasmeeFromAyah={(ayah) => {
                 const endAyah =
                   SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
@@ -1328,6 +1321,7 @@ function App() {
               onPageJump={handlePageJump}
               onSelectSingleAyah={handleSelectSingleAyah}
               onSelectRangeToAyah={handleSelectRangeToAyah}
+              forceRangeSelection={isMobileRangeSelecting}
               onEnsureContextSelection={handleEnsureContextSelection}
               onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}
@@ -1458,6 +1452,20 @@ function App() {
             onRetestMistakes={(payload) => void tasmee.startFocusedRetest(payload)}
           />
         </main>
+
+        {showMobileSelectionBar && (
+          <MobileSelectionBar
+            selectedCount={selectedAyahs.length}
+            isRangeSelecting={isMobileRangeSelecting}
+            onToggleRangeSelecting={() =>
+              setIsMobileRangeSelecting((prev) => !prev)
+            }
+            onCopy={() => void handleCopyAyahs(selectedAyahs)}
+            onOpenTafsir={() => handleOpenTafsirForAyahs(selectedAyahs)}
+            onPlay={() => handlePlaySelectedRange(selectedAyahs)}
+            onClear={handleClearSelection}
+          />
+        )}
 
         {!(isFocusMode && !isFocusChromeVisible) && (
           <AudioPlayerHud
