@@ -4,8 +4,10 @@ import {
   InfoIcon,
   LayersIcon,
   ListIcon,
+  Loader2Icon,
   MicIcon,
   PanelRightIcon,
+  RadioIcon,
   SearchIcon,
   SettingsIcon,
   Volume2Icon,
@@ -33,6 +35,9 @@ export interface MobileChromeProps {
   onOpenIndex: () => void;
   onToggleSegments: () => void;
   onOpenReciterPicker: () => void;
+  isRadioActive: boolean;
+  isRadioLoading: boolean;
+  onToggleRadio: () => void;
   onOpenResources: () => void;
   onOpenAbout: () => void;
   onOpenTasmee: () => void;
@@ -53,6 +58,9 @@ export function MobileChrome({
   onOpenIndex,
   onToggleSegments,
   onOpenReciterPicker,
+  isRadioActive,
+  isRadioLoading,
+  onToggleRadio,
   onOpenResources,
   onOpenAbout,
   onOpenTasmee,
@@ -201,6 +209,35 @@ export function MobileChrome({
             <DialogTitle>الإعدادات</DialogTitle>
           </DialogHeader>
           <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant={isRadioActive ? "default" : "outline"}
+              className="h-11 justify-start gap-2 ps-3"
+              disabled={isRadioLoading}
+              onClick={onToggleRadio}
+              aria-label={
+                isRadioLoading
+                  ? "جارٍ تشغيل إذاعة ٢٤/٧"
+                  : isRadioActive
+                    ? "إيقاف إذاعة ٢٤/٧"
+                    : "تشغيل إذاعة ٢٤/٧"
+              }
+              aria-pressed={isRadioActive}
+            >
+              {isRadioLoading ? (
+                <Loader2Icon aria-hidden="true" className="animate-spin" />
+              ) : (
+                <RadioIcon aria-hidden="true" />
+              )}
+              <span className="flex-1 text-start">إذاعة ٢٤/٧</span>
+              <span className="text-xs opacity-80">
+                {isRadioLoading
+                  ? "جارٍ التشغيل…"
+                  : isRadioActive
+                    ? "تعمل الآن"
+                    : "اضغط للتشغيل"}
+              </span>
+            </Button>
             <Button
               type="button"
               variant="outline"

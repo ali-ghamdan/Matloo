@@ -39,6 +39,7 @@ import {
   type RecitationItem,
   type TimingLevel,
 } from "@/lib/mp3quran";
+import { supportsNativeAudioStream } from "@/lib/platform";
 import { mapHafsAyahToRiwayah } from "@/lib/qiraat-map";
 import { getAyahTexts } from "@/lib/quran-search";
 import { getSurahSegments } from "@/lib/quran-segments";
@@ -214,8 +215,10 @@ export function useRadioPlayer(options: {
     lastAyahSeenRef.current = 0;
     lastJumpedDisplayRef.current = "";
 
-    if (isTauri()) {
+    if (supportsNativeAudioStream()) {
       void audioStreamStop().catch(() => {});
+    }
+    if (isTauri()) {
       void audioUpdateMediaPlayback("stopped", null).catch(() => {});
     }
 
@@ -261,7 +264,7 @@ export function useRadioPlayer(options: {
     setErrorMessage(null);
     setActiveMatch(null);
 
-    if (isTauri()) {
+    if (supportsNativeAudioStream()) {
       void audioStreamStop().catch(() => {});
     }
     const audio = ensureAudioElement();
@@ -485,7 +488,7 @@ export function useRadioPlayer(options: {
         }).catch(() => {});
       }
 
-      if (localUrl || !isTauri()) {
+      if (localUrl !== null || !supportsNativeAudioStream()) {
         const srcUrl = localUrl ?? buildOnlineStreamMp3Url(rec, surah);
         if (!srcUrl) {
           throw new Error("تعذر تحديد رابط الصوت لهذه التلاوة.");

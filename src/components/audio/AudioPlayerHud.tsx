@@ -41,7 +41,10 @@ import type { RecitationItem, TimingLevel } from "@/lib/mp3quran";
 import { getRiwayahSurahAyahCount } from "@/lib/qiraat-map";
 import { cn } from "@/lib/utils";
 
+export type AudioPlayerHudPlacement = "top" | "bottom";
+
 export interface AudioPlayerHudProps {
+  placement?: AudioPlayerHudPlacement;
   status: AudioPlayerStatus;
   isBuffering: boolean;
   activeMushafId: string;
@@ -120,6 +123,7 @@ function surahAyahCount(mushafId: string, surah: number): number {
 }
 
 export function AudioPlayerHud({
+  placement = "top",
   status,
   isBuffering,
   activeMushafId,
@@ -335,7 +339,10 @@ export function AudioPlayerHud({
       dir="rtl"
       role="region"
       aria-label="مشغل التلاوة"
-      className="pointer-events-none fixed inset-x-0 top-12 z-30 flex flex-col items-center gap-2 px-4"
+      className={cn(
+        "pointer-events-none fixed inset-x-0 z-30 flex flex-col items-center gap-2",
+        placement === "bottom" ? "bottom-14 px-2" : "top-12 px-4",
+      )}
     >
       {errorMessage && (
         <div
@@ -373,7 +380,12 @@ export function AudioPlayerHud({
         </div>
       )}
 
-      <div className="pointer-events-auto relative flex max-w-full flex-wrap items-center gap-1.5 overflow-hidden rounded-xl border border-border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md">
+      <div
+        className={cn(
+          "pointer-events-auto relative flex max-w-full flex-wrap items-center gap-1.5 overflow-hidden rounded-xl border border-border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md",
+          placement === "bottom" && "w-full",
+        )}
+      >
         {/* 1. Current Recitation */}
         <Button
           type="button"
@@ -415,6 +427,7 @@ export function AudioPlayerHud({
                 disabled={isConfiguring}
                 onClick={onPrevAyah}
                 aria-label="الآية السابقة"
+                className={cn(placement === "bottom" && "size-10")}
               />
             }
           >
@@ -433,6 +446,7 @@ export function AudioPlayerHud({
                 size="icon-sm"
                 disabled={isWaiting}
                 onClick={handlePlayPause}
+                className={cn(placement === "bottom" && "size-11")}
                 aria-label={
                   isWaiting
                     ? "جارٍ تحميل التلاوة"
@@ -471,6 +485,7 @@ export function AudioPlayerHud({
                 disabled={isConfiguring}
                 onClick={onNextAyah}
                 aria-label="الآية التالية"
+                className={cn(placement === "bottom" && "size-10")}
               />
             }
           >
@@ -490,6 +505,7 @@ export function AudioPlayerHud({
                   disabled={isDownloadingSurah}
                   onClick={onDownloadCurrentSurah}
                   aria-label="تنزيل السورة الحالية للاستماع دون إنترنت"
+                  className={cn(placement === "bottom" && "size-10")}
                 />
               }
             >
@@ -746,7 +762,10 @@ export function AudioPlayerHud({
                 size="icon-xs"
                 onClick={onStop}
                 aria-label="إيقاف وإغلاق المشغل"
-                className="text-muted-foreground hover:text-destructive"
+                className={cn(
+                  "text-muted-foreground hover:text-destructive",
+                  placement === "bottom" && "size-10",
+                )}
               />
             }
           >

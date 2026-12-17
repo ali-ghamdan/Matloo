@@ -941,7 +941,9 @@ function App() {
   }, [reviewPlaybackPosition, tasmee.isActive, tasmee.summary]);
 
   const activeTasmeeOverlay = tasmee.canvasOverlay ?? reviewTasmeeOverlay;
-  const showMobileSelectionBar = isAndroid && selectedAyahs.length > 0;
+  const isAudioHudOpen = audioPlayer.status !== "closed";
+  const showMobileSelectionBar =
+    isAndroid && selectedAyahs.length > 0 && !isAudioHudOpen;
 
   return (
     <TooltipProvider delay={300}>
@@ -957,7 +959,15 @@ function App() {
               setIsSidebarOpen(true);
             }}
             onToggleSegments={handleToggleSegments}
-            onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
+            onOpenReciterPicker={() => {
+              setIsReciterPickerOpen(true);
+              void audioPlayer
+                .loadCatalogueAndPrefs()
+                .catch(() => {});
+            }}
+            isRadioActive={radioPlayer.isActive}
+            isRadioLoading={radioPlayer.isLoading}
+            onToggleRadio={radioPlayer.toggle}
             onOpenResources={() => {
               setResourcesInitialTab("mushaf");
               setIsResourcesOpen(true);
@@ -1020,7 +1030,7 @@ function App() {
         )}
 
         <main
-          className={`flex min-h-0 flex-1 overflow-hidden bg-background text-foreground${isAndroid ? (showMobileSelectionBar ? " pb-40" : " pb-14") : ""}`}
+          className={`flex min-h-0 flex-1 overflow-hidden bg-background text-foreground${isAndroid ? (showMobileSelectionBar ? " pb-40" : isAudioHudOpen ? " pb-56" : " pb-14") : ""}`}
         >
           <div className="relative min-h-0 flex-1 overflow-hidden">
           {!isAndroid && updater.availableUpdate && !updater.isBannerDismissed && (
@@ -1469,6 +1479,7 @@ function App() {
 
         {!(isFocusMode && !isFocusChromeVisible) && (
           <AudioPlayerHud
+            placement={isAndroid ? "bottom" : "top"}
             status={audioPlayer.status}
           isBuffering={audioPlayer.isBuffering}
           activeMushafId={activeMushafId}

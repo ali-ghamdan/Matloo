@@ -1,6 +1,7 @@
 # Matloo Mobile (Android) — Implementation Plan
 
-**Status:** approved in principle; no implementation started
+**Status:** Waves 1–5 done: Android scaffold, safe-area shell, touch selection, and WebView audio/radio on a physical arm64 device. Tasmee plugin and release/CI pending.
+
 **Target:** Android first (API 26+), iOS later on the same abstractions
 **Scope:** full feature parity, including local AI Tasmee'
 
@@ -119,6 +120,8 @@ Gate: app boots on Android without native-feature crashes; page restore, bookmar
 Gate: usable on 360×800 and 390×844; no horizontal scroll; scrolling at 60fps; ayah menu reachable one-handed.
 
 ### Phase 3 — Audio, radio, resources, tafsir
+
+**Status:** Wave 5 done — remote recitation playback and offline surah playback through `http://matloo-audio.localhost/...` verified on the phone (play, pause, seek/next, local Range serving); radio toggles from mobile settings; the audio HUD now sits above the bottom nav. Resource/tafsir dialogs open on mobile. Background playback and Android MediaSession remain out of v1.
 
 1. Verify playback through `matloo-audio.localhost` (Range support already implemented server-side).
 2. Downloads (resources, recitations, tafsir) use `reqwest` in Rust — works on Android; verify storage paths and progress events.
