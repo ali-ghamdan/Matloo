@@ -648,16 +648,6 @@ export function TasmeeReviewSidebar({
     ? (SURAHS[firstAyah.surah - 1]?.nameAr ??
       `سورة ${toArabicNumbers(firstAyah.surah)}`)
     : "ملخص جلسة التسميع";
-  const activeWordObj = activePosition?.wordKey
-    ? summary.ayahs
-        .flatMap((a) => a.words)
-        .find((w) => w.wordKey === activePosition.wordKey)
-    : undefined;
-  const activeAyahObj = activePosition
-    ? summary.ayahs.find(
-        (a) => `${a.surah}:${a.ayah}` === activePosition.ayahKey,
-      )
-    : undefined;
   const visibleAyahs =
     ayahFilter === "flagged"
       ? summary.ayahs.filter((a) =>
@@ -843,26 +833,6 @@ export function TasmeeReviewSidebar({
             </span>
               </div>
             )}
-            <p aria-live="polite" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {activePosition ? (
-                <>
-                  <Badge variant="secondary">
-                    {activePosition.level === "phoneme" ? "فونيم" : activePosition.level === "word" ? "كلمة" : "آية"}
-                  </Badge>
-                  <span>
-                    {activeAyahObj
-                      ? `${SURAHS[activeAyahObj.surah - 1]?.nameAr ?? ""} ${toArabicNumbers(activeAyahObj.ayah)}`
-                      : activePosition.ayahKey}
-                    {activeWordObj && ` · ${activeWordObj.textUthmani}`}
-                    {activePosition.level === "phoneme" &&
-                      activePosition.tokenId !== undefined &&
-                      ` · ${phonemeIdsToArabic([activePosition.tokenId])}`}
-                  </span>
-                </>
-              ) : (
-                <span>بانتظار التشغيل</span>
-              )}
-            </p>
           </div>
         )}
 
