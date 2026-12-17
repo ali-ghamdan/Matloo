@@ -58,9 +58,10 @@ interface RenderedWordRect {
 interface LoadedPassageState {
   layout: QvpPassageLayout;
   pageMap: Map<number, QvpPage>;
-  styledDraws: ReturnType<QvpPassage["styledDrawList"]>;
+  passage: QvpPassage;
   wordRects: RenderedWordRect[];
   wordForms: Map<string, { qpc: string }>;
+  wordPages: Map<string, { page: QvpPage; wordIndex: number }>;
 }
 
 const DEFAULT_WIDTH = 560;
@@ -80,7 +81,9 @@ export function QvpSummaryVerseCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const loadedRef = useRef<LoadedPassageState | null>(null);
   const wordRectsRef = useRef<RenderedWordRect[]>([]);
-  const wordFormsRef = useRef<Map<string, { qpc: string }>>(new Map());
+  const activeStyleHandlesRef = useRef<
+    Array<{ page: QvpPage; handle: number }>
+  >([]);
 
   const [containerWidth, setContainerWidth] = useState(DEFAULT_WIDTH);
   const [renderRev, setRenderRev] = useState(0);
@@ -161,12 +164,17 @@ export function QvpSummaryVerseCanvas({
         }
 
         const wordForms = new Map<string, { qpc: string }>();
+        const wordPages = new Map<
+          string,
+          { page: QvpPage; wordIndex: number }
+        >();
         for (const p of segPages) {
           for (const word of ayah.words) {
             const wordIndex = p.findWord(ayah.surah, ayah.ayah, word.wordNumber);
             if (wordIndex < 0) {
               continue;
             }
+            wordPages.set(word.wordKey, { page: p, wordIndex });
             const qpcForm = p.wordForm(wordIndex, "qpc");
             if (qpcForm) {
               wordForms.set(word.wordKey, { qpc: qpcForm });
@@ -305,23 +313,23 @@ export function QvpSummaryVerseCanvas({
           });
         }
 
-        const styledDraws = passage.styledDrawList(pageMap);
         loadedRef.current = {
           layout,
           pageMap,
-          styledDraws,
+          passage,
           wordRects,
           wordForms,
+          wordPages,
         };
         wordRectsRef.current = wordRects;
-        wordFormsRef.current = wordForms;
+        activeStyleHandlesRef.current = [];
         setLoadFailed(false);
         setRenderRev((r) => r + 1);
       } catch {
         if (!cancelled) {
           loadedRef.current = null;
           wordRectsRef.current = [];
-          wordFormsRef.current = new Map();
+          activeStyleHandlesRef.current = [];
           setLoadFailed(true);
         }
       }
@@ -330,6 +338,7 @@ export function QvpSummaryVerseCanvas({
     return () => {
       cancelled = true;
       loadedRef.current = null;
+      activeStyleHandlesRef.current = [];
       passage?.free();
       for (const p of segPages) {
         p.free();
@@ -352,7 +361,7 @@ export function QvpSummaryVerseCanvas({
       return;
     }
 
-    const { layout, pageMap, styledDraws, wordRects } = loaded;
+    const { layout, pageMap, wordRects } = loaded;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     canvas.width = Math.ceil(layout.width * dpr);
     canvas.height = Math.ceil(layout.height * dpr);
@@ -371,49 +380,9 @@ export function QvpSummaryVerseCanvas({
     ctx.scale(dpr, dpr);
     for (const wr of wordRects) {
       const flag = flagsByWordKey.get(wr.wordKey);
-      const isPlaybackActive = wr.wordKey === activePlaybackWordKey;
       const isSelected = wr.wordKey === selectedWordKey;
 
-      const phonemeRange =
-        activePlaybackPhoneme && wr.wordKey === activePlaybackPhoneme.wordKey
-          ? (() => {
-              const qpc = wordFormsRef.current.get(wr.wordKey)?.qpc;
-              if (!qpc) return null;
-              return tokenIndexToCharRange(
-                qpc,
-                ayahWordByKey.get(wr.wordKey)?.expectedTokenIds ?? [],
-                activePlaybackPhoneme.tokenIndexInWord,
-              );
-            })()
-          : null;
-
-      if (activePlaybackPhoneme && phonemeRange && wr.wordKey === activePlaybackPhoneme.wordKey) {
-        const qpc = wordFormsRef.current.get(wr.wordKey)?.qpc ?? "";
-        const cpLen = Array.from(qpc).length;
-        ctx.fillStyle = "rgba(14,165,233,0.18)";
-        ctx.strokeStyle = "#0EA5E9";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(wr.x - 2, wr.y - 2, wr.w + 4, wr.h + 4, 5);
-        ctx.fill();
-        ctx.stroke();
-        if (cpLen > 0) {
-          const subW = Math.max(3, wr.w * ((phonemeRange.to - phonemeRange.from + 1) / cpLen));
-          const subX = wr.x + wr.w * (1 - (phonemeRange.to + 1) / cpLen);
-          ctx.fillStyle = "rgba(14,165,233,0.55)";
-          ctx.beginPath();
-          ctx.roundRect(subX, wr.y + 2, subW, wr.h - 4, 3);
-          ctx.fill();
-        }
-      } else if (isPlaybackActive) {
-        ctx.fillStyle = "rgba(75, 181, 142, 0.28)";
-        ctx.strokeStyle = "#4BB58E";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(wr.x - 2, wr.y - 2, wr.w + 4, wr.h + 4, 5);
-        ctx.fill();
-        ctx.stroke();
-      } else if (flag) {
+      if (flag) {
         ctx.fillStyle =
           flag.severity === "red"
             ? "rgba(239, 68, 68, 0.16)"
@@ -429,6 +398,56 @@ export function QvpSummaryVerseCanvas({
       }
     }
     ctx.restore();
+
+    for (const entry of activeStyleHandlesRef.current) {
+      try {
+        entry.page.removeStyle(entry.handle);
+      } catch {
+        // Ignore a page that was already disposed.
+      }
+    }
+    activeStyleHandlesRef.current = [];
+
+    const styledWordKey =
+      activePlaybackPhoneme?.wordKey ?? activePlaybackWordKey;
+    if (styledWordKey) {
+      const location = loaded.wordPages.get(styledWordKey);
+      if (location) {
+        const word = ayahWordByKey.get(styledWordKey);
+        let from = 0;
+        let to = 999;
+        if (
+          activePlaybackPhoneme &&
+          activePlaybackPhoneme.wordKey === styledWordKey
+        ) {
+          const qpc = loaded.wordForms.get(styledWordKey)?.qpc;
+          const range = qpc
+            ? tokenIndexToCharRange(
+                qpc,
+                word?.expectedTokenIds ?? [],
+                activePlaybackPhoneme.tokenIndexInWord,
+              )
+            : null;
+          if (range) {
+            from = range.from;
+            to = range.to;
+          }
+        }
+        const handle = location.page.style(
+          Sel.wordChars(location.wordIndex, from, to),
+          "#00C8FF",
+          { ms: 0, layer: LAYER.HIGHLIGHT },
+        );
+        if (handle > 0) {
+          activeStyleHandlesRef.current.push({
+            page: location.page,
+            handle,
+          });
+        }
+      }
+    }
+
+    const styledDraws = loaded.passage.styledDrawList(pageMap);
 
     ctx.save();
     CanvasRenderer.drawPassage(ctx, layout, pageMap, {
