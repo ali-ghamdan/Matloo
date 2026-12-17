@@ -596,7 +596,7 @@ export function useAudioPlayer(options: {
         });
       }
     },
-    [ensureAudioElement],
+    [ensureAudioElement, setPlayhead],
   );
 
   const startPlayback = useCallback(
@@ -828,7 +828,7 @@ export function useAudioPlayer(options: {
       mediaSession.playbackState = "none";
     }
     setStatus("closed");
-  }, [clearCooldown]);
+  }, [clearCooldown, setPlayhead]);
 
   const jumpToAyahInCurrentOrAdjacentSurah = useCallback(
     async (targetSurah: number, targetAyah: number) => {
@@ -867,7 +867,7 @@ export function useAudioPlayer(options: {
         lastAyahSeenRef.current = recAyah;
       }
     },
-    [ensureAudioElement, loadSurahMediaAndTimings],
+    [ensureAudioElement, loadSurahMediaAndTimings, setPlayhead],
   );
 
   const nextAyah = useCallback(async () => {
@@ -1010,7 +1010,7 @@ export function useAudioPlayer(options: {
       }
     }
     setPlayhead(safeMs);
-  }, []);
+  }, [setPlayhead]);
 
   const resumePlayback = useCallback(() => {
     if (isStreamModeRef.current) {
@@ -1193,6 +1193,7 @@ export function useAudioPlayer(options: {
       onJumpToAyah,
       playFromMs,
       resumePlayback,
+      setPlayhead,
       startCooldown,
     ],
   );
