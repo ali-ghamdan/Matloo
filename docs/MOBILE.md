@@ -104,6 +104,8 @@ Gate: app boots on Android without native-feature crashes; page restore, bookmar
 
 ### Phase 2 — Mobile UI shell
 
+**Status:** Wave 3 done — native safe-area insets (status bar overlap fix), `MobileChrome` top/bottom shell, and fit-width single page implemented. Touch gestures (long-press context menu) and touch multi-select action bar deferred to Wave 4.
+
 1. `src/lib/platform.ts`: cached `isMobilePlatform()` from `get_runtime_platform`.
 2. New `MobileChrome.tsx`:
    - compact top bar: current surah/juz + search entry;

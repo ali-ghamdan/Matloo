@@ -26,6 +26,8 @@ export interface ReadingModeState {
   viewportHeight: number;
   spreadPageWidth: number;
   spreadPageHeight: number;
+  singlePageWidth: number;
+  singlePageHeight: number;
 }
 
 export interface SpreadPages {
@@ -66,12 +68,20 @@ function computeReadingModeState(
   const baseSpreadHeight = Math.min(maxHeight, heightFromWidth);
   const baseSpreadWidth = Math.round(baseSpreadHeight * MUSHAF_ASPECT_RATIO);
 
+  const singlePageWidth = Math.min(
+    SINGLE_PAGE_WIDTH,
+    Math.max(240, viewportWidth - 24),
+  );
+  const singlePageHeight = Math.round(singlePageWidth / MUSHAF_ASPECT_RATIO);
+
   return {
     mode,
     viewportWidth,
     viewportHeight,
     spreadPageWidth: baseSpreadWidth,
     spreadPageHeight: baseSpreadHeight,
+    singlePageWidth,
+    singlePageHeight,
   };
 }
 

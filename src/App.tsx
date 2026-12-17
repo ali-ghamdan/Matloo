@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { XIcon } from "lucide-react";
+import { MobileChrome } from "@/components/chrome/MobileChrome";
 import {
   Titlebar,
   type InstalledMushafOption,
@@ -88,6 +89,7 @@ import {
 } from "@/lib/quran-engine";
 import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
 import type { ActivePlaybackPosition } from "@/lib/tasmee-review-playback";
+import { isAndroidRuntime } from "@/lib/platform";
 
 const SAVE_DEBOUNCE_MS = 200;
 
@@ -132,6 +134,7 @@ function readStoredReviewSidebarWidth(): number {
 }
 
 function App() {
+  const isAndroid = isAndroidRuntime();
   const display = useDisplaySettings();
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
   const [isFocusChromeVisible, setIsFocusChromeVisible] =
@@ -508,7 +511,13 @@ function App() {
 
   const tasmee = useTasmeeSession(handleJumpToAyah);
   const isReviewSidebarVisible = tasmee.summary !== null && !tasmee.isActive;
-  const { mode, spreadPageWidth, spreadPageHeight } = useReadingMode(
+  const {
+    mode,
+    spreadPageWidth,
+    spreadPageHeight,
+    singlePageWidth,
+    singlePageHeight,
+  } = useReadingMode(
     isFocusMode,
     isReviewSidebarVisible ? reviewSidebarWidth : 0,
   );
@@ -912,7 +921,31 @@ function App() {
   return (
     <TooltipProvider delay={300}>
       <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
-        <Titlebar
+        {isAndroid ? (
+          <MobileChrome
+            activePageSurah={activePageSurah}
+            currentPage={currentPage}
+            isSidebarOpen={isSidebarOpen}
+            isSegmentsEnabled={isSegmentsEnabled}
+            onOpenIndex={() => {
+              setSidebarTab("index");
+              setIsSidebarOpen(true);
+            }}
+            onToggleSegments={handleToggleSegments}
+            onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
+            onOpenResources={() => {
+              setResourcesInitialTab("mushaf");
+              setIsResourcesOpen(true);
+            }}
+            onOpenAbout={() => setIsAboutOpen(true)}
+            onOpenTasmee={handleOpenTasmee}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            onSelectSearchVerse={handleSelectSearchVerse}
+            onJumpToAyah={handleJumpToAyah}
+          />
+        ) : (
+          <Titlebar
           isSidebarOpen={isSidebarOpen}
           isBookmarksActive={sidebarTab === "bookmarks"}
           isTasmeeActive={tasmee.isActive}
@@ -958,11 +991,14 @@ function App() {
           onSearchQueryChange={setSearchQuery}
           onSelectSearchVerse={handleSelectSearchVerse}
           onJumpToAyah={handleJumpToAyah}
-        />
+          />
+        )}
 
-        <main className="flex min-h-0 flex-1 overflow-hidden bg-background text-foreground">
+        <main
+          className={`flex min-h-0 flex-1 overflow-hidden bg-background text-foreground${isAndroid ? " pb-14" : ""}`}
+        >
           <div className="relative min-h-0 flex-1 overflow-hidden">
-          {updater.availableUpdate && !updater.isBannerDismissed && (
+          {!isAndroid && updater.availableUpdate && !updater.isBannerDismissed && (
             <div
               role="status"
               aria-live="polite"
@@ -1181,6 +1217,8 @@ function App() {
               key={activeMushafId}
               currentPage={currentPage}
               jumpToken={jumpToken}
+              pageWidth={singlePageWidth}
+              pageHeight={singlePageHeight}
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
               isTajweedEnabled={effectiveTajweedEnabled}

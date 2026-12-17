@@ -2,16 +2,13 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
 import type { SelectedAyah } from "@/hooks/useAyahSelection";
-import {
-  SINGLE_PAGE_HEIGHT,
-  SINGLE_PAGE_WIDTH,
-} from "@/hooks/useReadingMode";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import type { BookmarkWithItems } from "@/lib/ipc";
@@ -33,6 +30,8 @@ export interface HighlightedAyahTarget {
 export interface MushafSinglePageViewProps {
   currentPage: number;
   jumpToken: number;
+  pageWidth?: number;
+  pageHeight?: number;
   activeMushafId?: string;
   highlightedAyah?: HighlightedAyahTarget | null;
   onHighlightComplete?: (token: number) => void;
@@ -74,19 +73,13 @@ export interface MushafSinglePageViewProps {
 const MEDALLION_BLOCK_HEIGHT = 48; // mt-3 (12px) + h-9 (36px)
 const PAGE_GAP = 24; // 24px vertical gap between pages (DESIGN.md)
 const DESK_PADDING_Y = 24; // py-6
-const SLOT_HEIGHT = SINGLE_PAGE_HEIGHT + MEDALLION_BLOCK_HEIGHT; // 928px
-const PAGE_STRIDE = SLOT_HEIGHT + PAGE_GAP; // 952px
-const TOTAL_STACK_HEIGHT =
-  MUSHAF_MAX_PAGE * SLOT_HEIGHT + (MUSHAF_MAX_PAGE - 1) * PAGE_GAP;
 const OVERSCAN_PAGES = 2;
-
-function scrollTopForPage(page: number): number {
-  return (clampMushafPage(page) - 1) * PAGE_STRIDE;
-}
 
 export function MushafSinglePageView({
   currentPage,
   jumpToken,
+  pageWidth = 552,
+  pageHeight = 880,
   activeMushafId,
   highlightedAyah = null,
   onHighlightComplete,
@@ -130,6 +123,23 @@ export function MushafSinglePageView({
 
   const [windowCenter, setWindowCenter] = useState<number>(() =>
     clampMushafPage(currentPage),
+  );
+
+  const { slotHeight, pageStride, totalStackHeight } = useMemo(() => {
+    const computedSlotHeight = pageHeight + MEDALLION_BLOCK_HEIGHT;
+    const computedPageStride = computedSlotHeight + PAGE_GAP;
+    return {
+      slotHeight: computedSlotHeight,
+      pageStride: computedPageStride,
+      totalStackHeight:
+        MUSHAF_MAX_PAGE * computedSlotHeight +
+        (MUSHAF_MAX_PAGE - 1) * PAGE_GAP,
+    };
+  }, [pageHeight]);
+
+  const scrollTopForPage = useCallback(
+    (page: number): number => (clampMushafPage(page) - 1) * pageStride,
+    [pageStride],
   );
 
   // Scroll immediately to the target page on mount or whenever jumpToken increments.
@@ -184,11 +194,11 @@ export function MushafSinglePageView({
     const viewportCenterY =
       container.scrollTop + container.clientHeight / 2 - DESK_PADDING_Y;
     const approxPage = clampMushafPage(
-      Math.floor(viewportCenterY / PAGE_STRIDE) + 1,
+      Math.floor(viewportCenterY / pageStride) + 1,
     );
 
     setWindowCenter((prev) => (prev === approxPage ? prev : approxPage));
-  }, []);
+  }, [pageStride]);
 
   const handleFocusTargetRect = useCallback(
     ({ page, top, bottom }: { page: number; token: number; top: number; bottom: number }) => {
@@ -197,7 +207,7 @@ export function MushafSinglePageView({
         return;
       }
       const targetCenterY =
-        DESK_PADDING_Y + (clampMushafPage(page) - 1) * PAGE_STRIDE + (top + bottom) / 2;
+        DESK_PADDING_Y + (clampMushafPage(page) - 1) * pageStride + (top + bottom) / 2;
       const desiredScrollTop = Math.max(
         0,
         targetCenterY - container.clientHeight / 2,
@@ -212,7 +222,7 @@ export function MushafSinglePageView({
       }, 300);
       container.scrollTo({ top: desiredScrollTop, behavior: "smooth" });
     },
-    [],
+    [pageStride],
   );
 
   const handleActiveTasmeeWordRect = useCallback(
@@ -221,7 +231,7 @@ export function MushafSinglePageView({
       if (!container) {
         return;
       }
-      const pageTop = DESK_PADDING_Y + (clampMushafPage(page) - 1) * PAGE_STRIDE;
+      const pageTop = DESK_PADDING_Y + (clampMushafPage(page) - 1) * pageStride;
       const absTop = pageTop + top;
       const absBottom = pageTop + bottom;
       const viewTop = container.scrollTop + 72;
@@ -234,7 +244,7 @@ export function MushafSinglePageView({
         container.scrollTo({ top: desiredScrollTop, behavior: "smooth" });
       }
     },
-    [],
+    [pageStride],
   );
 
   const windowStart = Math.max(MUSHAF_MIN_PAGE, windowCenter - OVERSCAN_PAGES);
@@ -330,14 +340,14 @@ export function MushafSinglePageView({
       ref={scrollContainerRef}
       onScroll={handleScroll}
       onClick={onClearSelection}
-      className="h-full w-full overflow-auto bg-background px-4 py-6"
+      className="h-full w-full overflow-x-hidden overflow-y-auto bg-background px-3 py-6"
       aria-label="عرض المصحف بصفحة واحدة"
     >
       <div
         className="relative mx-auto"
         style={{
-          width: SINGLE_PAGE_WIDTH,
-          height: TOTAL_STACK_HEIGHT,
+          width: pageWidth,
+          height: totalStackHeight,
         }}
       >
         {visiblePages.map((page) => (
@@ -348,14 +358,14 @@ export function MushafSinglePageView({
             aria-label={`الصفحة ${page}`}
             className="absolute inset-x-0 flex flex-col items-center"
             style={{
-              top: (page - 1) * PAGE_STRIDE,
-              height: SLOT_HEIGHT,
+              top: (page - 1) * pageStride,
+              height: slotHeight,
             }}
           >
             <MushafPageCanvas
               pageNumber={page}
-              width={SINGLE_PAGE_WIDTH}
-              height={SINGLE_PAGE_HEIGHT}
+              width={pageWidth}
+              height={pageHeight}
               resolvedTheme={resolvedTheme}
               highlightedAyahKey={
                 highlightedAyah?.page === page
