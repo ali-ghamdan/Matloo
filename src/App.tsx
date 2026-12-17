@@ -1415,7 +1415,7 @@ function App() {
           recitation={audioPlayer.recitation}
           range={audioPlayer.range}
           hifzRepeat={audioPlayer.hifzRepeat}
-          ayahProgress={audioPlayer.ayahProgress}
+          getPlayheadSnapshot={audioPlayer.getPlayheadSnapshot}
           effectiveTimingLevel={audioPlayer.effectiveTimingLevel}
           availableTimingLevels={audioPlayer.availableTimingLevels}
           currentSurah={audioPlayer.currentSurah}

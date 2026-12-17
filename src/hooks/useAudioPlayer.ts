@@ -84,9 +84,14 @@ export interface AudioHifzRepeat {
   readonly pauseAfterVerse?: VersePauseSetting;
 }
 
-export interface AudioAyahProgress {
-  readonly remainingSec: number;
-  readonly progressPct: number;
+export interface AudioPlayheadSnapshot {
+  /** Live media position, extrapolated between media ticks while playing. */
+  readonly positionMs: number;
+  readonly verseStartMs: number;
+  readonly verseEndMs: number;
+  /** Wall-clock deadline of the active verse pause, null when not cooling down. */
+  readonly cooldownEndsAtMs: number | null;
+  readonly cooldownTotalMs: number;
   readonly isCooldown: boolean;
 }
 
@@ -228,7 +233,11 @@ export function useAudioPlayer(options: {
   const [autoFollow, setAutoFollowState] = useState<boolean>(true);
   const [currentSurah, setCurrentSurah] = useState<number>(1);
   const [currentAyah, setCurrentAyah] = useState<number>(1);
-  const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
+  const currentTimeMsRef = useRef<number>(0);
+  const positionTickRef = useRef<{ positionMs: number; atMs: number }>({
+    positionMs: 0,
+    atMs: 0,
+  });
   const [durationMs, setDurationMs] = useState<number>(0);
   const [activeMatch, setActiveMatch] = useState<ActiveTimingMatch | null>(null);
   const [preferredTimingLevel, setPreferredTimingLevelState] =
@@ -246,11 +255,9 @@ export function useAudioPlayer(options: {
     surah: number;
     tier: AudioQualityTier;
   } | null>(null);
-  const [cooldownState, setCooldownState] = useState<{
-    remainingMs: number;
-    totalMs: number;
-  } | null>(null);
-  const [activeAyahBounds, setActiveAyahBounds] = useState<{
+  const cooldownEndsAtRef = useRef<number | null>(null);
+  const cooldownTotalMsRef = useRef<number>(0);
+  const activeAyahBoundsRef = useRef<{
     startMs: number;
     endMs: number;
   } | null>(null);
@@ -270,18 +277,25 @@ export function useAudioPlayer(options: {
   const isStreamModeRef = useRef<boolean>(false);
   const activeStreamUrlRef = useRef<string | null>(null);
   const activeStreamDurationRef = useRef<number>(0);
-  const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCooldownReplayRef = useRef<(() => void) | null>(null);
   const boundaryPausePendingRef = useRef(false);
 
+  const setPlayhead = useCallback((ms: number) => {
+    const safeMs = Math.max(0, Math.round(ms));
+    currentTimeMsRef.current = safeMs;
+    positionTickRef.current = { positionMs: safeMs, atMs: performance.now() };
+  }, []);
+
   const clearCooldown = useCallback(() => {
     if (cooldownTimerRef.current !== null) {
-      clearInterval(cooldownTimerRef.current);
+      clearTimeout(cooldownTimerRef.current);
       cooldownTimerRef.current = null;
     }
     pendingCooldownReplayRef.current = null;
     boundaryPausePendingRef.current = false;
-    setCooldownState(null);
+    cooldownEndsAtRef.current = null;
+    cooldownTotalMsRef.current = 0;
   }, []);
 
   const statusRef = useRef(status);
@@ -543,7 +557,7 @@ export function useAudioPlayer(options: {
         await waitForAudioMetadata(audio);
         if (seekRangeMs && recSeekAyah !== undefined) {
           await seekAudioToSeconds(audio, seekRangeMs.startMs / 1000);
-          setCurrentTimeMs(seekRangeMs.startMs);
+          setPlayhead(seekRangeMs.startMs);
           setCurrentAyah(recSeekAyah);
           lastAyahSeenRef.current = recSeekAyah;
         } else {
@@ -571,7 +585,7 @@ export function useAudioPlayer(options: {
         }
         const startMs = seekRangeMs?.startMs ?? 0;
         if (seekRangeMs && recSeekAyah !== undefined) {
-          setCurrentTimeMs(startMs);
+          setPlayhead(startMs);
           setCurrentAyah(recSeekAyah);
           lastAyahSeenRef.current = recSeekAyah;
         }
@@ -803,8 +817,8 @@ export function useAudioPlayer(options: {
     ayahTimingsRef.current = [];
     setActiveMatch(null);
     setIsBuffering(false);
-    setCurrentTimeMs(0);
-    setActiveAyahBounds(null);
+    setPlayhead(0);
+    activeAyahBoundsRef.current = null;
     setDurationMs(0);
     setTrackLevel("ayah");
     lastMetadataKeyRef.current = "";
@@ -848,7 +862,7 @@ export function useAudioPlayer(options: {
           const audio = ensureAudioElement();
           audio.currentTime = rangeMs.startMs / 1000;
         }
-        setCurrentTimeMs(rangeMs.startMs);
+        setPlayhead(rangeMs.startMs);
         setCurrentAyah(recAyah);
         lastAyahSeenRef.current = recAyah;
       }
@@ -995,7 +1009,7 @@ export function useAudioPlayer(options: {
         void audio.play().catch(() => {});
       }
     }
-    setCurrentTimeMs(safeMs);
+    setPlayhead(safeMs);
   }, []);
 
   const resumePlayback = useCallback(() => {
@@ -1044,40 +1058,31 @@ export function useAudioPlayer(options: {
         }
       }
       if (cooldownTimerRef.current !== null) {
-        clearInterval(cooldownTimerRef.current);
+        clearTimeout(cooldownTimerRef.current);
         cooldownTimerRef.current = null;
       }
       const finish = () => {
         if (cooldownTimerRef.current !== null) {
-          clearInterval(cooldownTimerRef.current);
+          clearTimeout(cooldownTimerRef.current);
           cooldownTimerRef.current = null;
         }
         pendingCooldownReplayRef.current = null;
         boundaryPausePendingRef.current = false;
-        setCooldownState(null);
+        cooldownEndsAtRef.current = null;
+        cooldownTotalMsRef.current = 0;
         onFinished();
       };
       pendingCooldownReplayRef.current = finish;
-      const endAt = Date.now() + plan.cooldownMs;
-      setCooldownState({
-        remainingMs: plan.cooldownMs,
-        totalMs: plan.cooldownMs,
-      });
-      cooldownTimerRef.current = setInterval(() => {
-        const remaining = Math.max(0, endAt - Date.now());
-        if (remaining <= 0) {
-          pendingCooldownReplayRef.current?.();
-          return;
-        }
-        setCooldownState({ remainingMs: remaining, totalMs: plan.cooldownMs });
-      }, 50);
+      cooldownEndsAtRef.current = Date.now() + plan.cooldownMs;
+      cooldownTotalMsRef.current = plan.cooldownMs;
+      cooldownTimerRef.current = setTimeout(finish, plan.cooldownMs);
     },
     [pausePlayback],
   );
 
   const processPlaybackPositionMs = useCallback(
     (timeMs: number) => {
-      setCurrentTimeMs(timeMs);
+      setPlayhead(timeMs);
 
       const track = trackRef.current;
       if (!track) return;
@@ -1089,16 +1094,9 @@ export function useAudioPlayer(options: {
         activeAyah > 0
           ? findAyahTimeRange(track.ayahTimings, activeAyah)
           : null;
-      setActiveAyahBounds((prev) =>
-        prev &&
-        bounds &&
-        prev.startMs === bounds.startMs &&
-        prev.endMs === bounds.endMs
-          ? prev
-          : bounds
-            ? { startMs: bounds.startMs, endMs: bounds.endMs }
-            : null,
-      );
+      activeAyahBoundsRef.current = bounds
+        ? { startMs: bounds.startMs, endMs: bounds.endMs }
+        : null;
 
       if (boundaryPausePendingRef.current) {
         return;
@@ -1553,37 +1551,24 @@ export function useAudioPlayer(options: {
     trackLevel,
   ]);
 
-  const ayahProgress: AudioAyahProgress | null = (() => {
-    if (cooldownState && cooldownState.totalMs > 0) {
-      return {
-        remainingSec: Math.max(0, Math.ceil(cooldownState.remainingMs / 1000)),
-        progressPct: Math.max(
-          0,
-          Math.min(100, (cooldownState.remainingMs / cooldownState.totalMs) * 100),
-        ),
-        isCooldown: true,
-      };
-    }
-    if (
-      (status === "playing" || status === "paused") &&
-      activeAyahBounds
-    ) {
-      const total = Math.max(1, activeAyahBounds.endMs - activeAyahBounds.startMs);
-      const elapsed = Math.max(
-        0,
-        Math.min(total, currentTimeMs - activeAyahBounds.startMs),
-      );
-      return {
-        remainingSec: Math.max(
-          0,
-          Math.ceil((activeAyahBounds.endMs - currentTimeMs) / 1000),
-        ),
-        progressPct: Math.max(0, Math.min(100, (elapsed / total) * 100)),
-        isCooldown: false,
-      };
-    }
-    return null;
-  })();
+  const getPlayheadSnapshot = useCallback((): AudioPlayheadSnapshot => {
+    const tick = positionTickRef.current;
+    const playing = statusRef.current === "playing";
+    const positionMs =
+      playing && tick.atMs > 0
+        ? tick.positionMs + (performance.now() - tick.atMs)
+        : tick.positionMs;
+    const bounds = activeAyahBoundsRef.current;
+    const cooldownEndsAtMs = cooldownEndsAtRef.current;
+    return {
+      positionMs,
+      verseStartMs: bounds?.startMs ?? 0,
+      verseEndMs: bounds?.endMs ?? 0,
+      cooldownEndsAtMs,
+      cooldownTotalMs: cooldownTotalMsRef.current,
+      isCooldown: cooldownEndsAtMs !== null,
+    };
+  }, []);
 
   const effectiveTimingLevel = resolveBestAvailableTimingLevel(
     availableTimingLevels,
@@ -1599,7 +1584,6 @@ export function useAudioPlayer(options: {
     autoFollow,
     currentSurah,
     currentAyah,
-    currentTimeMs,
     durationMs,
     activeMatch,
     preferredTimingLevel,
@@ -1607,7 +1591,7 @@ export function useAudioPlayer(options: {
     effectiveTimingLevel,
     isBuffering,
     mushafHighlight,
-    ayahProgress,
+    getPlayheadSnapshot,
     errorMessage,
     isCurrentSurahLocal,
     isDownloadingSurah,

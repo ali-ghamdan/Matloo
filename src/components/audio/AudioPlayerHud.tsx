@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircleIcon,
   ArrowDownToLineIcon,
@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/tooltip";
 import { SURAHS } from "@/data/quran-metadata";
 import type {
-  AudioAyahProgress,
+  AudioPlayheadSnapshot,
   AudioHifzRepeat,
   AudioPlaybackRange,
   AudioPlayerStatus,
@@ -48,7 +48,7 @@ export interface AudioPlayerHudProps {
   recitation: RecitationItem | null;
   range: AudioPlaybackRange | null;
   hifzRepeat: AudioHifzRepeat;
-  readonly ayahProgress?: AudioAyahProgress | null;
+  readonly getPlayheadSnapshot: () => AudioPlayheadSnapshot;
   effectiveTimingLevel: TimingLevel;
   availableTimingLevels: readonly TimingLevel[];
   currentSurah: number;
@@ -126,7 +126,7 @@ export function AudioPlayerHud({
   recitation,
   range,
   hifzRepeat,
-  ayahProgress,
+  getPlayheadSnapshot,
   effectiveTimingLevel,
   availableTimingLevels,
   currentSurah,
@@ -154,6 +154,58 @@ export function AudioPlayerHud({
   const [draftEndAyah, setDraftEndAyah] = useState<number>(() =>
     surahAyahCount(activeMushafId, currentSurah),
   );
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const progressSecondsRef = useRef<HTMLSpanElement | null>(null);
+  const lastSecondsLabelRef = useRef<string>("");
+  const lastCooldownRef = useRef(false);
+
+  useEffect(() => {
+    if (status !== "playing") {
+      return;
+    }
+    let frame = 0;
+    const paint = () => {
+      const snapshot = getPlayheadSnapshot();
+      const now = Date.now();
+      let progress = 0;
+      let cooldown = false;
+      let remainingSec = 0;
+      if (snapshot.cooldownEndsAtMs !== null && snapshot.cooldownTotalMs > 0) {
+        cooldown = true;
+        const remainingMs = Math.max(0, snapshot.cooldownEndsAtMs - now);
+        progress = Math.min(1, remainingMs / snapshot.cooldownTotalMs);
+        remainingSec = Math.ceil(remainingMs / 1000);
+      } else if (snapshot.verseEndMs > snapshot.verseStartMs) {
+        const total = snapshot.verseEndMs - snapshot.verseStartMs;
+        const elapsed = Math.min(
+          total,
+          Math.max(0, snapshot.positionMs - snapshot.verseStartMs),
+        );
+        progress = elapsed / total;
+        remainingSec = Math.max(
+          0,
+          Math.ceil((snapshot.verseEndMs - snapshot.positionMs) / 1000),
+        );
+      }
+      const bar = progressBarRef.current;
+      if (bar) {
+        bar.style.transform = `scaleX(${progress.toFixed(4)})`;
+        if (cooldown !== lastCooldownRef.current) {
+          bar.classList.toggle("bg-amber-500", cooldown);
+          bar.classList.toggle("bg-primary", !cooldown);
+          lastCooldownRef.current = cooldown;
+        }
+      }
+      const label = `${cooldown ? "سكتة " : ""}${toArabicNumbers(remainingSec)}ث`;
+      if (progressSecondsRef.current && label !== lastSecondsLabelRef.current) {
+        lastSecondsLabelRef.current = label;
+        progressSecondsRef.current.textContent = label;
+      }
+      frame = window.requestAnimationFrame(paint);
+    };
+    frame = window.requestAnimationFrame(paint);
+    return () => window.cancelAnimationFrame(frame);
+  }, [getPlayheadSnapshot, status]);
 
   const startSurah = range?.startSurah ?? draftStartSurah;
   const startAyah = range?.startAyah ?? draftStartAyah;
@@ -646,20 +698,10 @@ export function AudioPlayerHud({
           </TooltipContent>
         </Tooltip>
 
-        {ayahProgress && (
-          <span
-            className={cn(
-              "tabular-nums text-xs",
-              ayahProgress.isCooldown
-                ? "text-amber-500"
-                : "text-muted-foreground",
-            )}
-          >
-            {ayahProgress.isCooldown
-              ? `سكتة ${toArabicNumbers(ayahProgress.remainingSec)}ث`
-              : `${toArabicNumbers(ayahProgress.remainingSec)}ث`}
-          </span>
-        )}
+        <span
+          ref={progressSecondsRef}
+          className="tabular-nums text-xs text-muted-foreground"
+        />
 
         <Select
           value={String(hifzRepeat.pauseAfterVerse ?? 0)}
@@ -713,17 +755,15 @@ export function AudioPlayerHud({
           <TooltipContent side="bottom">إيقاف وإغلاق</TooltipContent>
         </Tooltip>
 
-        {ayahProgress && (
+        {(status === "playing" || status === "paused") && (
           <div
             dir="rtl"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-muted/40"
           >
             <div
-              className={cn(
-                "absolute start-0 top-0 h-full transition-[width] duration-75",
-                ayahProgress.isCooldown ? "bg-amber-500" : "bg-primary",
-              )}
-              style={{ width: `${ayahProgress.progressPct}%` }}
+              ref={progressBarRef}
+              className="absolute inset-y-0 start-0 w-full origin-right bg-primary will-change-transform"
+              style={{ transform: "scaleX(0)" }}
             />
           </div>
         )}
