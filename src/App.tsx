@@ -512,9 +512,8 @@ function App() {
     handlePageJump,
   ]);
 
-  const audioPlayer = useAudioPlayer({
-    activeMushafId,
-    onJumpToAyah: (target) => {
+  const handlePlayerJumpToAyah = useCallback(
+    (target: { surah: number; ayah: number }) => {
       if (activeMushafId === "hafs") {
         void getAyahPage(target.surah, target.ayah)
           .then((page) => {
@@ -533,29 +532,17 @@ function App() {
         .then((page) => handlePageJump(page))
         .catch(() => {});
     },
+    [activeMushafId, currentPage, handlePageJump],
+  );
+
+  const audioPlayer = useAudioPlayer({
+    activeMushafId,
+    onJumpToAyah: handlePlayerJumpToAyah,
   });
 
   const radioPlayer = useRadioPlayer({
     activeMushafId,
-    onJumpToAyah: (target) => {
-      if (activeMushafId === "hafs") {
-        void getAyahPage(target.surah, target.ayah)
-          .then((page) => {
-            if (page !== null) {
-              handlePageJump(page);
-            }
-          })
-          .catch(() => {});
-        return;
-      }
-      void findAyahPageInActiveMushaf(
-        target.surah,
-        target.ayah,
-        currentPage,
-      )
-        .then((page) => handlePageJump(page))
-        .catch(() => {});
-    },
+    onJumpToAyah: handlePlayerJumpToAyah,
     onBeforeStart: () => {
       if (audioPlayer.status !== "closed") {
         audioPlayer.stop();

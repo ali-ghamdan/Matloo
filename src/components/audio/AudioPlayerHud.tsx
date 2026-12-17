@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertCircleIcon,
   ArrowDownToLineIcon,
@@ -155,10 +155,6 @@ export function AudioPlayerHud({
     surahAyahCount(activeMushafId, currentSurah),
   );
 
-  if (status === "closed") {
-    return null;
-  }
-
   const startSurah = range?.startSurah ?? draftStartSurah;
   const startAyah = range?.startAyah ?? draftStartAyah;
   const endSurah = range?.endSurah ?? draftEndSurah;
@@ -168,6 +164,50 @@ export function AudioPlayerHud({
   const endSurahMeta = SURAHS.find((s) => s.number === endSurah);
   const maxStartAyah = surahAyahCount(activeMushafId, startSurah);
   const maxEndAyah = surahAyahCount(activeMushafId, endSurah);
+
+  const surahOptions = useMemo(
+    () =>
+      SURAHS.map((s) => (
+        <SelectItem key={s.number} value={String(s.number)}>
+          {toArabicNumbers(s.number)}. {s.nameAr}
+        </SelectItem>
+      )),
+    [],
+  );
+
+  const startAyahOptions = useMemo(
+    () =>
+      Array.from({ length: maxStartAyah }, (_, i) => i + 1).map((a) => (
+        <SelectItem key={a} value={String(a)}>
+          {toArabicNumbers(a)}
+        </SelectItem>
+      )),
+    [maxStartAyah],
+  );
+
+  const endAyahOptions = useMemo(
+    () =>
+      Array.from({ length: maxEndAyah }, (_, i) => i + 1)
+        .filter((a) => endSurah > startSurah || a >= startAyah)
+        .map((a) => (
+          <SelectItem key={a} value={String(a)}>
+            {toArabicNumbers(a)}
+          </SelectItem>
+        )),
+    [endSurah, maxEndAyah, startAyah, startSurah],
+  );
+
+  const selectableLevels = useMemo(
+    () =>
+      TIMING_LEVEL_OPTIONS.filter((opt) =>
+        availableTimingLevels.includes(opt.value),
+      ),
+    [availableTimingLevels],
+  );
+
+  if (status === "closed") {
+    return null;
+  }
 
   const isConfiguring = status === "configuring" || range === null;
   const isPlaying = status === "playing";
@@ -230,9 +270,6 @@ export function AudioPlayerHud({
 
   const verseRepeatMeta = getRepeatMeta(hifzRepeat.ayahRepeat);
   const rangeRepeatMeta = getRepeatMeta(hifzRepeat.rangeRepeat);
-  const selectableLevels = TIMING_LEVEL_OPTIONS.filter((opt) =>
-    availableTimingLevels.includes(opt.value),
-  );
   const timingExactMatch = Boolean(
     recitation &&
       mapRiwayahCodeToMushafId(recitation.riwayahCode) === activeMushafId,
@@ -438,13 +475,7 @@ export function AudioPlayerHud({
               </SelectValue>
             </SelectTrigger>
             <SelectContent dir="rtl">
-              <SelectGroup>
-                {SURAHS.map((s) => (
-                  <SelectItem key={s.number} value={String(s.number)}>
-                    {toArabicNumbers(s.number)}. {s.nameAr}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
+              <SelectGroup>{surahOptions}</SelectGroup>
             </SelectContent>
           </Select>
 
@@ -464,13 +495,7 @@ export function AudioPlayerHud({
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectGroup>
-                {Array.from({ length: maxStartAyah }, (_, i) => i + 1).map(
-                  (a) => (
-                    <SelectItem key={a} value={String(a)}>
-                      {toArabicNumbers(a)}
-                    </SelectItem>
-                  ),
-                )}
+                {startAyahOptions}
               </SelectGroup>
             </SelectContent>
           </Select>
@@ -521,13 +546,7 @@ export function AudioPlayerHud({
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectGroup>
-                {Array.from({ length: maxEndAyah }, (_, i) => i + 1)
-                  .filter((a) => endSurah > startSurah || a >= startAyah)
-                  .map((a) => (
-                    <SelectItem key={a} value={String(a)}>
-                      {toArabicNumbers(a)}
-                    </SelectItem>
-                  ))}
+                {endAyahOptions}
               </SelectGroup>
             </SelectContent>
           </Select>
