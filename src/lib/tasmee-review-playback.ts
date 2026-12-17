@@ -10,67 +10,142 @@ export interface ActivePlaybackPosition {
   readonly tokenId?: number;
 }
 
-export function resolveActivePlaybackPosition(
-  summary: TasmeeSessionSummary | null,
-  playbackMs: number,
-): ActivePlaybackPosition | null {
-  if (!summary || playbackMs <= 0) {
-    return null;
-  }
+export interface PlaybackCue {
+  readonly level: ActivePlaybackLevel;
+  readonly ayahKey: string;
+  readonly wordKey?: string;
+  readonly tokenIndexInWord?: number;
+  readonly tokenId?: number;
+  readonly startMs: number;
+  readonly endMs: number;
+}
 
-  // 1. Phoneme containment.
+const LEVEL_PRIORITY: Record<ActivePlaybackLevel, number> = {
+  phoneme: 3,
+  word: 2,
+  ayah: 1,
+};
+
+const LOOKBACK_LIMIT = 128;
+
+/** Flattens a finished session into timing cues sorted by start time. */
+export function createPlaybackCueIndex(
+  summary: TasmeeSessionSummary | null,
+): PlaybackCue[] {
+  if (!summary) {
+    return [];
+  }
+  const cues: PlaybackCue[] = [];
   for (const ayah of summary.ayahs) {
     const ayahKey = `${ayah.surah}:${ayah.ayah}`;
+    if (ayah.startMs !== undefined && ayah.endMs !== undefined) {
+      cues.push({
+        level: "ayah",
+        ayahKey,
+        startMs: ayah.startMs,
+        endMs: ayah.endMs,
+      });
+    }
     for (const word of ayah.words) {
-      if (!word.phonemes) continue;
-      for (let i = 0; i < word.phonemes.length; i += 1) {
-        const p = word.phonemes[i];
-        if (playbackMs >= p.startMs && playbackMs <= p.endMs) {
-          return {
+      if (word.phonemes) {
+        for (let i = 0; i < word.phonemes.length; i += 1) {
+          const phoneme = word.phonemes[i];
+          cues.push({
             level: "phoneme",
             ayahKey,
             wordKey: word.wordKey,
             tokenIndexInWord: i,
-            tokenId: p.tokenId,
-          };
+            tokenId: phoneme.tokenId,
+            startMs: phoneme.startMs,
+            endMs: phoneme.endMs,
+          });
         }
       }
-    }
-  }
-
-  // 2. Word containment.
-  for (const ayah of summary.ayahs) {
-    const ayahKey = `${ayah.surah}:${ayah.ayah}`;
-    for (const word of ayah.words) {
-      if (word.startMs === undefined || word.endMs === undefined) continue;
-      if (playbackMs >= word.startMs && playbackMs <= word.endMs) {
-        return { level: "word", ayahKey, wordKey: word.wordKey };
+      if (word.startMs !== undefined && word.endMs !== undefined) {
+        cues.push({
+          level: "word",
+          ayahKey,
+          wordKey: word.wordKey,
+          startMs: word.startMs,
+          endMs: word.endMs,
+        });
       }
     }
   }
+  cues.sort((a, b) => a.startMs - b.startMs);
+  return cues;
+}
 
-  // 3. Ayah containment (before latest-started fallback).
-  for (const ayah of summary.ayahs) {
-    if (ayah.startMs === undefined || ayah.endMs === undefined) continue;
-    if (playbackMs >= ayah.startMs && playbackMs <= ayah.endMs) {
-      return { level: "ayah", ayahKey: `${ayah.surah}:${ayah.ayah}` };
+function toPosition(cue: PlaybackCue): ActivePlaybackPosition {
+  if (cue.level === "phoneme") {
+    return {
+      level: "phoneme",
+      ayahKey: cue.ayahKey,
+      wordKey: cue.wordKey,
+      tokenIndexInWord: cue.tokenIndexInWord ?? 0,
+      tokenId: cue.tokenId ?? 0,
+    };
+  }
+  if (cue.level === "word") {
+    return { level: "word", ayahKey: cue.ayahKey, wordKey: cue.wordKey };
+  }
+  return { level: "ayah", ayahKey: cue.ayahKey };
+}
+
+/** Finds the innermost cue covering `playbackMs` with a bounded backward scan. */
+export function resolveActivePlaybackPositionFromIndex(
+  index: readonly PlaybackCue[],
+  playbackMs: number,
+): ActivePlaybackPosition | null {
+  if (playbackMs <= 0 || index.length === 0) {
+    return null;
+  }
+  let lo = 0;
+  let hi = index.length - 1;
+  let latestStart = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (index[mid].startMs <= playbackMs) {
+      latestStart = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
     }
   }
-
-  // 4. Latest-started word fallback.
-  let latest: { ayahKey: string; wordKey: string; startMs: number } | null = null;
-  for (const ayah of summary.ayahs) {
-    const ayahKey = `${ayah.surah}:${ayah.ayah}`;
-    for (const word of ayah.words) {
-      if (word.startMs === undefined) continue;
-      if (word.startMs <= playbackMs && (!latest || word.startMs >= latest.startMs)) {
-        latest = { ayahKey, wordKey: word.wordKey, startMs: word.startMs };
+  if (latestStart < 0) {
+    return null;
+  }
+  let best: PlaybackCue | null = null;
+  const scanFrom = Math.max(0, latestStart - LOOKBACK_LIMIT);
+  for (let i = latestStart; i >= scanFrom; i -= 1) {
+    const cue = index[i];
+    if (cue.startMs > playbackMs || cue.endMs < playbackMs) {
+      continue;
+    }
+    if (!best || LEVEL_PRIORITY[cue.level] > LEVEL_PRIORITY[best.level]) {
+      best = cue;
+    }
+    if (best.level === "phoneme") {
+      break;
+    }
+  }
+  if (!best) {
+    for (let i = latestStart; i >= scanFrom; i -= 1) {
+      if (index[i].level === "word") {
+        best = index[i];
+        break;
       }
     }
   }
-  if (latest) {
-    return { level: "word", ayahKey: latest.ayahKey, wordKey: latest.wordKey };
-  }
+  return best ? toPosition(best) : null;
+}
 
-  return null;
+export function resolveActivePlaybackPosition(
+  summary: TasmeeSessionSummary | null,
+  playbackMs: number,
+): ActivePlaybackPosition | null {
+  return resolveActivePlaybackPositionFromIndex(
+    createPlaybackCueIndex(summary),
+    playbackMs,
+  );
 }

@@ -486,31 +486,16 @@ function App() {
 
   const tasmee = useTasmeeSession(handleJumpToAyah);
 
-  useEffect(() => {
-    if (
-      !reviewPlaybackPosition ||
-      tasmee.isActive ||
-      reviewPlaybackPosition.level !== "ayah"
-    ) {
-      return;
-    }
-    const ayah = tasmee.summary?.ayahs.find(
-      (item) =>
-        `${item.surah}:${item.ayah}` === reviewPlaybackPosition.ayahKey,
-    );
-    if (ayah && ayah.page !== currentPage) {
-      const frame = window.requestAnimationFrame(() => {
-        handlePageJump(ayah.page);
-      });
-      return () => window.cancelAnimationFrame(frame);
-    }
-  }, [
-    reviewPlaybackPosition,
-    tasmee.isActive,
-    tasmee.summary,
-    currentPage,
-    handlePageJump,
-  ]);
+  const handleReviewVerseChange = useCallback(
+    (target: AyahTeleportTarget) => {
+      const safePage = clampMushafPage(target.page);
+      if (safePage === currentPage) {
+        return;
+      }
+      handlePageJump(safePage);
+    },
+    [currentPage, handlePageJump],
+  );
 
   const handlePlayerJumpToAyah = useCallback(
     (target: { surah: number; ayah: number }) => {
@@ -1401,7 +1386,7 @@ function App() {
             onClose={tasmee.dismissSummary}
             onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
             onJumpToAyah={handleJumpToAyah}
-            onFocusWord={handleJumpToAyah}
+            onActiveVerseChange={handleReviewVerseChange}
             onActivePlaybackPosition={handleActivePlaybackPosition}
             onRetestMistakes={(payload) => void tasmee.startFocusedRetest(payload)}
           />

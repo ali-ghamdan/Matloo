@@ -28,7 +28,8 @@ import {
   phonemeIdsToArabic,
 } from "@/lib/tasmee-phoneme-arabic";
 import {
-  resolveActivePlaybackPosition,
+  createPlaybackCueIndex,
+  resolveActivePlaybackPositionFromIndex,
   type ActivePlaybackPosition,
 } from "@/lib/tasmee-review-playback";
 
@@ -61,7 +62,7 @@ export interface TasmeeReviewSidebarProps {
   onClose: () => void;
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
-  onFocusWord?: (target: AyahTeleportTarget) => void;
+  onActiveVerseChange?: (target: AyahTeleportTarget) => void;
   onActivePlaybackPosition?: (position: ActivePlaybackPosition | null) => void;
   onRetestMistakes?: (payload: TasmeeRetestMistakesPayload) => void;
 }
@@ -248,7 +249,7 @@ export function TasmeeReviewSidebar({
   onClose,
   onDismissFlag,
   onJumpToAyah,
-  onFocusWord,
+  onActiveVerseChange,
   onActivePlaybackPosition,
   onRetestMistakes,
 }: TasmeeReviewSidebarProps) {
@@ -257,7 +258,8 @@ export function TasmeeReviewSidebar({
   const rafRef = useRef<number | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const ayahCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const lastSyncedWordKeyRef = useRef<string | null>(null);
+  const lastSyncedAyahKeyRef = useRef<string | null>(null);
+  const lastPlaybackPublishRef = useRef<number>(0);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
@@ -315,9 +317,15 @@ export function TasmeeReviewSidebar({
     return { hifz, tajweedTashkeel };
   }, [summary]);
 
+  const playbackCueIndex = useMemo(
+    () => createPlaybackCueIndex(summary),
+    [summary],
+  );
+
   const activePosition = useMemo(
-    () => resolveActivePlaybackPosition(summary, playbackMs),
-    [summary, playbackMs],
+    () =>
+      resolveActivePlaybackPositionFromIndex(playbackCueIndex, playbackMs),
+    [playbackCueIndex, playbackMs],
   );
 
   const activePlaybackWordKey =
@@ -368,30 +376,26 @@ export function TasmeeReviewSidebar({
   );
 
   useEffect(() => {
-    if (!activePosition?.wordKey) {
-      lastSyncedWordKeyRef.current = null;
+    if (!activePosition) {
+      lastSyncedAyahKeyRef.current = null;
       return;
     }
-    if (lastSyncedWordKeyRef.current === activePosition.wordKey) {
+    if (lastSyncedAyahKeyRef.current === activePosition.ayahKey) {
       return;
     }
-    lastSyncedWordKeyRef.current = activePosition.wordKey;
+    lastSyncedAyahKeyRef.current = activePosition.ayahKey;
     scrollTimelineToWord(activePosition.ayahKey);
-    if (summary) {
-      for (const ayah of summary.ayahs) {
-        const w = ayah.words.find((x) => x.wordKey === activePosition.wordKey);
-        if (w) {
-          onFocusWord?.({
-            surah: ayah.surah,
-            ayah: ayah.ayah,
-            page: ayah.page,
-            wordNumber: w.wordNumber,
-          });
-          break;
-        }
-      }
+    const ayah = summary?.ayahs.find(
+      (item) => `${item.surah}:${item.ayah}` === activePosition.ayahKey,
+    );
+    if (ayah) {
+      onActiveVerseChange?.({
+        surah: ayah.surah,
+        ayah: ayah.ayah,
+        page: ayah.page,
+      });
     }
-  }, [activePosition, onFocusWord, scrollTimelineToWord, summary]);
+  }, [activePosition, onActiveVerseChange, scrollTimelineToWord, summary]);
 
   // Reset playback state when dialog closes.
   const handleClose = useCallback(() => {
@@ -401,7 +405,8 @@ export function TasmeeReviewSidebar({
     setHoveredWord(null);
     setSelectedWord(null);
     clipEndMsRef.current = null;
-    lastSyncedWordKeyRef.current = null;
+    lastSyncedAyahKeyRef.current = null;
+    lastPlaybackPublishRef.current = 0;
     onClose();
   }, [onClose]);
 
@@ -428,7 +433,11 @@ export function TasmeeReviewSidebar({
         return;
       }
       const currentMs = audio.currentTime * 1000;
-      setPlaybackMs(currentMs);
+      const now = performance.now();
+      if (now - lastPlaybackPublishRef.current >= 80) {
+        lastPlaybackPublishRef.current = now;
+        setPlaybackMs(currentMs);
+      }
 
       if (
         clipEndMsRef.current !== null &&
@@ -892,9 +901,6 @@ export function TasmeeReviewSidebar({
                         activePosition?.ayahKey === ayahKey ? activePlaybackPhoneme : null
                       }
                       selectedWordKey={selectedWord?.wordKey ?? null}
-                      onActiveWordRect={({ top, bottom }) =>
-                        scrollTimelineToWord(ayahKey, { top, bottom })
-                      }
                       onHoverFlagWord={(wordKey, anchor) => {
                         if (wordKey && anchor) {
                           setHoveredWord({ wordKey, ...anchor });
