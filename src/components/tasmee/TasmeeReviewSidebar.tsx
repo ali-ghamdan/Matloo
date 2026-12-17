@@ -24,6 +24,7 @@ import {
   formatTasmeeFlagExplanation,
 } from "@/lib/tasmee-explanation";
 import {
+  diffExpectedHeardUnits,
   highlightUthmanicWordLetters,
   phonemeIdsToArabic,
 } from "@/lib/tasmee-phoneme-arabic";
@@ -776,6 +777,13 @@ export function TasmeeReviewSidebar({
                   flag.ruleClass,
                   flag.eventType,
                 );
+                const unitPairs =
+                  flag.expectedUnits && flag.expectedUnits.length > 0
+                    ? diffExpectedHeardUnits(
+                        flag.expectedUnits,
+                        flag.predictedUnits ?? [],
+                      )
+                    : [];
 
                 return (
                   <div
@@ -819,7 +827,8 @@ export function TasmeeReviewSidebar({
                           {flagCategory === "tashkeel" ? "تشكيل" : "تجويد"}
                         </span>
                       )}
-                      {flag.predictedUnits &&
+                      {unitPairs.length === 0 &&
+                        flag.predictedUnits &&
                         flag.predictedUnits.length > 0 && (
                           <span className="text-muted-foreground">
                             المسموع:{" "}
@@ -854,6 +863,16 @@ export function TasmeeReviewSidebar({
                         تجاهل / خطأ كاذب
                       </Button>
                     </div>
+                    {unitPairs.length > 0 && (
+                      <p className="w-full font-serif text-sm text-foreground">
+                        {unitPairs
+                          .map(
+                            (pair) =>
+                              `المتوقع: ${pair.expected} · المسموع: ${pair.heard}`,
+                          )
+                          .join(" | ")}
+                      </p>
+                    )}
                   </div>
                 );
               };
@@ -940,6 +959,7 @@ export function TasmeeReviewSidebar({
                         eventType: primaryFlag?.eventType,
                         expectedText:
                           primaryFlag?.expectedText ?? wordObj.textUthmani,
+                        expectedUnits: primaryFlag?.expectedUnits,
                         predictedText: primaryFlag?.predictedText,
                         predictedUnits: primaryFlag?.predictedUnits,
                         isUncertain: primaryFlag?.isUncertain,

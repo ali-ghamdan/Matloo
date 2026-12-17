@@ -55,6 +55,17 @@ describe("tasmee-explanation formatTasmeeFlagExplanation", () => {
     assert.equal(out.detailLine, "تفاوت في الحركة أو مقدار المد.");
   });
 
+  it("shows the expected and heard phoneme for a vowel substitution", () => {
+    const out = formatTasmeeFlagExplanation({
+      ruleClass: "vowel_sub",
+      expectedText: "رَ",
+      expectedUnits: [11, 31],
+      predictedUnits: [11, 33],
+    });
+    assert.equal(out.category, "tashkeel");
+    assert.equal(out.comparisonLine, "المتوقع: رَ · المسموع: رُ");
+  });
+
   it("warns about noise when uncertain or low SNR", () => {
     const uncertain = formatTasmeeFlagExplanation({
       ruleClass: "qalqalah",

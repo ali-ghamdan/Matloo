@@ -1,5 +1,8 @@
 import { toArabicNumbers } from "./arabic-numbers.ts";
-import { phonemeIdsToArabic } from "./tasmee-phoneme-arabic.ts";
+import {
+  diffExpectedHeardUnits,
+  phonemeIdsToArabic,
+} from "./tasmee-phoneme-arabic.ts";
 
 export type TasmeeFlagCategory = "hifz" | "tashkeel" | "tajweed";
 
@@ -71,6 +74,7 @@ export interface TasmeeFlagExplanationInput {
   readonly expectedText?: string | null;
   readonly predictedText?: string | null;
   readonly predictedUnits?: readonly number[];
+  readonly expectedUnits?: readonly number[];
   readonly isUncertain?: boolean;
   readonly snrDb?: number | null;
   readonly fullStatus?: string;
@@ -111,10 +115,18 @@ export function formatTasmeeFlagExplanation(
       ? phonemeIdsToArabic(input.predictedUnits).trim()
       : "";
   const heard = input.predictedText?.trim() || heardFromUnits;
+  const unitPairs =
+    input.expectedUnits && input.expectedUnits.length > 0
+      ? diffExpectedHeardUnits(input.expectedUnits, input.predictedUnits ?? [])
+      : [];
   const comparisonLine =
-    expected.length > 0 && heard.length > 0
-      ? `توقعنا: ${expected} — سُمع: ${heard}`
-      : null;
+    unitPairs.length > 0
+      ? unitPairs
+          .map((pair) => `المتوقع: ${pair.expected} · المسموع: ${pair.heard}`)
+          .join(" | ")
+      : expected.length > 0 && heard.length > 0
+        ? `توقعنا: ${expected} — سُمع: ${heard}`
+        : null;
 
   let detailLine: string;
   if (input.ruleClass === "skipped" || input.fullStatus === "skipped") {

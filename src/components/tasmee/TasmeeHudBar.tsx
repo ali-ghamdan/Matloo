@@ -228,6 +228,7 @@ export function TasmeeHudBar({
                   ruleClass: flag.ruleClass,
                   eventType: flag.eventType,
                   expectedText: flag.expectedText,
+                  expectedUnits: flag.expectedUnits,
                   predictedText: flag.predictedText,
                   predictedUnits: flag.predictedUnits,
                   isUncertain: flag.isUncertain,
