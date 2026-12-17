@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   PauseIcon,
   PlayIcon,
@@ -277,6 +278,7 @@ export function TasmeeReviewSidebar({
   const lastSyncedAyahKeyRef = useRef<string | null>(null);
   const lastPlaybackPublishRef = useRef<number>(0);
   const asideRef = useRef<HTMLElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     startX: number;
     startWidth: number;
@@ -318,7 +320,7 @@ export function TasmeeReviewSidebar({
         maxSidebarWidth(),
         Math.max(
           REVIEW_MIN_WIDTH,
-          drag.startWidth - (event.clientX - drag.startX),
+          drag.startWidth + (event.clientX - drag.startX),
         ),
       );
       drag.nextWidth = next;
@@ -355,7 +357,7 @@ export function TasmeeReviewSidebar({
         return;
       }
       event.preventDefault();
-      const delta = event.key === "ArrowLeft" ? 16 : -16;
+      const delta = event.key === "ArrowRight" ? 16 : -16;
       const next = Math.min(
         maxSidebarWidth(),
         Math.max(REVIEW_MIN_WIDTH, width + delta),
@@ -385,7 +387,21 @@ export function TasmeeReviewSidebar({
     x: number;
     y: number;
   } | null>(null);
-  const [ayahFilter, setAyahFilter] = useState<"all" | "flagged">("all");
+  const [ayahFilter, setAyahFilter] = useState<"all" | "flagged">("flagged");
+
+  useEffect(() => {
+    if (!selectedWord) {
+      return;
+    }
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const tooltip = tooltipRef.current;
+      if (tooltip && !tooltip.contains(event.target as Node)) {
+        setSelectedWord(null);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [selectedWord]);
 
   const flagsByWordKey = useMemo(() => {
     const map = new Map<string, TasmeeFlagItem[]>();
@@ -523,11 +539,18 @@ export function TasmeeReviewSidebar({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleClose();
+      if (e.key !== "Escape") {
+        return;
+      }
+      if (selectedWord) {
+        setSelectedWord(null);
+        return;
+      }
+      handleClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleClose]);
+  }, [handleClose, selectedWord]);
 
   useEffect(() => {
     if (!isPlaying) {
@@ -1093,15 +1116,28 @@ export function TasmeeReviewSidebar({
                         snrDb: primaryFlag?.snrDb,
                         fullStatus: wordObj.fullStatus,
                       });
-                      return (
+                      const isPinned = selectedWord !== null;
+                      const half = 144;
+                      const left = Math.min(
+                        Math.max(activeTip.x, half + 8),
+                        Math.max(half + 8, window.innerWidth - half - 8),
+                      );
+                      const top = Math.min(
+                        Math.max(8, activeTip.y + 28),
+                        Math.max(8, window.innerHeight - 320),
+                      );
+                      return createPortal(
                         <div
-                          role="dialog"
+                          ref={tooltipRef}
+                          dir="rtl"
+                          role={isPinned ? "dialog" : "tooltip"}
                           onClick={(e) => e.stopPropagation()}
-                          style={{
-                            left: `${Math.max(12, activeTip.x - 128)}px`,
-                            top: `${activeTip.y + 28}px`,
-                          }}
-                          className="absolute z-30 w-64 rounded-lg border border-border bg-popover p-2.5 text-xs text-popover-foreground shadow-lg"
+                          style={{ left, top }}
+                          className={`fixed z-[120] w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border bg-popover p-2.5 text-xs text-popover-foreground shadow-lg ${
+                            isPinned
+                              ? "pointer-events-auto"
+                              : "pointer-events-none"
+                          }`}
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2">
                             <span className="font-semibold">
@@ -1128,7 +1164,7 @@ export function TasmeeReviewSidebar({
                           </div>
                           <div className="space-y-1 text-muted-foreground">
                             {explanation.comparisonLine ? (
-                              <p className="font-serif text-sm leading-relaxed text-foreground">
+                              <p className="whitespace-normal break-words font-serif text-sm leading-relaxed text-foreground">
                                 {explanation.comparisonLine}
                               </p>
                             ) : (
@@ -1146,54 +1182,47 @@ export function TasmeeReviewSidebar({
                               </p>
                             )}
                           </div>
-                          <div className="mt-2 flex items-center justify-end gap-1.5">
-                            {summary.audioUrl &&
-                              wordObj.startMs !== undefined &&
-                              wordObj.endMs !== undefined && (
+                          {isPinned && (
+                            <div className="mt-2 flex items-center justify-end gap-1.5">
+                              {summary.audioUrl &&
+                                wordObj.startMs !== undefined &&
+                                wordObj.endMs !== undefined && (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="secondary"
+                                    onClick={() =>
+                                      playWordClip(
+                                        wordObj.startMs!,
+                                        wordObj.endMs!,
+                                      )
+                                    }
+                                  >
+                                    <PlayIcon className="size-3" />
+                                    <span>تشغيل</span>
+                                  </Button>
+                                )}
+                              {primaryFlag && (
                                 <Button
                                   type="button"
                                   size="xs"
-                                  variant="secondary"
-                                  onClick={() =>
-                                    playWordClip(
-                                      wordObj.startMs!,
-                                      wordObj.endMs!,
-                                    )
-                                  }
+                                  variant="ghost"
+                                  onClick={() => {
+                                    onDismissFlag(
+                                      primaryFlag.wordKey,
+                                      primaryFlag.ruleClass,
+                                    );
+                                    setSelectedWord(null);
+                                    setHoveredWord(null);
+                                  }}
                                 >
-                                  <PlayIcon className="size-3" />
-                                  <span>تشغيل</span>
+                                  تجاهل / خطأ كاذب
                                 </Button>
                               )}
-                            {summary.audioUrl && wordObj.startMs !== undefined && (
-                              <Button size="xs" variant="secondary" onClick={() => {
-                                const audio = audioRef.current;
-                                if (!audio || wordObj.startMs === undefined) return;
-                                audio.currentTime = wordObj.startMs / 1000;
-                                clipEndMsRef.current = null;
-                                void audio.play().catch(() => {});
-                                setIsPlaying(true);
-                              }}>تشغيل من هنا</Button>
-                            )}
-                            {primaryFlag && (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => {
-                                  onDismissFlag(
-                                    primaryFlag.wordKey,
-                                    primaryFlag.ruleClass,
-                                  );
-                                  setSelectedWord(null);
-                                  setHoveredWord(null);
-                                }}
-                              >
-                                تجاهل / خطأ كاذب
-                              </Button>
-                            )}
-                          </div>
-                        </div>
+                            </div>
+                          )}
+                        </div>,
+                        document.body,
                       );
                     })()}
                   </div>

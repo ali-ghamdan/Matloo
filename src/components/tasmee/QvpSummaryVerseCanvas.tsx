@@ -551,17 +551,34 @@ export function QvpSummaryVerseCanvas({
   }
 
   return (
-    <div ref={containerRef} className="relative w-full">
+    <div
+      ref={containerRef}
+      className="relative w-full"
+      onMouseLeave={() => onHoverFlagWord(null)}
+    >
       <canvas
         ref={canvasRef}
-        title="اضغط للانتقال إلى الآية في المصحف"
+        role="button"
+        tabIndex={0}
+        aria-label="الانتقال إلى الآية في المصحف"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onJumpToAyah({
+              surah: ayah.surah,
+              ayah: ayah.ayah,
+              page: ayah.page,
+            });
+          }
+        }}
         onMouseMove={(e) => {
           const hit = hitTestFlaggedWord(e.clientX, e.clientY);
           if (hit) {
             e.currentTarget.style.cursor = "pointer";
+            const rect = e.currentTarget.getBoundingClientRect();
             onHoverFlagWord(hit.wordKey, {
-              x: hit.x + hit.w / 2,
-              y: hit.y,
+              x: rect.left + hit.x + hit.w / 2,
+              y: rect.top + hit.y,
             });
           } else {
             e.currentTarget.style.cursor = "pointer";
@@ -573,9 +590,10 @@ export function QvpSummaryVerseCanvas({
           const hit = hitTestFlaggedWord(e.clientX, e.clientY);
           if (hit) {
             e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
             onSelectFlagWord(hit.wordKey, {
-              x: hit.x + hit.w / 2,
-              y: hit.y,
+              x: rect.left + hit.x + hit.w / 2,
+              y: rect.top + hit.y,
             });
           } else {
             onJumpToAyah({
