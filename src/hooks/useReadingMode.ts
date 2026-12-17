@@ -44,9 +44,14 @@ function computeReadingModeState(
   viewportWidth: number,
   viewportHeight: number,
   isFocusMode = false,
+  reservedWidth = 0,
 ): ReadingModeState {
   const mode: ReadingMode =
     viewportWidth >= TWO_PAGE_BREAKPOINT_PX ? "spread" : "single";
+  const availableWidth = Math.max(
+    1,
+    viewportWidth - Math.max(0, reservedWidth),
+  );
 
   const verticalChromePx = isFocusMode ? 96 : SPREAD_VERTICAL_CHROME_PX;
   const maxHeight = Math.max(
@@ -55,7 +60,7 @@ function computeReadingModeState(
   );
   const maxWidthPerPage = Math.max(
     SPREAD_MIN_WIDTH_PX,
-    Math.floor((viewportWidth - SPREAD_HORIZONTAL_CHROME_PX) / 2),
+    Math.floor((availableWidth - SPREAD_HORIZONTAL_CHROME_PX) / 2),
   );
   const heightFromWidth = Math.floor(maxWidthPerPage / MUSHAF_ASPECT_RATIO);
   const baseSpreadHeight = Math.min(maxHeight, heightFromWidth);
@@ -70,7 +75,10 @@ function computeReadingModeState(
   };
 }
 
-export function useReadingMode(isFocusMode = false): ReadingModeState {
+export function useReadingMode(
+  isFocusMode = false,
+  reservedWidth = 0,
+): ReadingModeState {
 
   const [viewport, setViewport] = useState(() => ({
     viewportWidth: window.innerWidth,
@@ -104,7 +112,13 @@ export function useReadingMode(isFocusMode = false): ReadingModeState {
         viewport.viewportWidth,
         viewport.viewportHeight,
         isFocusMode,
+        reservedWidth,
       ),
-    [viewport.viewportWidth, viewport.viewportHeight, isFocusMode],
+    [
+      viewport.viewportWidth,
+      viewport.viewportHeight,
+      isFocusMode,
+      reservedWidth,
+    ],
   );
 }

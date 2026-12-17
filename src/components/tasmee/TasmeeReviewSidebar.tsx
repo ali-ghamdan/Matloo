@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   PauseIcon,
   PlayIcon,
@@ -53,6 +61,9 @@ const PACE_LABELS_AR: Record<string, string> = {
   hadr: "حدر",
 };
 
+const REVIEW_MIN_WIDTH = 340;
+const REVIEW_MAX_WIDTH = 720;
+
 export interface TasmeeRetestMistakesPayload {
   readonly ayahs: readonly { surah: number; ayah: number; page: number }[];
   readonly wordKeys: readonly string[];
@@ -60,6 +71,8 @@ export interface TasmeeRetestMistakesPayload {
 
 export interface TasmeeReviewSidebarProps {
   summary: TasmeeSessionSummary | null;
+  width: number;
+  onWidthChange: (width: number) => void;
   onClose: () => void;
   onDismissFlag: (wordKey: string, ruleClass?: string) => void;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
@@ -247,6 +260,8 @@ function formatArabicDuration(seconds: number): string {
 
 export function TasmeeReviewSidebar({
   summary,
+  width,
+  onWidthChange,
   onClose,
   onDismissFlag,
   onJumpToAyah,
@@ -261,6 +276,101 @@ export function TasmeeReviewSidebar({
   const ayahCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const lastSyncedAyahKeyRef = useRef<string | null>(null);
   const lastPlaybackPublishRef = useRef<number>(0);
+  const asideRef = useRef<HTMLElement | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startWidth: number;
+    nextWidth: number;
+  } | null>(null);
+
+  const maxSidebarWidth = useCallback(() => {
+    return Math.min(
+      REVIEW_MAX_WIDTH,
+      Math.max(REVIEW_MIN_WIDTH, window.innerWidth - 520),
+    );
+  }, []);
+
+  const handleResizeStart = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      dragRef.current = {
+        startX: event.clientX,
+        startWidth: width,
+        nextWidth: width,
+      };
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+    },
+    [width],
+  );
+
+  const handleResizeMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag) {
+        return;
+      }
+      const next = Math.min(
+        maxSidebarWidth(),
+        Math.max(
+          REVIEW_MIN_WIDTH,
+          drag.startWidth - (event.clientX - drag.startX),
+        ),
+      );
+      drag.nextWidth = next;
+      if (asideRef.current) {
+        asideRef.current.style.width = `${next}px`;
+      }
+    },
+    [maxSidebarWidth],
+  );
+
+  const handleResizeEnd = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      if (!drag) {
+        return;
+      }
+      if (asideRef.current) {
+        asideRef.current.style.width = "";
+      }
+      onWidthChange(drag.nextWidth);
+    },
+    [onWidthChange],
+  );
+
+  const handleResizeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+        return;
+      }
+      event.preventDefault();
+      const delta = event.key === "ArrowLeft" ? 16 : -16;
+      const next = Math.min(
+        maxSidebarWidth(),
+        Math.max(REVIEW_MIN_WIDTH, width + delta),
+      );
+      onWidthChange(next);
+    },
+    [maxSidebarWidth, onWidthChange, width],
+  );
+
+  useEffect(() => {
+    return () => {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+  }, []);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
@@ -534,10 +644,27 @@ export function TasmeeReviewSidebar({
 
   return (
     <aside
+      ref={asideRef}
       dir="rtl"
       aria-label="مراجعة جلسة التسميع"
-      className="flex h-full w-[440px] max-w-[92vw] shrink-0 flex-col border-s border-border bg-card text-card-foreground"
+      style={{ width }}
+      className="relative flex h-full max-w-[92vw] shrink-0 flex-col border-s border-border bg-card text-card-foreground"
     >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="تغيير عرض لوحة المراجعة"
+        aria-valuenow={Math.round(width)}
+        aria-valuemin={REVIEW_MIN_WIDTH}
+        aria-valuemax={REVIEW_MAX_WIDTH}
+        tabIndex={0}
+        onPointerDown={handleResizeStart}
+        onPointerMove={handleResizeMove}
+        onPointerUp={handleResizeEnd}
+        onPointerCancel={handleResizeEnd}
+        onKeyDown={handleResizeKeyDown}
+        className="absolute inset-y-0 start-[-8px] z-20 w-2 cursor-col-resize touch-none rounded-full transition-colors hover:bg-primary/40 focus-visible:bg-primary/40 focus-visible:outline-none"
+      />
       <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border px-3 py-2.5">
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold">

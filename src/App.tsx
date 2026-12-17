@@ -117,13 +117,35 @@ async function writeTextToClipboard(text: string): Promise<void> {
   document.body.removeChild(textarea);
 }
 
+const REVIEW_SIDEBAR_WIDTH_KEY = "matloo_tasmee_review_width";
+const REVIEW_SIDEBAR_DEFAULT_WIDTH = 440;
+
+function readStoredReviewSidebarWidth(): number {
+  if (typeof window === "undefined") {
+    return REVIEW_SIDEBAR_DEFAULT_WIDTH;
+  }
+  const raw = Number(window.localStorage.getItem(REVIEW_SIDEBAR_WIDTH_KEY));
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return REVIEW_SIDEBAR_DEFAULT_WIDTH;
+  }
+  return Math.round(raw);
+}
+
 function App() {
   const display = useDisplaySettings();
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
   const [isFocusChromeVisible, setIsFocusChromeVisible] =
     useState<boolean>(false);
-  const { mode, spreadPageWidth, spreadPageHeight } =
-    useReadingMode(isFocusMode);
+  const [reviewSidebarWidth, setReviewSidebarWidth] = useState<number>(
+    readStoredReviewSidebarWidth,
+  );
+
+  useEffect(() => {
+    window.localStorage.setItem(
+      REVIEW_SIDEBAR_WIDTH_KEY,
+      String(reviewSidebarWidth),
+    );
+  }, [reviewSidebarWidth]);
   const [currentPage, setCurrentPage] = useState<number>(MUSHAF_MIN_PAGE);
   const [activeMushafId, setActiveMushafId] = useState<string>("hafs");
   const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
@@ -485,6 +507,11 @@ function App() {
   );
 
   const tasmee = useTasmeeSession(handleJumpToAyah);
+  const isReviewSidebarVisible = tasmee.summary !== null && !tasmee.isActive;
+  const { mode, spreadPageWidth, spreadPageHeight } = useReadingMode(
+    isFocusMode,
+    isReviewSidebarVisible ? reviewSidebarWidth : 0,
+  );
 
   const handleReviewVerseChange = useCallback(
     (target: AyahTeleportTarget) => {
@@ -1383,6 +1410,8 @@ function App() {
 
           <TasmeeReviewSidebar
             summary={tasmee.summary}
+            width={reviewSidebarWidth}
+            onWidthChange={setReviewSidebarWidth}
             onClose={tasmee.dismissSummary}
             onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
             onJumpToAyah={handleJumpToAyah}
