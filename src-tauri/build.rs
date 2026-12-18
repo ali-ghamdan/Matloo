@@ -6,6 +6,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_ARCH");
     println!("cargo:rerun-if-env-changed=QURANLAB_DESKTOP_KEY");
     println!("cargo:rerun-if-env-changed=QURANLAB_KEY");
+    println!("cargo:rerun-if-env-changed=QURANLAB_KEY_MOBILE");
     println!("cargo:rerun-if-env-changed=QURANLAB_APP_ID");
 
     if target_os == "linux" && target_arch == "x86_64" {

@@ -14,6 +14,18 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Release signing (optional, git-ignored): if keystore.properties exists next
+// to this file it must define storeFile, storePassword, keyAlias, keyPassword.
+// See scripts/setup-android-signing.sh and docs/DEVELOPMENT.md. Without it the
+// release build type stays unsigned and debug builds are unaffected.
+val androidKeystoreProperties = Properties().apply {
+    val propFile = file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseSigning = androidKeystoreProperties.getProperty("storeFile") != null
+
 android {
     compileSdk = 37
     namespace = "com.matloo.app"
@@ -24,6 +36,16 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(androidKeystoreProperties.getProperty("storeFile"))
+                storePassword = androidKeystoreProperties.getProperty("storePassword")
+                keyAlias = androidKeystoreProperties.getProperty("keyAlias")
+                keyPassword = androidKeystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,6 +61,13 @@ android {
             }
         }
         getByName("release") {
+            // Phones only (docs/MOBILE.md): drop emulator ABIs from release.
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                enable = true
             }

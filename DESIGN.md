@@ -57,6 +57,16 @@ Layout adapts automatically to desktop window width (no manual 1-page/2-page tog
   * *Bookmark Creation Rule:* Bookmarks are created first with a name and color in the Bookmarks tab, then applied via the context submenus.
 * **On-Page Bookmark Indicator:** Subtle translucent highlight tint behind bookmarked ayahs using the bookmark's assigned color.
 
+### 1.5 Mobile Chrome (Android)
+
+No desktop titlebar, drag regions, or window controls on Android. Dedicated one-handed chrome on the same tokens:
+
+* **Top bar (`48px`, `--sidebar`):** index toggle at the start, current surah name + page number, search toggle at the end; expanding search replaces the row below the bar.
+* **Bottom navigation (`56px`, fixed, `--sidebar`):** الفهرس · البحث · الفواصل · الصوت · الإعدادات (settings sheet: إذاعة ٢٤/٧, resources, Tasmee', about).
+* **Selection bar:** floats directly above the bottom nav while ayahs are selected (تحديد نطاق / نسخ / تفسير / تشغيل / مسح); the reading surface reserves space above it (`pb-40`, vs `pb-14` nav-only and `pb-56` with the audio HUD open) so no page content hides behind fixed bars.
+* **Audio HUD:** sits above the bottom nav, never under it.
+* **Safe areas:** `viewport-fit=cover` with the document shell reserving the fixed-bar heights at the bottom; top bar is in-flow (not fixed) so it never overlaps the Mushaf.
+
 ## 2. Color System — Warm Night Mushaf Paper (Dark Only)
 
 Every surface uses warm charcoal tones (avoiding harsh `#000000` / `#FFFFFF` halation) with four distinct elevation planes: **Desk** (`--background`), **Sidebar** (`--sidebar`), **Mushaf Leaf** (`--mushaf-page`), and **Floating Overlay** (`--popover`).

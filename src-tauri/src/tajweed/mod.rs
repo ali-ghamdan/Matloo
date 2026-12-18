@@ -272,8 +272,9 @@ fn clean_opt(value: Option<&str>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-fn parse_env_file_credentials(contents: &str) -> (Option<String>, Option<String>) {
+fn parse_env_file_credentials(contents: &str) -> (Option<String>, Option<String>, Option<String>) {
     let mut key: Option<String> = None;
+    let mut mobile_key: Option<String> = None;
     let mut app_id: Option<String> = None;
     for line in contents.lines() {
         let trimmed = line.trim();
@@ -288,14 +289,16 @@ fn parse_env_file_credentials(contents: &str) -> (Option<String>, Option<String>
             match k.trim() {
                 "QURANLAB_DESKTOP_KEY" => key = Some(val),
                 "QURANLAB_KEY" if key.is_none() => key = Some(val),
+                "QURANLAB_KEY_MOBILE" if mobile_key.is_none() => mobile_key = Some(val),
                 "QURANLAB_APP_ID" if app_id.is_none() => app_id = Some(val),
                 _ => {}
             }
         }
     }
-    (key, app_id)
+    (key, mobile_key, app_id)
 }
 
+#[allow(dead_code)] // exercised by unit tests; production uses resolve_credentials_from_ex
 fn resolve_credentials_from(
     runtime_desktop_key: Option<&str>,
     runtime_key: Option<&str>,
@@ -305,11 +308,50 @@ fn resolve_credentials_from(
     build_key: Option<&str>,
     build_app_id: Option<&str>,
 ) -> Option<(String, String)> {
-    let (file_key, file_app_id) = file_contents
-        .map(parse_env_file_credentials)
-        .unwrap_or((None, None));
+    resolve_credentials_from_ex(
+        runtime_desktop_key,
+        runtime_key,
+        None,
+        runtime_app_id,
+        file_contents,
+        build_desktop_key,
+        build_key,
+        None,
+        build_app_id,
+        false,
+    )
+}
 
-    let key = clean_opt(runtime_desktop_key)
+#[allow(clippy::too_many_arguments)]
+fn resolve_credentials_from_ex(
+    runtime_desktop_key: Option<&str>,
+    runtime_key: Option<&str>,
+    runtime_mobile_key: Option<&str>,
+    runtime_app_id: Option<&str>,
+    file_contents: Option<&str>,
+    build_desktop_key: Option<&str>,
+    build_key: Option<&str>,
+    build_mobile_key: Option<&str>,
+    build_app_id: Option<&str>,
+    prefer_mobile: bool,
+) -> Option<(String, String)> {
+    let (file_key, file_mobile_key, file_app_id) = file_contents
+        .map(parse_env_file_credentials)
+        .unwrap_or((None, None, None));
+
+    // Android: mobile key (runtime, file, build-time) wins; generic/desktop
+    // chain is only a fallback. Desktop (`prefer_mobile == false`) ignores
+    // mobile keys entirely, keeping its precedence unchanged.
+    let mobile_key = if prefer_mobile {
+        clean_opt(runtime_mobile_key)
+            .or(file_mobile_key)
+            .or_else(|| clean_opt(build_mobile_key))
+    } else {
+        None
+    };
+
+    let key = mobile_key
+        .or_else(|| clean_opt(runtime_desktop_key))
         .or_else(|| clean_opt(runtime_key))
         .or(file_key)
         .or_else(|| clean_opt(build_desktop_key))
@@ -326,6 +368,7 @@ fn resolve_credentials_from(
 fn resolve_credentials() -> Option<(String, String)> {
     let runtime_desktop_key = std::env::var("QURANLAB_DESKTOP_KEY").ok();
     let runtime_key = std::env::var("QURANLAB_KEY").ok();
+    let runtime_mobile_key = std::env::var("QURANLAB_KEY_MOBILE").ok();
     let runtime_app_id = std::env::var("QURANLAB_APP_ID").ok();
 
     let file_contents = [
@@ -335,14 +378,17 @@ fn resolve_credentials() -> Option<(String, String)> {
     .into_iter()
     .find_map(|candidate| fs::read_to_string(candidate).ok());
 
-    resolve_credentials_from(
+    resolve_credentials_from_ex(
         runtime_desktop_key.as_deref(),
         runtime_key.as_deref(),
+        runtime_mobile_key.as_deref(),
         runtime_app_id.as_deref(),
         file_contents.as_deref(),
         option_env!("QURANLAB_DESKTOP_KEY"),
         option_env!("QURANLAB_KEY"),
+        option_env!("QURANLAB_KEY_MOBILE"),
         option_env!("QURANLAB_APP_ID"),
+        cfg!(target_os = "android"),
     )
 }
 
@@ -1424,6 +1470,116 @@ mod tests {
     }
 
     #[test]
+    fn android_prefers_runtime_mobile_over_all() {
+        let resolved = resolve_credentials_from_ex(
+            Some("qlk_runtime_desktop"),
+            Some("qlk_runtime"),
+            Some("qlk_runtime_mobile"),
+            None,
+            Some("QURANLAB_KEY=qlk_file\nQURANLAB_KEY_MOBILE=qlk_file_mobile\n"),
+            Some("qlk_build_desktop"),
+            Some("qlk_build"),
+            Some("qlk_build_mobile"),
+            None,
+            true,
+        );
+        assert_eq!(resolved.map(|(k, _)| k), Some("qlk_runtime_mobile".to_string()));
+    }
+
+    #[test]
+    fn android_prefers_file_mobile_over_build_and_generic() {
+        let resolved = resolve_credentials_from_ex(
+            Some("qlk_runtime_desktop"),
+            Some("qlk_runtime"),
+            None,
+            None,
+            Some("QURANLAB_KEY=qlk_file\nQURANLAB_KEY_MOBILE=qlk_file_mobile\n"),
+            Some("qlk_build_desktop"),
+            Some("qlk_build"),
+            Some("qlk_build_mobile"),
+            None,
+            true,
+        );
+        assert_eq!(resolved.map(|(k, _)| k), Some("qlk_file_mobile".to_string()));
+    }
+
+    #[test]
+    fn android_prefers_build_mobile_over_runtime_generic() {
+        let resolved = resolve_credentials_from_ex(
+            Some("qlk_runtime_desktop"),
+            Some("qlk_runtime"),
+            None,
+            None,
+            Some("QURANLAB_KEY=qlk_file\n"),
+            None,
+            None,
+            Some("qlk_build_mobile"),
+            None,
+            true,
+        );
+        assert_eq!(resolved.map(|(k, _)| k), Some("qlk_build_mobile".to_string()));
+    }
+
+    #[test]
+    fn android_falls_back_to_generic_when_no_mobile_key() {
+        let resolved = resolve_credentials_from_ex(
+            None,
+            Some("qlk_runtime"),
+            None,
+            None,
+            Some("QURANLAB_KEY=qlk_file\n"),
+            Some("qlk_build_desktop"),
+            Some("qlk_build"),
+            None,
+            None,
+            true,
+        );
+        assert_eq!(resolved.map(|(k, _)| k), Some("qlk_runtime".to_string()));
+    }
+
+    #[test]
+    fn desktop_ignores_mobile_key() {
+        // prefer_mobile=false: mobile sources never consulted, even when present.
+        let resolved = resolve_credentials_from_ex(
+            None,
+            None,
+            Some("qlk_runtime_mobile"),
+            None,
+            Some("QURANLAB_KEY=qlk_file\nQURANLAB_KEY_MOBILE=qlk_file_mobile\n"),
+            None,
+            None,
+            Some("qlk_build_mobile"),
+            None,
+            false,
+        );
+        assert_eq!(resolved.map(|(k, _)| k), Some("qlk_file".to_string()));
+        // And mobile-only sources resolve to nothing on desktop.
+        let resolved = resolve_credentials_from_ex(
+            None,
+            None,
+            Some("qlk_runtime_mobile"),
+            None,
+            Some("QURANLAB_KEY_MOBILE=qlk_file_mobile\n"),
+            None,
+            None,
+            Some("qlk_build_mobile"),
+            None,
+            false,
+        );
+        assert_eq!(resolved, None);
+    }
+
+    #[test]
+    fn parse_env_file_captures_mobile_key_separately() {
+        let (key, mobile, app_id) = parse_env_file_credentials(
+            "QURANLAB_KEY=qlk_file\nQURANLAB_KEY_MOBILE=qlk_file_mobile\nQURANLAB_APP_ID=com.matloo.file\n",
+        );
+        assert_eq!(key.as_deref(), Some("qlk_file"));
+        assert_eq!(mobile.as_deref(), Some("qlk_file_mobile"));
+        assert_eq!(app_id.as_deref(), Some("com.matloo.file"));
+    }
+
+    #[test]
     fn resample_16k_is_identity() {
         let input = vec![0.1_f32, -0.2, 0.3, -0.4];
         assert_eq!(resample_linear_to_16k(&input, 16_000), input);
@@ -1687,7 +1843,7 @@ mod android_backend {
                 structured_error(
                     "invalid_key",
                     "مفتاح Quran Lab غير مُعدّ",
-                    Some("أضف QURANLAB_KEY في ملف .env.quranlab.".to_string()),
+                    Some("أضف QURANLAB_KEY_MOBILE في ملف .env.quranlab.".to_string()),
                     None,
                 )
             })?;

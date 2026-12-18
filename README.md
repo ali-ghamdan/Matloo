@@ -26,7 +26,7 @@
 | **آيات / Quran Companion / Zekr** | للتفاسير، أو الترجمات، أو الروايات، أو التلاوات. | تسميع ذكي محلي (إخفاء، أخطاء، مواضع ضعيفة) ومصحف حفص متجهي. |
 | **Quran.com / PDF** | للتصفح السريع في المتصفح. | مساحة SQLite مدمجة (`~103 ميجابايت` أصول + `3 ميجابايت` نص) بلا شبكة. |
 
-**خارج النطاق:** حفص فقط؛ دون تفاسير أو ترجمات أو صوتيات أو تكبير يدوي أو هواتف.
+**خارج النطاق:** حفص فقط؛ دون تفاسير أو ترجمات أو تكبير يدوي أو iOS. (بناء Android متاح من المصدر — انظر «البناء من المصدر».)
 
 ---
 
@@ -68,6 +68,8 @@ pnpm lint && pnpm test && pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml   # يجتاز 22 اختباراً في Rust
 pnpm tauri dev
 ```
+
+**Android:** يتطلب JDK 21 وAndroid SDK platform 37.0 وNDK 27.1، ومفتاح `QURANLAB_KEY_MOBILE`؛ الأوامر الكاملة (بناء APK وتثبيته وتوقيع الإصدار) في [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md#5-android)، وخطة الجوال وحالته في [`docs/MOBILE.md`](./docs/MOBILE.md).
 
 ---
 

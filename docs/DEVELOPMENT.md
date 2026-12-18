@@ -81,6 +81,7 @@ cp .env.quranlab.example .env.quranlab
 | Variable | Used By | Notes |
 | :--- | :--- | :--- |
 | `QURANLAB_KEY` | Native `tajweedformer-c` (`src-tauri/src/tajweed/mod.rs`) | Required key for Windows and Linux (`x86_64`) native backend (`QURANLAB_DESKTOP_KEY` is also accepted as an override). |
+| `QURANLAB_KEY_MOBILE` | Android Tasmee plugin (mobile `apps`-type key for `com.matloo.app`) | Required on Android; preferred over `QURANLAB_KEY` there (runtime env → `.env.quranlab` → build-time). Desktop keys are refused on Android with `key_type_mismatch`. |
 | `QURANLAB_KEY_WEB` | Web npm package `@quran-lab/tajweedformer` (`vite.config.ts`) | Required key for the TajweedFormer Web SDK (used on macOS and web). |
 | `QURANLAB_APP_ID` | Both | Optional override; native backend defaults to `com.matloo.app`. |
 
@@ -111,3 +112,42 @@ pnpm tauri build
 ```
 
 For Linux/Windows `x86_64` release bundles that package the `src-tauri/vendor/` dynamic libraries, pass the platform overlay config (`--config src-tauri/tauri.linux.x86_64.conf.json` or `--config src-tauri/tauri.windows.x86_64.conf.json`) as in [`.github/workflows/release.yml`](../.github/workflows/release.yml).
+
+---
+
+## 5. Android
+
+Toolchain (verified locally; see also [`docs/MOBILE.md`](./MOBILE.md)):
+
+| Tool | Version |
+| :--- | :--- |
+| JDK (Temurin) | 21 (`JAVA_HOME` must point at it; AGP rejects newer JDKs) |
+| Android SDK platform | 37.0 (`platforms;android-37.0`, `compileSdk 37`) |
+| Android NDK | 27.1.12297006 (`NDK_HOME`) |
+| Gradle (wrapper in `src-tauri/gen/android`) | 9.9.2 |
+| Rust targets | `aarch64-linux-android`, `armv7-linux-androideabi` |
+
+```bash
+export JAVA_HOME=/home/<user>/.local/jdks/current   # JDK 21 Temurin
+export ANDROID_HOME=/home/<user>/Android/sdk
+export NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+rustup target add aarch64-linux-android armv7-linux-androideabi
+
+# Android needs the mobile (apps-type) key, and the app id baked into the
+# build must be the Android applicationId — a QURANLAB_APP_ID meant for
+# other surfaces causes `app_not_allowed` from the Quran Lab server.
+set -a; . ./.env.quranlab; set +a
+export QURANLAB_APP_ID=com.matloo.app
+
+# Debug APK (installable on a phone/emulator)
+pnpm tauri android build --debug --target aarch64 --apk
+adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+
+# Release APK + AAB (phones only: arm64-v8a + armeabi-v7a ABI filters)
+pnpm tauri android build --target aarch64 armv7 --apk --aab
+```
+
+Release builds block cleartext traffic except local offline audio: `res/xml/network_security_config.xml` permits cleartext only for `matloo-audio.localhost` (and `localhost`). Debug builds keep the scoped config but also set `usesCleartextTraffic=true` via the Gradle placeholder.
+
+**Signing:** release signing is read from the git-ignored `src-tauri/gen/android/app/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) when present; without it the release build type is unsigned. Generate a local keystore with `./scripts/setup-android-signing.sh` (requires `ANDROID_KEYSTORE_PASSWORD`). Never commit a keystore or `keystore.properties` (`*.jks`, `*.keystore`, `keystore.properties` are git-ignored). CI (`.github/workflows/android.yml`) builds a debug APK on every run and, only when the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_ALIAS` secrets exist (plus optional `ANDROID_KEY_PASSWORD`), decodes the keystore, writes `keystore.properties`, and builds signed release APK/AAB artifacts. The mobile key is supplied to CI as the `QURANLAB_KEY_MOBILE` secret and baked at build time via `option_env!`; it is never committed or logged.
