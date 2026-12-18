@@ -1,6 +1,6 @@
 # Matloo Mobile (Android) — Implementation Plan
 
-**Status:** Waves 1–5 done: Android scaffold, safe-area shell, touch selection, and WebView audio/radio on a physical arm64 device. Tasmee plugin and release/CI pending.
+**Status:** Waves 1–6 done: Android scaffold, safe-area shell, touch selection, WebView audio/radio, and the Tasmee backend foundation (trait + Android plugin: model/storage/prefetch/diagnose/remove) on a physical arm64 device. Model download blocked on an `apps`-type Quran Lab key (the baked desktop key is refused with `key_type_mismatch`); session capture/chunks are Wave 7. Release/CI pending.
 
 **Target:** Android first (API 26+), iOS later on the same abstractions
 **Scope:** full feature parity, including local AI Tasmee'
@@ -132,7 +132,9 @@ Gate: recitation audio plays, radio and download manager work, tafsir opens.
 
 ### Phase 4 — Tasmee adapter and Android plugin
 
-1. Extract `TasmeeBackend` trait from `NativeTajweedManager` (`src-tauri/src/tajweed/mod.rs`); keep `DesktopC` behavior byte-identical.
+**Status:** Wave 6 done (foundation) — `TasmeeBackend` trait extracted (`DesktopC` FFI unchanged, 65 Rust tests pass), `plugins/tauri-plugin-tasmee-android` wraps `ai.quranlab:tajweedformer:4.1.2` with lazy per-process client and commands `openModel`/`storage`/`prefetch`/`diagnose`/`removeModels`/`referenceUnits`/`referenceAyahPrefixes`; Rust resolves credentials (`resolve_credentials`, hoisted from the desktop module) and forwards key/appId/appVersion/storage at call time. Verified on `R38M603GWRK`: `native_tajweed_is_supported=true`, `is_configured=true`, `storage` works, `diagnose` returns SDK 4.1.2 JSON, Android session methods return the Wave 7 unsupported error. Model open is blocked: the baked `QURANLAB_KEY` is a desktop key and the server refuses Android with `server_rejected` / `key_type_mismatch` — an `apps`-type key for `com.matloo.app` is needed (no key created or worked around). Reference word arrays are reconstructed from `TajweedReference.words()` offsets (`wordOfUnit` is SDK-internal); if `words()` is unavailable the command errors `reference_unavailable` instead of returning wrong data (unverified on device until the model opens). Wave 7: session capture, `tasmee:chunk`/`tasmee:download-progress` events from Kotlin (`Plugin.trigger` available), finish/cancel/reportRecited.
+
+1. Extract `TasmeeBackend` trait from `NativeTajweedManager` (`src-tauri/src/tajweed/mod.rs`); keep `DesktopC` behavior byte-identical. — done (Wave 6)
 2. Create `plugins/tauri-plugin-tasmee-android`; register in `lib.rs` with `register_android_plugin`; add Gradle dependency `ai.quranlab:tajweedformer:4.1.2` (Maven Central).
 3. `AndroidJvm` manager implementing the trait through `PluginHandle::run_mobile_plugin`.
 4. Kotlin emits `tasmee:chunk` and `tasmee:download-progress` with the existing payload shapes; Rust manager exposes `is_supported() = true` on Android when the plugin is present.

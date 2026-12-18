@@ -5,14 +5,17 @@
 pub mod ffi;
 
 use std::collections::HashMap;
+use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
+#[cfg(target_os = "android")]
+use tauri::Manager;
 
 use crate::error::AppError;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeTajweedError {
     pub code: String,
@@ -22,7 +25,7 @@ pub struct NativeTajweedError {
     pub needs: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeStorageSummary {
     pub has_cached_model: bool,
@@ -39,7 +42,7 @@ pub struct NativeDownloadProgress {
     pub percent: u8,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeModelInfo {
     pub id: String,
@@ -51,7 +54,7 @@ pub struct NativeModelInfo {
     pub has_reference: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeReferenceUnits {
     pub ids: Vec<i32>,
@@ -59,7 +62,7 @@ pub struct NativeReferenceUnits {
     pub n_words: i32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeAyahPrefix {
     pub surah: i32,
@@ -124,6 +127,241 @@ pub struct NativeRecitedOutcomeInput {
     pub rules: Vec<String>,
 }
 
+
+pub trait TasmeeBackend: Send + Sync {
+    fn is_supported(&self) -> bool;
+    fn is_configured(&self) -> bool;
+    fn storage_summary(&self) -> Result<NativeStorageSummary, AppError>;
+    fn prefetch(&self, app: &AppHandle) -> Result<(), AppError>;
+    fn open_model(&self) -> Result<NativeModelInfo, AppError>;
+    fn reference_units(&self, surah: i32, ayah: i32) -> Result<NativeReferenceUnits, AppError>;
+    fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError>;
+    fn remove_models(&self) -> Result<(), AppError>;
+    fn diagnose(&self) -> Result<String, AppError>;
+    fn start_session(
+        &self,
+        app: &AppHandle,
+        context: Option<String>,
+        heads: Option<String>,
+    ) -> Result<(), AppError>;
+    fn finish_session(&self) -> Result<NativeFinishResult, AppError>;
+    fn cancel_session(&self) -> Result<(), AppError>;
+    fn report_recited(
+        &self,
+        surah: i32,
+        ayah_from: i32,
+        ayah_to: i32,
+        outcome: Option<NativeRecitedOutcomeInput>,
+    ) -> Result<(), AppError>;
+}
+
+pub struct NativeTajweedManager {
+    backend: Box<dyn TasmeeBackend>,
+}
+
+impl NativeTajweedManager {
+    pub fn new(app: &AppHandle, storage_dir: PathBuf) -> Self {
+        Self {
+            backend: pick_backend(app, storage_dir),
+        }
+    }
+
+    pub fn is_supported(&self) -> bool {
+        self.backend.is_supported()
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.backend.is_configured()
+    }
+
+    pub fn storage_summary(&self) -> Result<NativeStorageSummary, AppError> {
+        self.backend.storage_summary()
+    }
+
+    pub fn prefetch(&self, app: &AppHandle) -> Result<(), AppError> {
+        self.backend.prefetch(app)
+    }
+
+    pub fn open_model(&self) -> Result<NativeModelInfo, AppError> {
+        self.backend.open_model()
+    }
+
+    pub fn reference_units(&self, surah: i32, ayah: i32) -> Result<NativeReferenceUnits, AppError> {
+        self.backend.reference_units(surah, ayah)
+    }
+
+    pub fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
+        self.backend.reference_ayah_prefixes()
+    }
+
+    pub fn remove_models(&self) -> Result<(), AppError> {
+        self.backend.remove_models()
+    }
+
+    pub fn diagnose(&self) -> Result<String, AppError> {
+        self.backend.diagnose()
+    }
+
+    pub fn start_session(
+        &self,
+        app: &AppHandle,
+        context: Option<String>,
+        heads: Option<String>,
+    ) -> Result<(), AppError> {
+        self.backend.start_session(app, context, heads)
+    }
+
+    pub fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
+        self.backend.finish_session()
+    }
+
+    pub fn cancel_session(&self) -> Result<(), AppError> {
+        self.backend.cancel_session()
+    }
+
+    pub fn report_recited(
+        &self,
+        surah: i32,
+        ayah_from: i32,
+        ayah_to: i32,
+        outcome: Option<NativeRecitedOutcomeInput>,
+    ) -> Result<(), AppError> {
+        self.backend.report_recited(surah, ayah_from, ayah_to, outcome)
+    }
+}
+
+fn pick_backend(app: &AppHandle, storage_dir: PathBuf) -> Box<dyn TasmeeBackend> {
+    #[cfg(target_os = "android")]
+    {
+        if let Some(state) = app.try_state::<tauri_plugin_tasmee_android::TasmeeAndroid>() {
+            return Box::new(android_backend::AndroidBackend::new(
+                (*state).clone(),
+                storage_dir,
+            ));
+        }
+        return Box::new(stub_backend::UnsupportedBackend);
+    }
+    #[cfg(all(
+        not(target_os = "android"),
+        any(
+            all(target_os = "linux", target_arch = "x86_64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )
+    ))]
+    {
+        let _ = app;
+        return Box::new(native_backend::DesktopC::new(storage_dir));
+    }
+    #[cfg(all(
+        not(target_os = "android"),
+        not(any(
+            all(target_os = "linux", target_arch = "x86_64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))
+    ))]
+    {
+        let _ = (app, storage_dir);
+        return Box::new(stub_backend::UnsupportedBackend);
+    }
+}
+
+fn clean_opt(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn parse_env_file_credentials(contents: &str) -> (Option<String>, Option<String>) {
+    let mut key: Option<String> = None;
+    let mut app_id: Option<String> = None;
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let val = v.trim().trim_matches('"').trim_matches('\'').trim().to_string();
+            if val.is_empty() {
+                continue;
+            }
+            match k.trim() {
+                "QURANLAB_DESKTOP_KEY" => key = Some(val),
+                "QURANLAB_KEY" if key.is_none() => key = Some(val),
+                "QURANLAB_APP_ID" if app_id.is_none() => app_id = Some(val),
+                _ => {}
+            }
+        }
+    }
+    (key, app_id)
+}
+
+fn resolve_credentials_from(
+    runtime_desktop_key: Option<&str>,
+    runtime_key: Option<&str>,
+    runtime_app_id: Option<&str>,
+    file_contents: Option<&str>,
+    build_desktop_key: Option<&str>,
+    build_key: Option<&str>,
+    build_app_id: Option<&str>,
+) -> Option<(String, String)> {
+    let (file_key, file_app_id) = file_contents
+        .map(parse_env_file_credentials)
+        .unwrap_or((None, None));
+
+    let key = clean_opt(runtime_desktop_key)
+        .or_else(|| clean_opt(runtime_key))
+        .or(file_key)
+        .or_else(|| clean_opt(build_desktop_key))
+        .or_else(|| clean_opt(build_key))?;
+
+    let app_id = clean_opt(runtime_app_id)
+        .or(file_app_id)
+        .or_else(|| clean_opt(build_app_id))
+        .unwrap_or_else(|| "com.matloo.app".to_string());
+
+    Some((key, app_id))
+}
+
+fn resolve_credentials() -> Option<(String, String)> {
+    let runtime_desktop_key = std::env::var("QURANLAB_DESKTOP_KEY").ok();
+    let runtime_key = std::env::var("QURANLAB_KEY").ok();
+    let runtime_app_id = std::env::var("QURANLAB_APP_ID").ok();
+
+    let file_contents = [
+        PathBuf::from(".env.quranlab"),
+        PathBuf::from("../.env.quranlab"),
+    ]
+    .into_iter()
+    .find_map(|candidate| fs::read_to_string(candidate).ok());
+
+    resolve_credentials_from(
+        runtime_desktop_key.as_deref(),
+        runtime_key.as_deref(),
+        runtime_app_id.as_deref(),
+        file_contents.as_deref(),
+        option_env!("QURANLAB_DESKTOP_KEY"),
+        option_env!("QURANLAB_KEY"),
+        option_env!("QURANLAB_APP_ID"),
+    )
+}
+
+fn structured_error(
+    code: &str,
+    message: impl Into<String>,
+    fix: Option<String>,
+    needs: Option<String>,
+) -> AppError {
+    let payload = NativeTajweedError {
+        code: code.to_string(),
+        message: message.into(),
+        fix,
+        docs: None,
+        needs,
+    };
+    AppError::Validation(serde_json::to_string(&payload).unwrap_or_else(|_| code.to_string()))
+}
+
 #[cfg(any(
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "windows", target_arch = "x86_64")
@@ -175,11 +413,11 @@ struct InnerState {
     active_session: Option<ActiveSessionState>,
 }
 
-pub struct NativeTajweedManager {
+pub struct DesktopC {
     inner: Mutex<InnerState>,
 }
 
-impl NativeTajweedManager {
+impl DesktopC {
     pub fn new(storage_dir: PathBuf) -> Self {
         Self {
             inner: Mutex::new(InnerState {
@@ -190,16 +428,18 @@ impl NativeTajweedManager {
             }),
         }
     }
+}
 
-    pub fn is_supported(&self) -> bool {
+impl super::TasmeeBackend for DesktopC {
+    fn is_supported(&self) -> bool {
         true
     }
 
-    pub fn is_configured(&self) -> bool {
+    fn is_configured(&self) -> bool {
         resolve_credentials().is_some()
     }
 
-    pub fn storage_summary(&self) -> Result<NativeStorageSummary, AppError> {
+    fn storage_summary(&self) -> Result<NativeStorageSummary, AppError> {
         let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
         let client = ensure_client(&mut guard)?;
         let raw = unsafe { ffi::tf_client_storage_json(client) };
@@ -232,7 +472,7 @@ impl NativeTajweedManager {
         })
     }
 
-    pub fn prefetch(&self, app: &AppHandle) -> Result<(), AppError> {
+    fn prefetch(&self, app: &AppHandle) -> Result<(), AppError> {
         let client_ptr = {
             let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
             ensure_client(&mut guard)? as usize
@@ -283,7 +523,7 @@ impl NativeTajweedManager {
         Ok(())
     }
 
-    pub fn open_model(&self) -> Result<NativeModelInfo, AppError> {
+    fn open_model(&self) -> Result<NativeModelInfo, AppError> {
         let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
         let client = ensure_client(&mut guard)?;
         if guard.model.is_none() {
@@ -338,7 +578,7 @@ impl NativeTajweedManager {
         })
     }
 
-    pub fn reference_units(&self, surah: i32, ayah: i32) -> Result<NativeReferenceUnits, AppError> {
+    fn reference_units(&self, surah: i32, ayah: i32) -> Result<NativeReferenceUnits, AppError> {
         let guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
         let model = guard
             .model
@@ -382,7 +622,7 @@ impl NativeTajweedManager {
         })
     }
 
-    pub fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
+    fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
         let guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
         let model = guard
             .model
@@ -439,7 +679,7 @@ impl NativeTajweedManager {
         Ok(prefixes)
     }
 
-    pub fn remove_models(&self) -> Result<(), AppError> {
+    fn remove_models(&self) -> Result<(), AppError> {
         let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
         if let Some(m) = guard.model.take() {
             unsafe { ffi::tf_model_close(m.0) };
@@ -452,7 +692,7 @@ impl NativeTajweedManager {
         Ok(())
     }
 
-    pub fn diagnose(&self) -> Result<String, AppError> {
+    fn diagnose(&self) -> Result<String, AppError> {
         let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
         let client = ensure_client(&mut guard)?;
         let raw = unsafe { ffi::tf_client_diagnose_json(client) };
@@ -462,7 +702,7 @@ impl NativeTajweedManager {
         Ok(cstr_to_string(raw))
     }
 
-    pub fn start_session(
+    fn start_session(
         &self,
         app: &AppHandle,
         context: Option<String>,
@@ -696,7 +936,7 @@ impl NativeTajweedManager {
         Ok(())
     }
 
-    pub fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
+    fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
         let mut active = {
             let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
             guard.active_session.take().ok_or_else(|| {
@@ -778,7 +1018,7 @@ impl NativeTajweedManager {
         })
     }
 
-    pub fn cancel_session(&self) -> Result<(), AppError> {
+    fn cancel_session(&self) -> Result<(), AppError> {
         let active = {
             let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
             guard.active_session.take()
@@ -797,7 +1037,7 @@ impl NativeTajweedManager {
         Ok(())
     }
 
-    pub fn report_recited(
+    fn report_recited(
         &self,
         surah: i32,
         ayah_from: i32,
@@ -842,7 +1082,7 @@ impl NativeTajweedManager {
     }
 }
 
-impl Drop for NativeTajweedManager {
+impl Drop for DesktopC {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.inner.lock() {
             if let Some(mut active) = guard.active_session.take() {
@@ -906,108 +1146,11 @@ fn ensure_client(guard: &mut InnerState) -> Result<*mut ffi::TfClient, AppError>
     Ok(client)
 }
 
-fn clean_opt(value: Option<&str>) -> Option<String> {
-    value
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-}
-
-fn parse_env_file_credentials(contents: &str) -> (Option<String>, Option<String>) {
-    let mut key: Option<String> = None;
-    let mut app_id: Option<String> = None;
-    for line in contents.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if let Some((k, v)) = trimmed.split_once('=') {
-            let val = v.trim().trim_matches('"').trim_matches('\'').trim().to_string();
-            if val.is_empty() {
-                continue;
-            }
-            match k.trim() {
-                "QURANLAB_DESKTOP_KEY" => key = Some(val),
-                "QURANLAB_KEY" if key.is_none() => key = Some(val),
-                "QURANLAB_APP_ID" if app_id.is_none() => app_id = Some(val),
-                _ => {}
-            }
-        }
-    }
-    (key, app_id)
-}
-
-fn resolve_credentials_from(
-    runtime_desktop_key: Option<&str>,
-    runtime_key: Option<&str>,
-    runtime_app_id: Option<&str>,
-    file_contents: Option<&str>,
-    build_desktop_key: Option<&str>,
-    build_key: Option<&str>,
-    build_app_id: Option<&str>,
-) -> Option<(String, String)> {
-    let (file_key, file_app_id) = file_contents
-        .map(parse_env_file_credentials)
-        .unwrap_or((None, None));
-
-    let key = clean_opt(runtime_desktop_key)
-        .or_else(|| clean_opt(runtime_key))
-        .or(file_key)
-        .or_else(|| clean_opt(build_desktop_key))
-        .or_else(|| clean_opt(build_key))?;
-
-    let app_id = clean_opt(runtime_app_id)
-        .or(file_app_id)
-        .or_else(|| clean_opt(build_app_id))
-        .unwrap_or_else(|| "com.matloo.app".to_string());
-
-    Some((key, app_id))
-}
-
-fn resolve_credentials() -> Option<(String, String)> {
-    let runtime_desktop_key = std::env::var("QURANLAB_DESKTOP_KEY").ok();
-    let runtime_key = std::env::var("QURANLAB_KEY").ok();
-    let runtime_app_id = std::env::var("QURANLAB_APP_ID").ok();
-
-    let file_contents = [
-        PathBuf::from(".env.quranlab"),
-        PathBuf::from("../.env.quranlab"),
-    ]
-    .into_iter()
-    .find_map(|candidate| fs::read_to_string(candidate).ok());
-
-    resolve_credentials_from(
-        runtime_desktop_key.as_deref(),
-        runtime_key.as_deref(),
-        runtime_app_id.as_deref(),
-        file_contents.as_deref(),
-        option_env!("QURANLAB_DESKTOP_KEY"),
-        option_env!("QURANLAB_KEY"),
-        option_env!("QURANLAB_APP_ID"),
-    )
-}
-
 fn cstr_to_string(ptr: *const c_char) -> String {
     if ptr.is_null() {
         return String::new();
     }
     unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
-}
-
-fn structured_error(
-    code: &str,
-    message: impl Into<String>,
-    fix: Option<String>,
-    needs: Option<String>,
-) -> AppError {
-    let payload = NativeTajweedError {
-        code: code.to_string(),
-        message: message.into(),
-        fix,
-        docs: None,
-        needs,
-    };
-    AppError::Validation(serde_json::to_string(&payload).unwrap_or_else(|_| code.to_string()))
 }
 
 fn last_ffi_error(fallback_code: &str) -> AppError {
@@ -1354,12 +1497,6 @@ mod tests {
 }
 }
 
-#[cfg(any(
-    all(target_os = "linux", target_arch = "x86_64"),
-    all(target_os = "windows", target_arch = "x86_64")
-))]
-pub use native_backend::NativeTajweedManager;
-
 #[cfg(not(any(
     all(target_os = "linux", target_arch = "x86_64"),
     all(target_os = "windows", target_arch = "x86_64")
@@ -1367,40 +1504,38 @@ pub use native_backend::NativeTajweedManager;
 mod stub_backend {
     use super::*;
 
-    pub struct NativeTajweedManager;
+    pub struct UnsupportedBackend;
 
-    impl NativeTajweedManager {
-        pub fn new(_storage_dir: PathBuf) -> Self {
-            Self
-        }
-
-        pub fn is_supported(&self) -> bool {
-            false
-        }
-
-        pub fn is_configured(&self) -> bool {
-            false
-        }
-
+    impl UnsupportedBackend {
         fn unsupported() -> AppError {
             AppError::Validation(
                 "native tajweedformer-c backend is not available on this platform".into(),
             )
         }
+    }
 
-        pub fn storage_summary(&self) -> Result<NativeStorageSummary, AppError> {
+    impl super::TasmeeBackend for UnsupportedBackend {
+        fn is_supported(&self) -> bool {
+            false
+        }
+
+        fn is_configured(&self) -> bool {
+            false
+        }
+
+        fn storage_summary(&self) -> Result<NativeStorageSummary, AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn prefetch(&self, _app: &AppHandle) -> Result<(), AppError> {
+        fn prefetch(&self, _app: &AppHandle) -> Result<(), AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn open_model(&self) -> Result<NativeModelInfo, AppError> {
+        fn open_model(&self) -> Result<NativeModelInfo, AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn reference_units(
+        fn reference_units(
             &self,
             _surah: i32,
             _ayah: i32,
@@ -1408,19 +1543,19 @@ mod stub_backend {
             Err(Self::unsupported())
         }
 
-        pub fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
+        fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn remove_models(&self) -> Result<(), AppError> {
+        fn remove_models(&self) -> Result<(), AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn diagnose(&self) -> Result<String, AppError> {
+        fn diagnose(&self) -> Result<String, AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn start_session(
+        fn start_session(
             &self,
             _app: &AppHandle,
             _context: Option<String>,
@@ -1429,15 +1564,15 @@ mod stub_backend {
             Err(Self::unsupported())
         }
 
-        pub fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
+        fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn cancel_session(&self) -> Result<(), AppError> {
+        fn cancel_session(&self) -> Result<(), AppError> {
             Err(Self::unsupported())
         }
 
-        pub fn report_recited(
+        fn report_recited(
             &self,
             _surah: i32,
             _ayah_from: i32,
@@ -1449,8 +1584,200 @@ mod stub_backend {
     }
 }
 
-#[cfg(not(any(
-    all(target_os = "linux", target_arch = "x86_64"),
-    all(target_os = "windows", target_arch = "x86_64")
-)))]
-pub use stub_backend::NativeTajweedManager;
+
+#[cfg(target_os = "android")]
+mod android_backend {
+    use serde::de::DeserializeOwned;
+    use serde::Serialize;
+    use tauri::plugin::mobile::PluginInvokeError;
+
+    use super::*;
+
+    pub struct AndroidBackend {
+        handle: tauri_plugin_tasmee_android::TasmeeAndroid,
+        storage_dir: PathBuf,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ClientArgs {
+        key: String,
+        app_id: String,
+        app_version: String,
+        storage_path: String,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ReferenceArgs {
+        key: String,
+        app_id: String,
+        app_version: String,
+        storage_path: String,
+        surah: i32,
+        ayah: i32,
+    }
+
+    #[derive(Deserialize)]
+    struct DiagnoseResponse {
+        json: String,
+    }
+
+    #[derive(Deserialize)]
+    struct PrefixesResponse {
+        items: Vec<NativeAyahPrefix>,
+    }
+
+    impl AndroidBackend {
+        pub fn new(
+            handle: tauri_plugin_tasmee_android::TasmeeAndroid,
+            storage_dir: PathBuf,
+        ) -> Self {
+            Self { handle, storage_dir }
+        }
+
+        fn client_args(&self) -> Result<ClientArgs, AppError> {
+            let (key, app_id) = resolve_credentials().ok_or_else(|| {
+                structured_error(
+                    "invalid_key",
+                    "مفتاح Quran Lab غير مُعدّ",
+                    Some("أضف QURANLAB_KEY في ملف .env.quranlab.".to_string()),
+                    None,
+                )
+            })?;
+            Ok(ClientArgs {
+                key,
+                app_id,
+                app_version: env!("CARGO_PKG_VERSION").to_string(),
+                storage_path: self.storage_dir.to_string_lossy().into_owned(),
+            })
+        }
+
+        fn run<T: DeserializeOwned>(
+            &self,
+            command: &str,
+            payload: impl Serialize,
+        ) -> Result<T, AppError> {
+            self.handle
+                .run(command, payload)
+                .map_err(plugin_error)
+        }
+
+        fn session_unsupported() -> AppError {
+            structured_error(
+                "session_unsupported",
+                "التسميع على أندرويد سيتوفر في تحديث لاحق",
+                None,
+                None,
+            )
+        }
+    }
+
+    fn plugin_error(error: PluginInvokeError) -> AppError {
+        match error {
+            PluginInvokeError::InvokeRejected(rejected) => {
+                if let Some(message) = &rejected.message {
+                    if let Ok(parsed) = serde_json::from_str::<NativeTajweedError>(message) {
+                        return AppError::Validation(
+                            serde_json::to_string(&parsed).unwrap_or_else(|_| message.clone()),
+                        );
+                    }
+                }
+                structured_error(
+                    rejected.code.as_deref().unwrap_or("plugin_error"),
+                    rejected
+                        .message
+                        .unwrap_or_else(|| "حدث خطأ في محرك التسميع المحلي".to_string()),
+                    None,
+                    None,
+                )
+            }
+            other => AppError::Validation(other.to_string()),
+        }
+    }
+
+    impl TasmeeBackend for AndroidBackend {
+        fn is_supported(&self) -> bool {
+            true
+        }
+
+        fn is_configured(&self) -> bool {
+            resolve_credentials().is_some()
+        }
+
+        fn storage_summary(&self) -> Result<NativeStorageSummary, AppError> {
+            self.run("storage", self.client_args()?)
+        }
+
+        fn prefetch(&self, _app: &AppHandle) -> Result<(), AppError> {
+            self.run::<serde_json::Value>("prefetch", self.client_args()?)?;
+            Ok(())
+        }
+
+        fn open_model(&self) -> Result<NativeModelInfo, AppError> {
+            self.run("openModel", self.client_args()?)
+        }
+
+        fn reference_units(
+            &self,
+            surah: i32,
+            ayah: i32,
+        ) -> Result<NativeReferenceUnits, AppError> {
+            let base = self.client_args()?;
+            self.run(
+                "referenceUnits",
+                ReferenceArgs {
+                    key: base.key,
+                    app_id: base.app_id,
+                    app_version: base.app_version,
+                    storage_path: base.storage_path,
+                    surah,
+                    ayah,
+                },
+            )
+        }
+
+        fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
+            let response: PrefixesResponse =
+                self.run("referenceAyahPrefixes", self.client_args()?)?;
+            Ok(response.items)
+        }
+
+        fn remove_models(&self) -> Result<(), AppError> {
+            self.run::<serde_json::Value>("removeModels", self.client_args()?)?;
+            Ok(())
+        }
+
+        fn diagnose(&self) -> Result<String, AppError> {
+            let response: DiagnoseResponse = self.run("diagnose", self.client_args()?)?;
+            Ok(response.json)
+        }
+
+        fn start_session(
+            &self,
+            _app: &AppHandle,
+            _context: Option<String>,
+            _heads: Option<String>,
+        ) -> Result<(), AppError> {
+            Err(Self::session_unsupported())
+        }
+
+        fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
+            Err(Self::session_unsupported())
+        }
+
+        fn cancel_session(&self) -> Result<(), AppError> {
+            Err(Self::session_unsupported())
+        }
+
+        fn report_recited(
+            &self,
+            _surah: i32,
+            _ayah_from: i32,
+            _ayah_to: i32,
+            _outcome: Option<NativeRecitedOutcomeInput>,
+        ) -> Result<(), AppError> {
+            Err(Self::session_unsupported())
+        }
+    }
+}

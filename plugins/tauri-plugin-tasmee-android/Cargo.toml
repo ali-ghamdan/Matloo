@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-tasmee-android"
+version = "0.1.0"
+description = "Android bridge to the Quran Lab TajweedFormer SDK (ai.quranlab:tajweedformer) for Matloo Tasmee'"
+edition = "2024"
+license-file = "../../LICENSE"
+build = "build.rs"
+links = "tauri-plugin-tasmee-android"
+
+[dependencies]
+tauri = { version = "2.13.0" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

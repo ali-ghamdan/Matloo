@@ -1,0 +1,210 @@
+package com.matloo.tasmee
+
+import ai.quranlab.tajweedformer.TajweedError
+import android.app.Activity
+import app.tauri.Logger
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+@InvokeArg
+class ClientArgs {
+  var key: String? = null
+  var appId: String? = null
+  var appVersion: String? = null
+  var storagePath: String? = null
+}
+
+@InvokeArg
+class ReferenceArgs {
+  var key: String? = null
+  var appId: String? = null
+  var appVersion: String? = null
+  var storagePath: String? = null
+  var surah: Int = 0
+  var ayah: Int = 0
+}
+
+@TauriPlugin
+class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
+  private val engine = TasmeeEngine(activity.applicationContext)
+  private val scope = CoroutineScope(Dispatchers.IO)
+
+  @Command
+  fun openModel(invoke: Invoke) {
+    scope.launch {
+      try {
+        val data = engine.openModel(invoke.parseArgs(ClientArgs::class.java).toParams())
+        val result = JSObject()
+        result.put("id", data.id)
+        result.put("version", data.version)
+        result.put("build", data.build)
+        result.put("infoJson", data.infoJson)
+        data.calibrationJson?.let { result.put("calibrationJson", it) }
+        data.calibrationSha256?.let { result.put("calibrationSha256", it) }
+        result.put("hasReference", data.hasReference)
+        invoke.resolve(result)
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun storage(invoke: Invoke) {
+    scope.launch {
+      try {
+        val data = engine.storage(invoke.parseArgs(ClientArgs::class.java).toParams())
+        val result = JSObject()
+        result.put("hasCachedModel", data.hasCachedModel)
+        result.put("totalBytes", data.totalBytes)
+        data.modelVersion?.let { result.put("modelVersion", it) }
+        data.modelBuild?.let { result.put("modelBuild", it) }
+        invoke.resolve(result)
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun prefetch(invoke: Invoke) {
+    scope.launch {
+      try {
+        val params = invoke.parseArgs(ClientArgs::class.java).toParams()
+        engine.prefetch(params) { done, total ->
+          val payload = JSObject()
+          payload.put("bytesDone", done)
+          payload.put("bytesTotal", total)
+          val percent = if (total > 0) ((done * 100) / total).coerceIn(0, 100).toInt() else 0
+          payload.put("percent", percent)
+          trigger("tasmee:download-progress", payload)
+        }
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun diagnose(invoke: Invoke) {
+    scope.launch {
+      try {
+        val json = engine.diagnose(invoke.parseArgs(ClientArgs::class.java).toParams())
+        val result = JSObject()
+        result.put("json", json)
+        invoke.resolve(result)
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun removeModels(invoke: Invoke) {
+    scope.launch {
+      try {
+        engine.removeModels(invoke.parseArgs(ClientArgs::class.java).toParams())
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun referenceUnits(invoke: Invoke) {
+    scope.launch {
+      try {
+        val args = invoke.parseArgs(ReferenceArgs::class.java)
+        val data = engine.referenceUnits(args.toParams(), args.surah, args.ayah)
+        val result = JSObject()
+        result.put("ids", intArrayToJson(data.ids))
+        result.put("word", intArrayToJson(data.word))
+        result.put("nWords", data.nWords)
+        invoke.resolve(result)
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun referenceAyahPrefixes(invoke: Invoke) {
+    scope.launch {
+      try {
+        val data = engine.referenceAyahPrefixes(invoke.parseArgs(ClientArgs::class.java).toParams())
+        val items = JSONArray()
+        for (prefix in data) {
+          val item = JSONObject()
+          item.put("surah", prefix.surah)
+          item.put("ayah", prefix.ayah)
+          item.put("ids", JSONArray(prefix.ids))
+          item.put("word", JSONArray(prefix.word))
+          items.put(item)
+        }
+        val result = JSObject()
+        result.put("items", items)
+        invoke.resolve(result)
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  private fun ClientArgs.toParams(): ClientParams = ClientParams(
+    key = key ?: "",
+    appId = appId,
+    appVersion = appVersion,
+    storagePath = storagePath,
+  )
+
+  private fun ReferenceArgs.toParams(): ClientParams = ClientParams(
+    key = key ?: "",
+    appId = appId,
+    appVersion = appVersion,
+    storagePath = storagePath,
+  )
+
+  private fun intArrayToJson(values: IntArray): JSONArray {
+    val array = JSONArray()
+    for (value in values) array.put(value)
+    return array
+  }
+
+  private fun rejectWith(invoke: Invoke, e: Throwable) {
+    val payload = JSONObject()
+    val code: String
+    when (e) {
+      is TajweedError -> {
+        code = e.code
+        payload.put("code", e.code)
+        payload.put("message", e.message ?: e.code)
+        payload.put("fix", e.fix?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+        payload.put("docs", e.docs?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+        payload.put("needs", e.errorCause?.needs ?: JSONObject.NULL)
+      }
+      is EngineError -> {
+        code = e.code
+        payload.put("code", e.code)
+        payload.put("message", e.message ?: e.code)
+      }
+      else -> {
+        code = "plugin_error"
+        payload.put("code", code)
+        payload.put("message", e.message ?: e.javaClass.simpleName)
+      }
+    }
+    Logger.error("tasmee plugin error [$code]: ${e.message}")
+    invoke.reject(payload.toString(), code)
+  }
+}

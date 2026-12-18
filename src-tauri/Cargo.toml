@@ -25,6 +25,7 @@ tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
+tauri-plugin-tasmee-android = { path = "../plugins/tauri-plugin-tasmee-android" }
 rusqlite = { version = "0.42", features = ["bundled"] }
 thiserror = "2.0"
 base64 = "0.22"

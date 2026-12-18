@@ -66,6 +66,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_tasmee_android::init())
         .setup(|app| {
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -90,6 +91,7 @@ pub fn run() {
             app.manage(media_controls::MediaControlsState::default());
             app.manage(audio_stream::AudioStreamState::default());
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
+                app.handle(),
                 app_data_dir.join("tajweedformer"),
             )));
 
