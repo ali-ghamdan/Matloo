@@ -1,6 +1,6 @@
 # Matloo Mobile (Android) — Implementation Plan
 
-**Status:** Waves 1–8 done: Android scaffold, safe-area shell, touch selection, WebView audio/radio, the Tasmee backend (trait + Android plugin: model/storage/prefetch/diagnose/remove, and session streaming/finish/cancel/report via `tauri::ipc::Channel` → `tasmee:chunk`/`tasmee:download-progress` events), mobile-key support, release hardening, CI, and docs. Verified on physical arm64 `R38M603GWRK` with the mobile (`apps`-type) key: `open_model` succeeds (model v4.0.0, 74,673,420 bytes cached), `diagnose` reports key accepted / config fresh / model verified, `reference_units(1,1)` returns ids+word arrays, and a real microphone session starts and cancels cleanly (silence; no FATAL in logcat, app alive after). Release signing has not been exercised (no keystore in repo or CI secrets yet); see §3 Phase 5 residuals.
+**Status:** Waves 1–8 done: Android scaffold, safe-area shell, touch selection, WebView audio/radio, the Tasmee backend (trait + Android plugin: model/storage/prefetch/diagnose/remove, and session streaming/finish/cancel/report via `tauri::ipc::Channel` → `tasmee:chunk`/`tasmee:download-progress` events), mobile-key support, release hardening, CI, and docs. Verified on physical arm64 `R38M603GWRK` with the mobile (`apps`-type) key: `open_model` succeeds (model v4.0.0, 74,673,420 bytes cached), `diagnose` reports key accepted / config fresh / model verified, `reference_units(1,1)` returns ids+word arrays, and a real microphone session starts and cancels cleanly (silence; no FATAL in logcat, app alive after). Residual cleanup: Android hardware BACK dismisses open dialogs/sidebar/selection/context menu and backgrounds at root; HUD offline download works end-to-end and plays locally in airplane mode; unsigned release APK manifest verified (networkSecurityConfig, minSdk 26, targetSdk 37, arm64-v8a/armeabi-v7a). Release signing has not been exercised (no keystore in repo or CI secrets yet); see §3 Phase 5 residuals.
 
 **Target:** Android first (API 26+), iOS later on the same abstractions
 **Scope:** full feature parity, including local AI Tasmee'
@@ -114,14 +114,14 @@ Gate: app boots on Android without native-feature crashes; page restore, bookmar
    - safe-area padding, no drag regions, no window controls, no updater banner.
 3. `index.html`: `viewport-fit=cover`; CSS `overscroll-behavior: none`, tap-highlight removal, touch-action tuning.
 4. Mushaf sizing: `useReadingMode` mobile branch → single page fit to viewport width (`min(viewportWidth - 24, 552)`), continuous vertical scroll. Desktop keeps locked 100%.
-5. Touch interaction in `MushafPageCanvas`: done — tap = select, long-press (450ms, cancelled on move >10px/up/cancel/leave, skipped during Tasmee overlay or multi-touch) = synthetic `contextmenu` at the touch point, with the following click suppressed so it cannot overwrite the context selection; `MobileSelectionBar` replaces `Shift+Click` on Android (range mode via تحديد نطاق, reset after the range tap or on clear; a mobile range tap does not auto-open the context menu). Residual: Android BACK exits the app instead of dismissing the context menu (pre-existing shell behaviour); clipboard contents after نسخ and the تشغيل button were not verified end-to-end on device (audio/clipboard verification belongs to Phase 3).
+5. Touch interaction in `MushafPageCanvas`: done — tap = select, long-press (450ms, cancelled on move >10px/up/cancel/leave, skipped during Tasmee overlay or multi-touch) = synthetic `contextmenu` at the touch point, with the following click suppressed so it cannot overwrite the context selection; `MobileSelectionBar` replaces `Shift+Click` on Android (range mode via تحديد نطاق, reset after the range tap or on clear; a mobile range tap does not auto-open the context menu). Android hardware BACK now dismisses the topmost UI surface (dialogs, sidebar, mobile selection/range bar, context menu) and backgrounds the app at root (verified on `R38M603GWRK`: no FATAL, process alive). Residual: clipboard contents after نسخ were not verified end-to-end on device.
 6. Hide keyboard shortcuts/Kbd hints, focus mode, tray-related UI on mobile.
 
 Gate: usable on 360×800 and 390×844; no horizontal scroll; scrolling at 60fps; ayah menu reachable one-handed.
 
 ### Phase 3 — Audio, radio, resources, tafsir
 
-**Status:** Wave 5 done — remote recitation playback and offline surah playback through `http://matloo-audio.localhost/...` verified on the phone (play, pause, seek/next, local Range serving); radio toggles from mobile settings; the audio HUD now sits above the bottom nav. Resource/tafsir dialogs open on mobile. Background playback and Android MediaSession remain out of v1.
+**Status:** Wave 5 done — remote recitation playback and offline surah playback through `http://matloo-audio.localhost/...` verified on the phone (play, pause, seek/next, local Range serving); radio toggles from mobile settings; the audio HUD now sits above the bottom nav. Resource/tafsir dialogs open on mobile. Background playback and Android MediaSession remain out of v1. Residual cleanup verified on device: trusted click on the HUD surah download button enters the disabled/spinner state, completes, hides the button, writes the offline file, resolves an `http://matloo-audio.localhost/...` URL, and plays locally in airplane mode.
 
 1. Verify playback through `matloo-audio.localhost` (Range support already implemented server-side).
 2. Downloads (resources, recitations, tafsir) use `reqwest` in Rust — works on Android; verify storage paths and progress events.
@@ -149,10 +149,11 @@ Gate: a full Tasmee session on a physical Android device produces the same UI fe
 
 Remaining residuals:
 
-- Release signing not exercised: no keystore committed (by design) and no CI signing secrets present yet; the signed release path in CI is presence-gated and untested end-to-end.
+- Release signing still not exercised: no keystore committed (by design) and no CI signing secrets present yet; the signed release path in CI is presence-gated and untested end-to-end. Unsigned release build and manifest were verified: `pnpm tauri android build --target aarch64 --apk` produced `app-universal-release-unsigned.apk` (apksigner: does not verify, expected without keystore) with `networkSecurityConfig`, `usesCleartextTraffic=false`, minSdk 26, targetSdk 37, and ABIs `arm64-v8a`/`armeabi-v7a` only; it was not installed to avoid overwriting debug app state.
 - Session verification used silence after `pm grant RECORD_AUDIO`; no recitation audio was captured or scored on device, and `finish`/`reportRecited` were not exercised with real speech.
 - CI workflow has not run on GitHub yet (not triggered from this environment).
 - Pre-existing host Clippy failures (`-D warnings`) in untouched files (`src/lib.rs`, `src/commands/audio.rs`, `src/audio_cache.rs`, resample helper) — `cargo check`/`cargo test` pass.
+- Clipboard contents after نسخ not verified on device.
 
 Play data-safety notes (for the store form; plain text):
 

@@ -29,6 +29,7 @@ import {
   type SelectedAyah,
 } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { useAndroidBackHandler } from "@/lib/androidBack";
 import type { BookmarkWithItems } from "@/lib/ipc";
 
 export interface AyahContextMenuProps {
@@ -79,6 +80,12 @@ export function AyahContextMenu({
 }: AyahContextMenuProps) {
   const [open, setOpen] = useState(false);
   const allowOpenRef = useRef(false);
+
+  useAndroidBackHandler(open, () => {
+    allowOpenRef.current = false;
+    setOpen(false);
+    return true;
+  });
 
   const singleBookmarks = useMemo(
     () => bookmarks.filter((bookmark) => bookmark.type === "single"),

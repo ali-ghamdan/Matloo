@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { SURAHS } from "@/data/quran-metadata";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { useAndroidBackHandler } from "@/lib/androidBack";
 import type { VerseSearchResult } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
@@ -72,6 +73,15 @@ export function MobileChrome({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const searchRowRef = useRef<HTMLDivElement | null>(null);
+
+  useAndroidBackHandler(isSettingsOpen, () => {
+    setIsSettingsOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isSearchOpen, () => {
+    setIsSearchOpen(false);
+    return true;
+  });
 
   const surahName =
     SURAHS.find((surah) => surah.number === activePageSurah)?.nameAr ??

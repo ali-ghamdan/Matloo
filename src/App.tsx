@@ -91,6 +91,10 @@ import {
 import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
 import type { ActivePlaybackPosition } from "@/lib/tasmee-review-playback";
 import { isAndroidRuntime } from "@/lib/platform";
+import {
+  installAndroidBackBridge,
+  useAndroidBackHandler,
+} from "@/lib/androidBack";
 
 const SAVE_DEBOUNCE_MS = 200;
 
@@ -136,6 +140,12 @@ function readStoredReviewSidebarWidth(): number {
 
 function App() {
   const isAndroid = isAndroidRuntime();
+  useEffect(() => {
+    if (!isAndroid) {
+      return;
+    }
+    return installAndroidBackBridge();
+  }, [isAndroid]);
   const display = useDisplaySettings();
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
   const [isFocusChromeVisible, setIsFocusChromeVisible] =
@@ -744,6 +754,56 @@ function App() {
     setIsSidebarOpen(false);
   }, []);
 
+  // Android hardware BACK dismisses the topmost open surface (LIFO by open time).
+  useAndroidBackHandler(isAboutOpen, () => {
+    setIsAboutOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isResourcesOpen, () => {
+    setIsResourcesOpen(false);
+    void refreshInstalledMushafs();
+    return true;
+  });
+  useAndroidBackHandler(isTafsirOpen, () => {
+    setIsTafsirOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isQiraatInspectorOpen, () => {
+    setIsQiraatInspectorOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isTasmeeModelOpen, () => {
+    setIsTasmeeModelOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isTasmeeSetupOpen, () => {
+    setIsTasmeeSetupOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isReciterPickerOpen, () => {
+    setIsReciterPickerOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(imageExportAyahs !== null, () => {
+    setImageExportAyahs(null);
+    return true;
+  });
+  useAndroidBackHandler(mutualExclusionPrompt !== null, () => {
+    setMutualExclusionPrompt(null);
+    return true;
+  });
+  useAndroidBackHandler(tasmee.summary !== null && !tasmee.isActive, () => {
+    tasmee.dismissSummary();
+    return true;
+  });
+  useAndroidBackHandler(isSidebarOpen, () => {
+    handleCloseSidebar();
+    return true;
+  });
+  useAndroidBackHandler(isMobileRangeSelecting || selectedAyahs.length > 0, () => {
+    handleClearSelection();
+    return true;
+  });
 
   const handleOpenTafsirForAyahs = useCallback((ayahs: readonly SelectedAyah[]) => {
     if (ayahs.length === 0) {
