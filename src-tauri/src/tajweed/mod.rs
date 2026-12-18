@@ -103,7 +103,7 @@ pub struct NativeChunkPayload {
     pub decoded: NativeDecodedPayload,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeHeadPayload {
     pub frames: i32,
@@ -112,7 +112,7 @@ pub struct NativeHeadPayload {
     pub data_base64: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeFinishResult {
     pub heads: HashMap<String, NativeHeadPayload>,
@@ -1587,15 +1587,20 @@ mod stub_backend {
 
 #[cfg(target_os = "android")]
 mod android_backend {
+    use std::sync::Mutex;
+
     use serde::de::DeserializeOwned;
     use serde::Serialize;
+    use tauri::ipc::{Channel, InvokeResponseBody};
     use tauri::plugin::mobile::PluginInvokeError;
+    use tauri::Emitter;
 
     use super::*;
 
     pub struct AndroidBackend {
         handle: tauri_plugin_tasmee_android::TasmeeAndroid,
         storage_dir: PathBuf,
+        session_channel: Mutex<Option<Channel<serde_json::Value>>>,
     }
 
     #[derive(Serialize)]
@@ -1618,6 +1623,43 @@ mod android_backend {
         ayah: i32,
     }
 
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PrefetchArgs {
+        #[serde(flatten)]
+        base: ClientArgs,
+        on_progress: Channel<serde_json::Value>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SessionArgs {
+        #[serde(flatten)]
+        base: ClientArgs,
+        context: Option<String>,
+        heads: Option<String>,
+        on_chunk: Channel<serde_json::Value>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct OutcomeArgs {
+        correct: bool,
+        mistakes: i32,
+        rules: Vec<String>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ReportArgs {
+        #[serde(flatten)]
+        base: ClientArgs,
+        surah: i32,
+        ayah_from: i32,
+        ayah_to: i32,
+        outcome: Option<OutcomeArgs>,
+    }
+
     #[derive(Deserialize)]
     struct DiagnoseResponse {
         json: String,
@@ -1633,7 +1675,11 @@ mod android_backend {
             handle: tauri_plugin_tasmee_android::TasmeeAndroid,
             storage_dir: PathBuf,
         ) -> Self {
-            Self { handle, storage_dir }
+            Self {
+                handle,
+                storage_dir,
+                session_channel: Mutex::new(None),
+            }
         }
 
         fn client_args(&self) -> Result<ClientArgs, AppError> {
@@ -1653,6 +1699,18 @@ mod android_backend {
             })
         }
 
+        /// Client args without requiring credentials, for session lifecycle
+        /// calls that must stay safe no-ops when no session exists.
+        fn client_args_lenient(&self) -> ClientArgs {
+            let (key, app_id) = resolve_credentials().unwrap_or_default();
+            ClientArgs {
+                key,
+                app_id,
+                app_version: env!("CARGO_PKG_VERSION").to_string(),
+                storage_path: self.storage_dir.to_string_lossy().into_owned(),
+            }
+        }
+
         fn run<T: DeserializeOwned>(
             &self,
             command: &str,
@@ -1663,14 +1721,22 @@ mod android_backend {
                 .map_err(plugin_error)
         }
 
-        fn session_unsupported() -> AppError {
-            structured_error(
-                "session_unsupported",
-                "التسميع على أندرويد سيتوفر في تحديث لاحق",
-                None,
-                None,
-            )
+        fn clear_session_channel(&self) {
+            if let Ok(mut guard) = self.session_channel.lock() {
+                *guard = None;
+            }
         }
+    }
+
+    fn forwarding_channel(app: AppHandle, event: &'static str) -> Channel<serde_json::Value> {
+        Channel::new(move |body: InvokeResponseBody| {
+            if let InvokeResponseBody::Json(json) = body {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) {
+                    let _ = app.emit(event, value);
+                }
+            }
+            Ok(())
+        })
     }
 
     fn plugin_error(error: PluginInvokeError) -> AppError {
@@ -1709,8 +1775,15 @@ mod android_backend {
             self.run("storage", self.client_args()?)
         }
 
-        fn prefetch(&self, _app: &AppHandle) -> Result<(), AppError> {
-            self.run::<serde_json::Value>("prefetch", self.client_args()?)?;
+        fn prefetch(&self, app: &AppHandle) -> Result<(), AppError> {
+            let channel = forwarding_channel(app.clone(), "tasmee:download-progress");
+            self.run::<serde_json::Value>(
+                "prefetch",
+                PrefetchArgs {
+                    base: self.client_args()?,
+                    on_progress: channel,
+                },
+            )?;
             Ok(())
         }
 
@@ -1755,29 +1828,68 @@ mod android_backend {
 
         fn start_session(
             &self,
-            _app: &AppHandle,
-            _context: Option<String>,
-            _heads: Option<String>,
+            app: &AppHandle,
+            context: Option<String>,
+            heads: Option<String>,
         ) -> Result<(), AppError> {
-            Err(Self::session_unsupported())
+            let channel = forwarding_channel(app.clone(), "tasmee:chunk");
+            if let Ok(mut guard) = self.session_channel.lock() {
+                *guard = Some(channel.clone());
+            }
+            let result = self.run::<serde_json::Value>(
+                "startSession",
+                SessionArgs {
+                    base: self.client_args()?,
+                    context,
+                    heads,
+                    on_chunk: channel,
+                },
+            );
+            if result.is_err() {
+                self.clear_session_channel();
+                return result.map(|_| ());
+            }
+            Ok(())
         }
 
         fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
-            Err(Self::session_unsupported())
+            let result: Result<NativeFinishResult, AppError> =
+                self.run("finishSession", self.client_args_lenient());
+            self.clear_session_channel();
+            result
         }
 
         fn cancel_session(&self) -> Result<(), AppError> {
-            Err(Self::session_unsupported())
+            let result = self.run::<serde_json::Value>(
+                "cancelSession",
+                self.client_args_lenient(),
+            );
+            self.clear_session_channel();
+            result.map(|_| ())
         }
 
         fn report_recited(
             &self,
-            _surah: i32,
-            _ayah_from: i32,
-            _ayah_to: i32,
-            _outcome: Option<NativeRecitedOutcomeInput>,
+            surah: i32,
+            ayah_from: i32,
+            ayah_to: i32,
+            outcome: Option<NativeRecitedOutcomeInput>,
         ) -> Result<(), AppError> {
-            Err(Self::session_unsupported())
+            self.run::<serde_json::Value>(
+                "reportRecited",
+                ReportArgs {
+                    base: self.client_args_lenient(),
+                    surah,
+                    ayah_from,
+                    ayah_to,
+                    outcome: outcome.map(|o| OutcomeArgs {
+                        correct: o.correct,
+                        mistakes: o.mistakes,
+                        rules: o.rules,
+                    }),
+                },
+            )?;
+            Ok(())
         }
     }
 }

@@ -6,6 +6,7 @@ import app.tauri.Logger
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
@@ -31,6 +32,45 @@ class ReferenceArgs {
   var storagePath: String? = null
   var surah: Int = 0
   var ayah: Int = 0
+}
+
+@InvokeArg
+class PrefetchArgs {
+  var key: String? = null
+  var appId: String? = null
+  var appVersion: String? = null
+  var storagePath: String? = null
+  var onProgress: Channel? = null
+}
+
+@InvokeArg
+class SessionArgs {
+  var key: String? = null
+  var appId: String? = null
+  var appVersion: String? = null
+  var storagePath: String? = null
+  var context: String? = null
+  var heads: String? = null
+  var onChunk: Channel? = null
+}
+
+@InvokeArg
+class OutcomeArgs {
+  var correct: Boolean = false
+  var mistakes: Int = 0
+  var rules: List<String>? = null
+}
+
+@InvokeArg
+class ReportArgs {
+  var key: String? = null
+  var appId: String? = null
+  var appVersion: String? = null
+  var storagePath: String? = null
+  var surah: Int = 0
+  var ayahFrom: Int = 0
+  var ayahTo: Int = 0
+  var outcome: OutcomeArgs? = null
 }
 
 @TauriPlugin
@@ -79,15 +119,93 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
   fun prefetch(invoke: Invoke) {
     scope.launch {
       try {
-        val params = invoke.parseArgs(ClientArgs::class.java).toParams()
+        val args = invoke.parseArgs(PrefetchArgs::class.java)
+        val params = args.toParams()
         engine.prefetch(params) { done, total ->
           val payload = JSObject()
           payload.put("bytesDone", done)
           payload.put("bytesTotal", total)
           val percent = if (total > 0) ((done * 100) / total).coerceIn(0, 100).toInt() else 0
           payload.put("percent", percent)
-          trigger("tasmee:download-progress", payload)
+          args.onProgress?.send(payload)
         }
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun startSession(invoke: Invoke) {
+    scope.launch {
+      try {
+        val args = invoke.parseArgs(SessionArgs::class.java)
+        val channel = args.onChunk
+          ?: throw EngineError("invalid_argument", "onChunk channel is required")
+        engine.startSession(args.toParams(), args.context, args.heads) { payload ->
+          channel.sendObject(payload)
+        }
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun finishSession(invoke: Invoke) {
+    scope.launch {
+      try {
+        val data = engine.finishSession(invoke.parseArgs(ClientArgs::class.java).toParams())
+        val heads = JSONObject()
+        for ((name, head) in data.heads) {
+          val headJson = JSONObject()
+          headJson.put("frames", head.frames)
+          headJson.put("classes", head.classes)
+          headJson.put("frameMs", head.frameMs)
+          headJson.put("dataBase64", head.dataBase64)
+          heads.put(name, headJson)
+        }
+        val result = JSObject()
+        result.put("heads", heads)
+        if (data.audioWavBase64 != null) {
+          result.put("audioWavBase64", data.audioWavBase64)
+        } else {
+          result.put("audioWavBase64", JSONObject.NULL)
+        }
+        invoke.resolve(result)
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun cancelSession(invoke: Invoke) {
+    scope.launch {
+      try {
+        engine.cancelSession()
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
+  @Command
+  fun reportRecited(invoke: Invoke) {
+    scope.launch {
+      try {
+        val args = invoke.parseArgs(ReportArgs::class.java)
+        val outcome = args.outcome?.let {
+          RecitedOutcomeData(
+            correct = it.correct,
+            mistakes = it.mistakes,
+            rules = it.rules ?: emptyList(),
+          )
+        }
+        engine.reportRecited(args.toParams(), args.surah, args.ayahFrom, args.ayahTo, outcome)
         invoke.resolve(JSObject())
       } catch (e: Exception) {
         rejectWith(invoke, e)
@@ -175,6 +293,27 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
     storagePath = storagePath,
   )
 
+  private fun PrefetchArgs.toParams(): ClientParams = ClientParams(
+    key = key ?: "",
+    appId = appId,
+    appVersion = appVersion,
+    storagePath = storagePath,
+  )
+
+  private fun SessionArgs.toParams(): ClientParams = ClientParams(
+    key = key ?: "",
+    appId = appId,
+    appVersion = appVersion,
+    storagePath = storagePath,
+  )
+
+  private fun ReportArgs.toParams(): ClientParams = ClientParams(
+    key = key ?: "",
+    appId = appId,
+    appVersion = appVersion,
+    storagePath = storagePath,
+  )
+
   private fun intArrayToJson(values: IntArray): JSONArray {
     val array = JSONArray()
     for (value in values) array.put(value)
@@ -197,11 +336,17 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
         code = e.code
         payload.put("code", e.code)
         payload.put("message", e.message ?: e.code)
+        payload.put("fix", JSONObject.NULL)
+        payload.put("docs", JSONObject.NULL)
+        payload.put("needs", JSONObject.NULL)
       }
       else -> {
         code = "plugin_error"
         payload.put("code", code)
         payload.put("message", e.message ?: e.javaClass.simpleName)
+        payload.put("fix", JSONObject.NULL)
+        payload.put("docs", JSONObject.NULL)
+        payload.put("needs", JSONObject.NULL)
       }
     }
     Logger.error("tasmee plugin error [$code]: ${e.message}")

@@ -1,13 +1,31 @@
 package com.matloo.tasmee
 
+import ai.quranlab.tajweedformer.RecitedOutcome
+import ai.quranlab.tajweedformer.TajweedChunk
 import ai.quranlab.tajweedformer.TajweedClient
 import ai.quranlab.tajweedformer.TajweedClientOptions
+import ai.quranlab.tajweedformer.TajweedDecoded
+import ai.quranlab.tajweedformer.TajweedEvent
 import ai.quranlab.tajweedformer.TajweedModel
 import ai.quranlab.tajweedformer.TajweedReference
+import ai.quranlab.tajweedformer.TajweedSession
+import ai.quranlab.tajweedformer.TajweedSessionOptions
+import ai.quranlab.tajweedformer.TajweedToken
 import android.content.Context
+import app.tauri.Logger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
 
 class EngineError(val code: String, message: String) : Exception(message)
 
@@ -48,6 +66,24 @@ data class AyahPrefixData(
   val word: List<Int>,
 )
 
+data class HeadData(
+  val frames: Int,
+  val classes: Int,
+  val frameMs: Int,
+  val dataBase64: String,
+)
+
+data class FinishData(
+  val heads: Map<String, HeadData>,
+  val audioWavBase64: String?,
+)
+
+data class RecitedOutcomeData(
+  val correct: Boolean,
+  val mistakes: Int,
+  val rules: List<String>,
+)
+
 /**
  * Wraps `ai.quranlab:tajweedformer:4.1.2`. The SDK owns the model files,
  * download, verification and storage; nothing model-related is read here
@@ -58,6 +94,13 @@ class TasmeeEngine(context: Context) {
 
   @Volatile private var client: TajweedClient? = null
   @Volatile private var model: TajweedModel? = null
+
+  @Volatile private var activeSession: TajweedSession? = null
+  @Volatile private var finishedSession: TajweedSession? = null
+  @Volatile private var sessionError: Throwable? = null
+  @Volatile private var chunkJob: Job? = null
+  @Volatile private var eventsJob: Job? = null
+  private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private fun ensureClient(params: ClientParams): TajweedClient {
     client?.let { return it }
@@ -159,7 +202,134 @@ class TasmeeEngine(context: Context) {
     return prefixes
   }
 
+  /**
+   * Starts a `listen` take and collects its chunks on [sessionScope], sending
+   * each one serialized to the exact `NativeChunkPayload` shape via [onChunk].
+   * Suspends only until the take exists, so failures from `listen()` itself
+   * (model missing, session open, microphone denied, ...) propagate to the
+   * caller; chunk collection failures are kept for `finishSession`.
+   */
+  suspend fun startSession(
+    params: ClientParams,
+    contextName: String?,
+    headsCsv: String?,
+    onChunk: (JSONObject) -> Unit,
+  ) {
+    val opened = model ?: throw EngineError("model_missing", "Model is not open")
+    synchronized(this) {
+      if (activeSession != null) {
+        throw EngineError("session_open", "A Tasmee session is already open")
+      }
+    }
+    val headList = headsCsv
+      ?.split(',')
+      ?.map { it.trim() }
+      ?.filter { it.isNotEmpty() }
+      ?.takeIf { it.isNotEmpty() }
+    val options = TajweedSessionOptions(
+      context = contextName?.takeIf { it.isNotBlank() },
+      heads = headList,
+      endOnSilenceMs = END_ON_SILENCE_MS,
+    )
+    val take = opened.listen(options)
+    synchronized(this) {
+      activeSession = take
+      finishedSession = null
+      sessionError = null
+    }
+    chunkJob = sessionScope.launch {
+      try {
+        take.chunks.collect { chunk -> onChunk(chunkToJson(chunk)) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        sessionError = e
+        Logger.error("tasmee session chunks failed: ${e.message}")
+      }
+    }
+    eventsJob = sessionScope.launch {
+      try {
+        take.events.collect { event ->
+          if (event is TajweedEvent.Ended && event.reason == TajweedEvent.Ended.Reason.ERROR) {
+            event.error?.let { sessionError = it }
+            Logger.error("tasmee session ended with error: ${event.error?.code}")
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Logger.error("tasmee session events failed: ${e.message}")
+      }
+    }
+  }
+
+  suspend fun finishSession(params: ClientParams): FinishData {
+    val take = synchronized(this) { activeSession }
+      ?: throw EngineError("session_closed", "No active session")
+    val heads = take.finish()
+    withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { chunkJob?.join() }
+    withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { eventsJob?.join() }
+    chunkJob?.cancel()
+    eventsJob?.cancel()
+    chunkJob = null
+    eventsJob = null
+    synchronized(this) {
+      activeSession = null
+      finishedSession = take
+    }
+    val serialized = LinkedHashMap<String, HeadData>()
+    for (name in heads.names) {
+      val head = heads[name] ?: continue
+      val buffer = ByteBuffer.allocate(head.values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+      buffer.asFloatBuffer().put(head.values)
+      serialized[name] = HeadData(
+        frames = head.frames,
+        classes = head.classes,
+        frameMs = head.frameMs,
+        dataBase64 = Base64.getEncoder().encodeToString(buffer.array()),
+      )
+    }
+    // The SDK exposes no take audio, so no WAV is fabricated.
+    return FinishData(serialized, null)
+  }
+
+  fun cancelSession() {
+    val take = synchronized(this) {
+      val current = activeSession ?: finishedSession
+      activeSession = null
+      finishedSession = null
+      current
+    }
+    chunkJob?.cancel()
+    eventsJob?.cancel()
+    chunkJob = null
+    eventsJob = null
+    take?.cancel()
+  }
+
+  fun reportRecited(
+    params: ClientParams,
+    surah: Int,
+    ayahFrom: Int,
+    ayahTo: Int,
+    outcome: RecitedOutcomeData?,
+  ) {
+    val take = synchronized(this) { activeSession ?: finishedSession } ?: return
+    val sdkOutcome = outcome?.let {
+      if (it.correct) {
+        RecitedOutcome.correct()
+      } else {
+        RecitedOutcome.incorrect(
+          mistakes = it.mistakes.takeIf { m -> m in 1..1_000 },
+          rules = it.rules,
+        )
+      }
+    }
+    take.reportRecited(surah = surah, ayahFrom = ayahFrom, ayahTo = ayahTo, outcome = sdkOutcome)
+  }
+
   suspend fun removeModels(params: ClientParams) {
+    cancelSession()
     model?.close()
     model = null
     ensureClient(params).removeModels()
@@ -167,6 +337,58 @@ class TasmeeEngine(context: Context) {
 
   suspend fun diagnose(params: ClientParams): String {
     return ensureClient(params).diagnose().toJson()
+  }
+
+  private fun chunkToJson(chunk: TajweedChunk): JSONObject {
+    val decoded = chunk.decoded
+    val root = JSONObject()
+    root.put("index", chunk.index)
+    root.put("startMs", chunk.startMs)
+    root.put("endMs", chunk.endMs)
+    root.put("firstFrame", chunk.firstFrame)
+    root.put("speech", chunk.speech)
+    root.put("decoded", decodedToJson(decoded))
+    return root
+  }
+
+  private fun decodedToJson(decoded: TajweedDecoded): JSONObject {
+    val out = JSONObject()
+    out.put("text", decoded.text)
+    out.put("settled", decoded.settled)
+    out.put("isFinal", decoded.isFinal)
+    val tokens = JSONArray()
+    for (token in decoded.tokens) tokens.put(tokenToJson(token))
+    out.put("tokens", tokens)
+    val words = JSONArray()
+    for (word in decoded.words) {
+      val wordJson = JSONObject()
+      wordJson.put("index", word.index)
+      wordJson.put("text", word.text)
+      val wordTokens = JSONArray()
+      for (token in word.tokens) wordTokens.put(tokenToJson(token))
+      wordJson.put("tokens", wordTokens)
+      if (word.tokens.isNotEmpty()) {
+        wordJson.put("firstMs", word.firstMs)
+        wordJson.put("lastMs", word.lastMs)
+        val confidence = word.confidence
+        wordJson.put("confidence", if (confidence.isNaN()) 1.0 else confidence.toDouble())
+      }
+      words.put(wordJson)
+    }
+    out.put("words", words)
+    return out
+  }
+
+  private fun tokenToJson(token: TajweedToken): JSONObject {
+    val out = JSONObject()
+    out.put("id", token.id)
+    out.put("name", token.name)
+    out.put("firstMs", token.firstMs)
+    out.put("peakMs", token.peakMs)
+    out.put("lastMs", token.lastMs)
+    val confidence = token.confidence
+    out.put("confidence", if (confidence.isNaN()) 1.0 else confidence.toDouble())
+    return out
   }
 
   private fun referenceOrThrow(): TajweedReference {
@@ -196,5 +418,10 @@ class TasmeeEngine(context: Context) {
       result[i] = words[w].index
     }
     return Pair(result, words.size)
+  }
+
+  private companion object {
+    const val END_ON_SILENCE_MS = 1500
+    const val FINISH_JOIN_TIMEOUT_MS = 10_000L
   }
 }
