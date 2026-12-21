@@ -192,6 +192,7 @@ function App() {
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [isMobileChromeVisible, setIsMobileChromeVisible] = useState<boolean>(true);
   const [isMobileRangeSelecting, setIsMobileRangeSelecting] =
     useState<boolean>(false);
   const { stepUiZoom, resetUiZoom } = display;
@@ -1013,21 +1014,34 @@ function App() {
       <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
         {isAndroid ? (
           <MobileChrome
-            activePageSurah={activePageSurah}
+            visible={isMobileChromeVisible}
             currentPage={currentPage}
             isSidebarOpen={isSidebarOpen}
+            isTasmeeActive={tasmee.isActive}
+            isTajweedEnabled={effectiveTajweedEnabled}
+            isTajweedDisabled={!isTajweedSupported}
+            onToggleTajweed={handleToggleTajweed}
             isSegmentsEnabled={isSegmentsEnabled}
-            onOpenIndex={() => {
-              setSidebarTab("index");
-              setIsSidebarOpen(true);
-            }}
             onToggleSegments={handleToggleSegments}
+            themePreference={display.themePreference}
+            onSelectTheme={display.setThemePreference}
+            onOpenBookmarks={handleOpenBookmarks}
             onOpenReciterPicker={() => {
               setIsReciterPickerOpen(true);
               void audioPlayer
                 .loadCatalogueAndPrefs()
                 .catch(() => {});
             }}
+            onPlaySurah={(surah, ayahCount) =>
+              requestAudioAction({
+                range: {
+                  startSurah: surah,
+                  startAyah: 1,
+                  endSurah: surah,
+                  endAyah: ayahCount,
+                },
+              })
+            }
             isRadioActive={radioPlayer.isActive}
             isRadioLoading={radioPlayer.isLoading}
             onToggleRadio={radioPlayer.toggle}
@@ -1092,9 +1106,7 @@ function App() {
           />
         )}
 
-        <main
-          className={`flex min-h-0 flex-1 overflow-hidden bg-background text-foreground${isAndroid ? (showMobileSelectionBar ? " pb-40" : isAudioHudOpen ? " pb-56" : " pb-14") : ""}`}
-        >
+        <main className="flex min-h-0 flex-1 overflow-hidden bg-background text-foreground">
           <div className="relative min-h-0 flex-1 overflow-hidden">
           {!isAndroid && updater.availableUpdate && !updater.isBannerDismissed && (
             <div
@@ -1403,6 +1415,7 @@ function App() {
               onOpenTafsir={handleOpenTafsirForAyahs}
               activeMushafId={activeMushafId}
               onOpenQiraatInspector={handleOpenQiraatInspectorForAyahs}
+              onToggleChrome={() => setIsMobileChromeVisible((prev) => !prev)}
             />
           ) : (
             <MushafSinglePageView

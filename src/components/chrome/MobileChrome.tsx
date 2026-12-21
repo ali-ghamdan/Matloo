@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
+  BookmarkIcon,
   FolderDownIcon,
   InfoIcon,
-  LayersIcon,
   ListIcon,
   Loader2Icon,
   MicIcon,
-  PanelRightIcon,
   RadioIcon,
   SearchIcon,
   SettingsIcon,
+  SlidersHorizontalIcon,
   Volume2Icon,
-  XIcon,
 } from "lucide-react";
-import { CenterSearchPopover } from "@/components/search/CenterSearchPopover";
+import { MobileFastSettingsDialog } from "@/components/chrome/MobileFastSettingsDialog";
+import { MobileIndexDialog } from "@/components/chrome/MobileIndexDialog";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
+import { MobileSearchDialog } from "@/components/search/MobileSearchDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,26 +23,33 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { SURAHS } from "@/data/quran-metadata";
-import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { useAndroidBackHandler } from "@/lib/androidBack";
+import type { ThemePreference } from "@/lib/display-settings";
 import type { VerseSearchResult } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
 export interface MobileChromeProps {
-  activePageSurah: number;
+  visible: boolean;
   currentPage: number;
   isSidebarOpen: boolean;
+  isTasmeeActive: boolean;
+  isTajweedEnabled: boolean;
+  isTajweedDisabled: boolean;
+  onToggleTajweed: () => void;
   isSegmentsEnabled: boolean;
-  onOpenIndex: () => void;
   onToggleSegments: () => void;
+  themePreference: ThemePreference;
+  onSelectTheme: (theme: ThemePreference) => void;
+  onOpenBookmarks: () => void;
   onOpenReciterPicker: () => void;
+  onPlaySurah?: (surah: number, ayahCount: number) => void;
   isRadioActive: boolean;
   isRadioLoading: boolean;
   onToggleRadio: () => void;
   onOpenResources: () => void;
   onOpenAbout: () => void;
   onOpenTasmee: () => void;
+  onQuickStartFreeTasmee?: () => void;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
   onSelectSearchVerse: (result: VerseSearchResult) => void;
@@ -49,31 +57,49 @@ export interface MobileChromeProps {
 }
 
 const NAV_BUTTON_CLASS =
-  "flex flex-1 flex-col items-center justify-center gap-1 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-muted-foreground outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none";
+
+const TASMEE_LONG_PRESS_MS = 450;
 
 export function MobileChrome({
-  activePageSurah,
+  visible,
   currentPage,
   isSidebarOpen,
+  isTasmeeActive,
+  isTajweedEnabled,
+  isTajweedDisabled,
+  onToggleTajweed,
   isSegmentsEnabled,
-  onOpenIndex,
   onToggleSegments,
+  themePreference,
+  onSelectTheme,
+  onOpenBookmarks,
   onOpenReciterPicker,
+  onPlaySurah,
   isRadioActive,
   isRadioLoading,
   onToggleRadio,
   onOpenResources,
   onOpenAbout,
   onOpenTasmee,
+  onQuickStartFreeTasmee,
   searchQuery,
   onSearchQueryChange,
   onSelectSearchVerse,
   onJumpToAyah,
 }: MobileChromeProps) {
+  const [isFastSettingsOpen, setIsFastSettingsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isIndexOpen, setIsIndexOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const searchRowRef = useRef<HTMLDivElement | null>(null);
 
+  const tasmeeHoldTimerRef = useRef<number | null>(null);
+  const tasmeeLongPressedRef = useRef(false);
+
+  useAndroidBackHandler(isFastSettingsOpen, () => {
+    setIsFastSettingsOpen(false);
+    return true;
+  });
   useAndroidBackHandler(isSettingsOpen, () => {
     setIsSettingsOpen(false);
     return true;
@@ -82,116 +108,155 @@ export function MobileChrome({
     setIsSearchOpen(false);
     return true;
   });
-
-  const surahName =
-    SURAHS.find((surah) => surah.number === activePageSurah)?.nameAr ??
-    `سورة ${toArabicNumbers(activePageSurah)}`;
-
-  useEffect(() => {
-    if (!isSearchOpen) {
-      return;
-    }
-    searchRowRef.current?.querySelector<HTMLInputElement>("input")?.focus();
-  }, [isSearchOpen]);
+  useAndroidBackHandler(isIndexOpen, () => {
+    setIsIndexOpen(false);
+    return true;
+  });
 
   const openSettingsDestination = (action: () => void) => () => {
     setIsSettingsOpen(false);
     action();
   };
 
+  const clearTasmeeHold = () => {
+    if (tasmeeHoldTimerRef.current !== null) {
+      window.clearTimeout(tasmeeHoldTimerRef.current);
+      tasmeeHoldTimerRef.current = null;
+    }
+  };
+
+  const handleTasmeePointerDown = () => {
+    tasmeeLongPressedRef.current = false;
+    if (isTasmeeActive || !onQuickStartFreeTasmee) {
+      return;
+    }
+    clearTasmeeHold();
+    tasmeeHoldTimerRef.current = window.setTimeout(() => {
+      tasmeeHoldTimerRef.current = null;
+      tasmeeLongPressedRef.current = true;
+      navigator.vibrate?.(18);
+      onQuickStartFreeTasmee();
+    }, TASMEE_LONG_PRESS_MS);
+  };
+
+  const handleTasmeeClick = () => {
+    if (tasmeeLongPressedRef.current) {
+      tasmeeLongPressedRef.current = false;
+      return;
+    }
+    onOpenTasmee();
+  };
+
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar px-2 text-foreground">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onOpenIndex}
-            aria-label="فتح الفهرس"
-            aria-pressed={isSidebarOpen}
-            className={cn(
-              "shrink-0 text-muted-foreground hover:text-foreground",
-              isSidebarOpen && "bg-accent text-accent-foreground",
-            )}
-          >
-            <PanelRightIcon />
-          </Button>
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-sm leading-tight font-medium">
-              {surahName}
-            </span>
-            <span className="text-xs leading-tight text-muted-foreground">
-              الصفحة {toArabicNumbers(currentPage)}
-            </span>
-          </div>
-        </div>
+      <header
+        aria-label="الشريط العلوي"
+        aria-hidden={!visible}
+        inert={!visible}
+        className={cn(
+          "fixed inset-x-0 top-0 z-30 flex items-center justify-between border-b border-border/80 bg-sidebar/95 px-2 pt-[env(safe-area-inset-top)] text-foreground backdrop-blur-sm",
+          "transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          visible
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none -translate-y-full opacity-0",
+        )}
+      >
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
-          onClick={() => setIsSearchOpen((open) => !open)}
-          aria-label={isSearchOpen ? "إغلاق البحث" : "فتح البحث"}
-          aria-expanded={isSearchOpen}
-          className="shrink-0 text-muted-foreground hover:text-foreground"
+          size="icon"
+          onClick={() => setIsFastSettingsOpen(true)}
+          aria-label="إعدادات سريعة"
+          aria-expanded={isFastSettingsOpen}
+          className="size-11 shrink-0 text-muted-foreground hover:text-foreground"
         >
-          {isSearchOpen ? <XIcon /> : <SearchIcon />}
+          <SlidersHorizontalIcon aria-hidden="true" className="size-5" />
         </Button>
-      </header>
 
-      {isSearchOpen && (
-        <div
-          ref={searchRowRef}
-          className="shrink-0 border-b border-border bg-sidebar px-3 py-2"
-        >
-          <CenterSearchPopover
-            query={searchQuery}
-            onQueryChange={onSearchQueryChange}
-            onSelectVerse={onSelectSearchVerse}
-            onJumpToAyah={onJumpToAyah}
-          />
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsSearchOpen(true)}
+            aria-label="فتح البحث"
+            aria-expanded={isSearchOpen}
+            className="size-11 shrink-0 text-muted-foreground hover:text-foreground"
+          >
+            <SearchIcon aria-hidden="true" className="size-5" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setIsSettingsOpen(true)}
+            aria-label="الإعدادات"
+            aria-expanded={isSettingsOpen}
+            className="size-11 shrink-0 text-muted-foreground hover:text-foreground"
+          >
+            <SettingsIcon aria-hidden="true" className="size-5" />
+          </Button>
         </div>
-      )}
+      </header>
 
       <nav
         aria-label="التنقل السفلي"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t border-border bg-sidebar text-foreground"
+        aria-hidden={!visible}
+        inert={!visible}
+        className={cn(
+          "fixed inset-x-0 bottom-0 z-30 flex border-t border-border/80 bg-sidebar/95 pb-[env(safe-area-inset-bottom)] text-foreground backdrop-blur-sm",
+          "transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          visible
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-full opacity-0",
+        )}
       >
         <button
           type="button"
-          onClick={onOpenIndex}
+          onPointerDown={handleTasmeePointerDown}
+          onPointerUp={clearTasmeeHold}
+          onPointerCancel={clearTasmeeHold}
+          onPointerLeave={clearTasmeeHold}
+          onClick={handleTasmeeClick}
+          aria-label="التسميع"
+          aria-pressed={isTasmeeActive}
+          className={cn(
+            NAV_BUTTON_CLASS,
+            isTasmeeActive && "text-primary",
+          )}
+        >
+          <MicIcon aria-hidden="true" className="size-5" />
+          <span className="text-[0.6875rem] leading-none">التسميع</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenBookmarks}
+          aria-label="الفواصل"
+          aria-pressed={isSidebarOpen}
+          className={cn(
+            NAV_BUTTON_CLASS,
+            isSidebarOpen && "text-primary",
+          )}
+        >
+          <BookmarkIcon aria-hidden="true" className="size-5" />
+          <span className="text-[0.6875rem] leading-none">الفواصل</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsIndexOpen(true)}
           aria-label="الفهرس"
-          className={NAV_BUTTON_CLASS}
+          aria-expanded={isIndexOpen}
+          className={cn(
+            NAV_BUTTON_CLASS,
+            isIndexOpen && "text-primary",
+          )}
         >
           <ListIcon aria-hidden="true" className="size-5" />
           <span className="text-[0.6875rem] leading-none">الفهرس</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setIsSearchOpen(true)}
-          aria-label="البحث"
-          aria-pressed={isSearchOpen}
-          className={cn(
-            NAV_BUTTON_CLASS,
-            isSearchOpen && "text-primary hover:text-primary",
-          )}
-        >
-          <SearchIcon aria-hidden="true" className="size-5" />
-          <span className="text-[0.6875rem] leading-none">البحث</span>
-        </button>
-        <button
-          type="button"
-          onClick={onToggleSegments}
-          aria-label="الفواصل — التظليل الموضوعي"
-          aria-pressed={isSegmentsEnabled}
-          className={cn(
-            NAV_BUTTON_CLASS,
-            isSegmentsEnabled && "text-primary hover:text-primary",
-          )}
-        >
-          <LayersIcon aria-hidden="true" className="size-5" />
-          <span className="text-[0.6875rem] leading-none">الفواصل</span>
-        </button>
+
         <button
           type="button"
           onClick={onOpenReciterPicker}
@@ -201,17 +266,36 @@ export function MobileChrome({
           <Volume2Icon aria-hidden="true" className="size-5" />
           <span className="text-[0.6875rem] leading-none">الصوت</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setIsSettingsOpen(true)}
-          aria-label="الإعدادات"
-          aria-expanded={isSettingsOpen}
-          className={NAV_BUTTON_CLASS}
-        >
-          <SettingsIcon aria-hidden="true" className="size-5" />
-          <span className="text-[0.6875rem] leading-none">الإعدادات</span>
-        </button>
       </nav>
+
+      <MobileFastSettingsDialog
+        open={isFastSettingsOpen}
+        onOpenChange={setIsFastSettingsOpen}
+        isTajweedEnabled={isTajweedEnabled}
+        isTajweedDisabled={isTajweedDisabled}
+        onToggleTajweed={onToggleTajweed}
+        isSegmentsEnabled={isSegmentsEnabled}
+        onToggleSegments={onToggleSegments}
+        themePreference={themePreference}
+        onSelectTheme={onSelectTheme}
+      />
+
+      <MobileSearchDialog
+        open={isSearchOpen}
+        onOpenChange={setIsSearchOpen}
+        query={searchQuery}
+        onQueryChange={onSearchQueryChange}
+        onSelectVerse={onSelectSearchVerse}
+        onJumpToAyah={onJumpToAyah}
+      />
+
+      <MobileIndexDialog
+        open={isIndexOpen}
+        onOpenChange={setIsIndexOpen}
+        currentPage={currentPage}
+        onJumpToAyah={onJumpToAyah}
+        onPlaySurah={onPlaySurah}
+      />
 
       <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
         <DialogContent dir="rtl" className="sm:max-w-sm">
