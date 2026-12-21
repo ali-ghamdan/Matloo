@@ -20,6 +20,9 @@ const SPREAD_HORIZONTAL_CHROME_PX = 65; // 64px inline padding + 1px central spi
 const SPREAD_MIN_HEIGHT_PX = 360;
 const SPREAD_MIN_WIDTH_PX = Math.round(SPREAD_MIN_HEIGHT_PX * MUSHAF_ASPECT_RATIO);
 
+const MOBILE_VERTICAL_META_PX = 84; // compact in-page top row + bottom medallion/book row
+const MOBILE_HORIZONTAL_MARGIN_PX = 8; // minimal breathing margin on narrow phones
+
 export interface ReadingModeState {
   mode: ReadingMode;
   viewportWidth: number;
@@ -28,6 +31,8 @@ export interface ReadingModeState {
   spreadPageHeight: number;
   singlePageWidth: number;
   singlePageHeight: number;
+  mobilePageWidth: number;
+  mobilePageHeight: number;
 }
 
 export interface SpreadPages {
@@ -74,6 +79,21 @@ function computeReadingModeState(
   );
   const singlePageHeight = Math.round(singlePageWidth / MUSHAF_ASPECT_RATIO);
 
+  const mobileAvailWidth = Math.max(
+    200,
+    viewportWidth - MOBILE_HORIZONTAL_MARGIN_PX,
+  );
+  const mobileAvailHeight = Math.max(
+    280,
+    viewportHeight - MOBILE_VERTICAL_META_PX,
+  );
+  const mobileScale = Math.min(
+    mobileAvailWidth / MUSHAF_VIEWBOX_WIDTH,
+    mobileAvailHeight / MUSHAF_VIEWBOX_HEIGHT,
+  );
+  const mobilePageWidth = Math.round(MUSHAF_VIEWBOX_WIDTH * mobileScale);
+  const mobilePageHeight = Math.round(MUSHAF_VIEWBOX_HEIGHT * mobileScale);
+
   return {
     mode,
     viewportWidth,
@@ -82,6 +102,8 @@ function computeReadingModeState(
     spreadPageHeight: baseSpreadHeight,
     singlePageWidth,
     singlePageHeight,
+    mobilePageWidth,
+    mobilePageHeight,
   };
 }
 

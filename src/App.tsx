@@ -10,6 +10,7 @@ import {
 import { AudioPlayerHud } from "@/components/audio/AudioPlayerHud";
 import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
+import { MobileMushafView } from "@/components/mushaf/MobileMushafView";
 import {
   MushafSinglePageView,
   type HighlightedAyahTarget,
@@ -530,6 +531,8 @@ function App() {
     spreadPageHeight,
     singlePageWidth,
     singlePageHeight,
+    mobilePageWidth,
+    mobilePageHeight,
   } = useReadingMode(
     isFocusMode,
     isReviewSidebarVisible ? reviewSidebarWidth : 0,
@@ -1280,6 +1283,116 @@ function App() {
               onPageChange={handlePageJump}
               onSelectSingleAyah={handleSelectSingleAyah}
               onSelectRangeToAyah={handleSelectRangeToAyah}
+              onEnsureContextSelection={handleEnsureContextSelection}
+              onClearSelection={handleClearSelection}
+              onCopyAyahs={handleCopyAyahs}
+              onCopyAyahsAsImage={handleCopyAyahsAsImage}
+              onAssignSingleBookmark={handleAssignSingleBookmark}
+              onToggleMultiBookmark={handleToggleMultiBookmark}
+              onOpenBookmarksSidebar={handleOpenBookmarks}
+              onOpenTafsir={handleOpenTafsirForAyahs}
+              activeMushafId={activeMushafId}
+              onOpenQiraatInspector={handleOpenQiraatInspectorForAyahs}
+            />
+          ) : isAndroid ? (
+            <MobileMushafView
+              key={activeMushafId}
+              currentPage={currentPage}
+              pageWidth={mobilePageWidth}
+              pageHeight={mobilePageHeight}
+              highlightedAyah={highlightedAyah}
+              onHighlightComplete={handleHighlightComplete}
+              isTajweedEnabled={effectiveTajweedEnabled}
+              disabledTajweedFamilies={disabledTajweedFamilies}
+              onToggleTajweedFamily={handleToggleTajweedFamily}
+              isSegmentsEnabled={isSegmentsEnabled}
+              disabledSegmentCategories={disabledSegmentCategories}
+              resolvedTheme={display.resolvedTheme}
+              tasmeeOverlay={activeTasmeeOverlay}
+              onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
+              audioOverlay={
+                radioPlayer.isActive
+                  ? radioPlayer.mushafHighlight
+                  : audioPlayer.mushafHighlight
+              }
+              onPlaySingleAyah={(ayah) =>
+                requestAudioAction({
+                  range: {
+                    startSurah: ayah.surah,
+                    startAyah: ayah.ayah,
+                    endSurah: ayah.surah,
+                    endAyah: ayah.ayah,
+                  },
+                })
+              }
+              onPlayFromAyah={(ayah) => {
+                const endAyah =
+                  SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                  ayah.ayah;
+                requestAudioAction({
+                  range: {
+                    startSurah: ayah.surah,
+                    startAyah: ayah.ayah,
+                    endSurah: ayah.surah,
+                    endAyah,
+                  },
+                });
+              }}
+              onPlaySelectedRange={handlePlaySelectedRange}
+              onTasmeeFromAyah={(ayah) => {
+                const endAyah =
+                  SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                  ayah.ayah;
+                void tasmee.startSession({
+                  mode: "strict_hide",
+                  maskStyle: "hide",
+                  rangeType: "ayah_range",
+                  startSurah: ayah.surah,
+                  startAyah: ayah.ayah,
+                  endSurah: ayah.surah,
+                  endAyah,
+                  startPage: ayah.page,
+                  endPage: null,
+                  sensitivity: "strict",
+                  holdOnMistake: true,
+                  detectTajweed: false,
+                  includeUnverifiedChecks: false,
+                  soundEnabled: true,
+                });
+              }}
+              onTasmeeSelectedRange={(ayahs) => {
+                const sorted = [...ayahs].sort((a, b) =>
+                  a.surah !== b.surah ? a.surah - b.surah : a.ayah - b.ayah,
+                );
+                const first = sorted[0];
+                const last = sorted[sorted.length - 1];
+                if (!first || !last) {
+                  return;
+                }
+                void tasmee.startSession({
+                  mode: "strict_hide",
+                  maskStyle: "hide",
+                  rangeType: "ayah_range",
+                  startSurah: first.surah,
+                  startAyah: first.ayah,
+                  endSurah: last.surah,
+                  endAyah: last.ayah,
+                  startPage: first.page,
+                  endPage: last.page,
+                  sensitivity: "strict",
+                  holdOnMistake: true,
+                  detectTajweed: false,
+                  includeUnverifiedChecks: false,
+                  soundEnabled: true,
+                });
+              }}
+              bookmarks={bookmarks}
+              selectedAyahs={selectedAyahs}
+              selectedAyahKeySet={selectedAyahKeySet}
+              onPageJump={handlePageJump}
+              onSelectSingleAyah={handleSelectSingleAyah}
+              onSelectRangeToAyah={handleSelectRangeToAyah}
+              forceRangeSelection={isMobileRangeSelecting}
               onEnsureContextSelection={handleEnsureContextSelection}
               onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}
