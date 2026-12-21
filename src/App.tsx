@@ -8,6 +8,8 @@ import {
   type InstalledMushafOption,
 } from "@/components/chrome/Titlebar";
 import { AudioPlayerHud } from "@/components/audio/AudioPlayerHud";
+import { MobileAudioHud } from "@/components/audio/MobileAudioHud";
+import { MobileAudioSheet } from "@/components/audio/MobileAudioSheet";
 import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import { MobileMushafView } from "@/components/mushaf/MobileMushafView";
@@ -197,6 +199,8 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isMobileChromeVisible, setIsMobileChromeVisible] = useState<boolean>(true);
   const [isMobileTasmeeStartOpen, setIsMobileTasmeeStartOpen] =
+    useState<boolean>(false);
+  const [isMobileAudioSheetOpen, setIsMobileAudioSheetOpen] =
     useState<boolean>(false);
   const [isMobileRangeSelecting, setIsMobileRangeSelecting] =
     useState<boolean>(false);
@@ -827,6 +831,10 @@ function App() {
     setIsMobileTasmeeStartOpen(false);
     return true;
   });
+  useAndroidBackHandler(isMobileAudioSheetOpen, () => {
+    setIsMobileAudioSheetOpen(false);
+    return true;
+  });
   useAndroidBackHandler(isReciterPickerOpen, () => {
     setIsReciterPickerOpen(false);
     return true;
@@ -1070,10 +1078,8 @@ function App() {
             onSelectTheme={display.setThemePreference}
             onOpenBookmarks={handleOpenBookmarks}
             onOpenReciterPicker={() => {
-              setIsReciterPickerOpen(true);
-              void audioPlayer
-                .loadCatalogueAndPrefs()
-                .catch(() => {});
+              setIsMobileAudioSheetOpen(true);
+              void audioPlayer.loadCatalogueAndPrefs().catch(() => {});
             }}
             onPlaySurah={(surah, ayahCount) =>
               requestAudioAction({
@@ -1733,9 +1739,23 @@ function App() {
           />
         )}
 
-        {!(isFocusMode && !isFocusChromeVisible) && (
+        {isAndroid ? (
+          <MobileAudioHud
+            chromeVisible={isMobileChromeVisible}
+            status={audioPlayer.status}
+            isBuffering={audioPlayer.isBuffering}
+            recitation={audioPlayer.recitation}
+            range={audioPlayer.range}
+            errorMessage={audioPlayer.errorMessage}
+            onOpenSettings={() => setIsMobileAudioSheetOpen(true)}
+            onPause={audioPlayer.pause}
+            onResume={() => void audioPlayer.resume()}
+            onStop={audioPlayer.stop}
+            onDismissError={audioPlayer.clearError}
+          />
+        ) : !(isFocusMode && !isFocusChromeVisible) ? (
           <AudioPlayerHud
-            placement={isAndroid ? "bottom" : "top"}
+            placement="top"
             status={audioPlayer.status}
           isBuffering={audioPlayer.isBuffering}
           activeMushafId={activeMushafId}
@@ -1766,7 +1786,7 @@ function App() {
           onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
             onDismissError={audioPlayer.clearError}
           />
-        )}
+        ) : null}
 
         <TasmeeSetupDialog
           open={isTasmeeSetupOpen}
@@ -1825,6 +1845,36 @@ function App() {
           mushafDisabledTajweedFamilies={disabledTajweedFamilies}
           onClose={() => setImageExportAyahs(null)}
         />
+
+        {isAndroid && (
+          <MobileAudioSheet
+            open={isMobileAudioSheetOpen}
+            onOpenChange={setIsMobileAudioSheetOpen}
+            currentPage={currentPage}
+            isPlayingOrPaused={
+              audioPlayer.status === "playing" || audioPlayer.status === "paused"
+            }
+            recitation={audioPlayer.recitation}
+            range={audioPlayer.range}
+            hifzRepeat={audioPlayer.hifzRepeat}
+            effectiveTimingLevel={audioPlayer.effectiveTimingLevel}
+            availableTimingLevels={audioPlayer.availableTimingLevels}
+            isRadioActive={radioPlayer.isActive}
+            isRadioLoading={radioPlayer.isLoading}
+            onToggleRadio={radioPlayer.toggle}
+            onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
+            onSetHifzRepeat={audioPlayer.setHifzRepeat}
+            onSetTimingLevel={(level) =>
+              void audioPlayer.setPreferredTimingLevel(level)
+            }
+            onStartOrApply={(nextRange) => {
+              if (radioPlayer.isActive) {
+                radioPlayer.toggle();
+              }
+              void audioPlayer.startPlayback(nextRange);
+            }}
+          />
+        )}
 
         <ReciterPickerDialog
           currentSurah={activePageSurah}
