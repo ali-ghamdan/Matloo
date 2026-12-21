@@ -123,6 +123,7 @@ export interface MushafPageCanvasProps {
   onOpenBookmarksSidebar: () => void;
   onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
   onOpenQiraatInspector?: (ayahs: readonly SelectedAyah[]) => void;
+  onMobileLongPressAyah?: (ayah: SelectedAyah) => void;
   className?: string;
 }
 
@@ -500,6 +501,7 @@ export function MushafPageCanvas({
   onOpenBookmarksSidebar,
   onOpenTafsir,
   onOpenQiraatInspector,
+  onMobileLongPressAyah,
   className,
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
@@ -1775,7 +1777,8 @@ export function MushafPageCanvas({
         if (!canvas) {
           return;
         }
-        if (!resolveAyahAtClientPoint(clientX, clientY)) {
+        const hit = resolveAyahAtClientPoint(clientX, clientY);
+        if (!hit) {
           return;
         }
         suppressNextClickRef.current = true;
@@ -1786,6 +1789,10 @@ export function MushafPageCanvas({
           suppressClickTimerRef.current = null;
           suppressNextClickRef.current = false;
         }, 1000);
+        if (onMobileLongPressAyah) {
+          onMobileLongPressAyah(hit);
+          return;
+        }
         canvas.dispatchEvent(
           new MouseEvent("contextmenu", {
             bubbles: true,
@@ -1797,7 +1804,12 @@ export function MushafPageCanvas({
         );
       }, 450);
     },
-    [cancelLongPress, resolveAyahAtClientPoint, tasmeeOverlay?.active],
+    [
+      cancelLongPress,
+      onMobileLongPressAyah,
+      resolveAyahAtClientPoint,
+      tasmeeOverlay?.active,
+    ],
   );
 
   const handleCanvasPointerMove = useCallback(

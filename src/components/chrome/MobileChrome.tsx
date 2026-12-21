@@ -1,12 +1,8 @@
 import { useRef, useState } from "react";
 import {
   BookmarkIcon,
-  FolderDownIcon,
-  InfoIcon,
   ListIcon,
-  Loader2Icon,
   MicIcon,
-  RadioIcon,
   SearchIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
@@ -14,15 +10,11 @@ import {
 } from "lucide-react";
 import { MobileFastSettingsDialog } from "@/components/chrome/MobileFastSettingsDialog";
 import { MobileIndexDialog } from "@/components/chrome/MobileIndexDialog";
+import { MobileSettingsDialog } from "@/components/chrome/MobileSettingsDialog";
+import type { ResourceTab } from "@/components/resources/ResourcesDialog";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { MobileSearchDialog } from "@/components/search/MobileSearchDialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useAndroidBackHandler } from "@/lib/androidBack";
 import type { ThemePreference } from "@/lib/display-settings";
 import type { VerseSearchResult } from "@/lib/quran-search";
@@ -46,7 +38,8 @@ export interface MobileChromeProps {
   isRadioActive: boolean;
   isRadioLoading: boolean;
   onToggleRadio: () => void;
-  onOpenResources: () => void;
+  onOpenResourcesTab: (tab: ResourceTab) => void;
+  onOpenTasmeeSetup: () => void;
   onOpenAbout: () => void;
   onOpenTasmee: () => void;
   onQuickStartFreeTasmee?: () => void;
@@ -79,7 +72,8 @@ export function MobileChrome({
   isRadioActive,
   isRadioLoading,
   onToggleRadio,
-  onOpenResources,
+  onOpenResourcesTab,
+  onOpenTasmeeSetup,
   onOpenAbout,
   onOpenTasmee,
   onQuickStartFreeTasmee,
@@ -112,11 +106,6 @@ export function MobileChrome({
     setIsIndexOpen(false);
     return true;
   });
-
-  const openSettingsDestination = (action: () => void) => () => {
-    setIsSettingsOpen(false);
-    action();
-  };
 
   const clearTasmeeHold = () => {
     if (tasmeeHoldTimerRef.current !== null) {
@@ -297,71 +286,21 @@ export function MobileChrome({
         onPlaySurah={onPlaySurah}
       />
 
-      <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
-        <DialogContent dir="rtl" className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>الإعدادات</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-2">
-            <Button
-              type="button"
-              variant={isRadioActive ? "default" : "outline"}
-              className="h-11 justify-start gap-2 ps-3"
-              disabled={isRadioLoading}
-              onClick={onToggleRadio}
-              aria-label={
-                isRadioLoading
-                  ? "جارٍ تشغيل إذاعة ٢٤/٧"
-                  : isRadioActive
-                    ? "إيقاف إذاعة ٢٤/٧"
-                    : "تشغيل إذاعة ٢٤/٧"
-              }
-              aria-pressed={isRadioActive}
-            >
-              {isRadioLoading ? (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
-              ) : (
-                <RadioIcon aria-hidden="true" />
-              )}
-              <span className="flex-1 text-start">إذاعة ٢٤/٧</span>
-              <span className="text-xs opacity-80">
-                {isRadioLoading
-                  ? "جارٍ التشغيل…"
-                  : isRadioActive
-                    ? "تعمل الآن"
-                    : "اضغط للتشغيل"}
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 justify-start gap-2 ps-3"
-              onClick={openSettingsDestination(onOpenResources)}
-            >
-              <FolderDownIcon aria-hidden="true" />
-              إدارة المصاحف والموارد
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 justify-start gap-2 ps-3"
-              onClick={openSettingsDestination(onOpenTasmee)}
-            >
-              <MicIcon aria-hidden="true" />
-              التسميع الذكي
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 justify-start gap-2 ps-3"
-              onClick={openSettingsDestination(onOpenAbout)}
-            >
-              <InfoIcon aria-hidden="true" />
-              حول متلو
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <MobileSettingsDialog
+        open={isSettingsOpen}
+        onOpenChange={setIsSettingsOpen}
+        isTajweedEnabled={isTajweedEnabled}
+        isTajweedDisabled={isTajweedDisabled}
+        onToggleTajweed={onToggleTajweed}
+        isSegmentsEnabled={isSegmentsEnabled}
+        onToggleSegments={onToggleSegments}
+        isRadioActive={isRadioActive}
+        isRadioLoading={isRadioLoading}
+        onToggleRadio={onToggleRadio}
+        onOpenResourcesTab={onOpenResourcesTab}
+        onOpenTasmeeSetup={onOpenTasmeeSetup}
+        onOpenAbout={onOpenAbout}
+      />
     </>
   );
 }

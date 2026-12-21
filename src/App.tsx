@@ -13,6 +13,7 @@ import { MobileAudioSheet } from "@/components/audio/MobileAudioSheet";
 import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import { MobileMushafView } from "@/components/mushaf/MobileMushafView";
+import { MobileVerseSheet } from "@/components/mushaf/MobileVerseSheet";
 import {
   MushafSinglePageView,
   type HighlightedAyahTarget,
@@ -202,6 +203,8 @@ function App() {
     useState<boolean>(false);
   const [isMobileAudioSheetOpen, setIsMobileAudioSheetOpen] =
     useState<boolean>(false);
+  const [mobileVerseSheetAyahs, setMobileVerseSheetAyahs] =
+    useState<SelectedAyah[] | null>(null);
   const [isMobileRangeSelecting, setIsMobileRangeSelecting] =
     useState<boolean>(false);
   const { stepUiZoom, resetUiZoom } = display;
@@ -835,6 +838,10 @@ function App() {
     setIsMobileAudioSheetOpen(false);
     return true;
   });
+  useAndroidBackHandler(mobileVerseSheetAyahs !== null, () => {
+    setMobileVerseSheetAyahs(null);
+    return true;
+  });
   useAndroidBackHandler(isReciterPickerOpen, () => {
     setIsReciterPickerOpen(false);
     return true;
@@ -1094,10 +1101,11 @@ function App() {
             isRadioActive={radioPlayer.isActive}
             isRadioLoading={radioPlayer.isLoading}
             onToggleRadio={radioPlayer.toggle}
-            onOpenResources={() => {
-              setResourcesInitialTab("mushaf");
+            onOpenResourcesTab={(tab) => {
+              setResourcesInitialTab(tab);
               setIsResourcesOpen(true);
             }}
+            onOpenTasmeeSetup={() => setIsTasmeeSetupOpen(true)}
             onOpenAbout={() => setIsAboutOpen(true)}
             onOpenTasmee={() => {
               if (tasmee.isActive) {
@@ -1472,6 +1480,10 @@ function App() {
               activeMushafId={activeMushafId}
               onOpenQiraatInspector={handleOpenQiraatInspectorForAyahs}
               onToggleChrome={() => setIsMobileChromeVisible((prev) => !prev)}
+              onMobileLongPressAyah={(ayah) => {
+                const selection = handleEnsureContextSelection(ayah);
+                setMobileVerseSheetAyahs(selection);
+              }}
             />
           ) : (
             <MushafSinglePageView
@@ -1827,6 +1839,11 @@ function App() {
             }}
           />
         )}
+
+        <MobileVerseSheet
+          ayahs={isAndroid ? mobileVerseSheetAyahs : null}
+          onClose={() => setMobileVerseSheetAyahs(null)}
+        />
 
         <TasmeeModelDialog
           open={isTasmeeModelOpen}

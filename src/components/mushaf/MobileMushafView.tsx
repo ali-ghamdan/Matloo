@@ -59,6 +59,7 @@ export interface MobileMushafViewProps {
   onOpenBookmarksSidebar: () => void;
   onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
   onOpenQiraatInspector?: (ayahs: readonly SelectedAyah[]) => void;
+  onMobileLongPressAyah?: (ayah: SelectedAyah) => void;
   onToggleChrome?: () => void;
 }
 
@@ -99,6 +100,7 @@ export function MobileMushafView({
   onOpenBookmarksSidebar,
   onOpenTafsir,
   onOpenQiraatInspector,
+  onMobileLongPressAyah,
   onToggleChrome,
 }: MobileMushafViewProps) {
   const safePage = clampMushafPage(currentPage);
@@ -242,6 +244,7 @@ export function MobileMushafView({
           onOpenBookmarksSidebar={onOpenBookmarksSidebar}
           onOpenTafsir={onOpenTafsir}
           onOpenQiraatInspector={onOpenQiraatInspector}
+          onMobileLongPressAyah={onMobileLongPressAyah}
         />
       </div>
 
