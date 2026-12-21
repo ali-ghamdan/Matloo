@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { MobileFastSettingsDialog } from "@/components/chrome/MobileFastSettingsDialog";
 import { MobileIndexDialog } from "@/components/chrome/MobileIndexDialog";
+import { MobileSegmentsDialog } from "@/components/chrome/MobileSegmentsDialog";
 import { MobileSettingsDialog } from "@/components/chrome/MobileSettingsDialog";
 import type { ResourceTab } from "@/components/resources/ResourcesDialog";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
@@ -23,21 +24,19 @@ import { cn } from "@/lib/utils";
 export interface MobileChromeProps {
   visible: boolean;
   currentPage: number;
-  isSidebarOpen: boolean;
+  isBookmarksOpen: boolean;
   isTasmeeActive: boolean;
   isTajweedEnabled: boolean;
   isTajweedDisabled: boolean;
   onToggleTajweed: () => void;
   isSegmentsEnabled: boolean;
   onToggleSegments: () => void;
+  disabledSegmentCategories: ReadonlySet<string>;
+  onToggleSegmentCategory: (categoryId: string) => void;
   themePreference: ThemePreference;
   onSelectTheme: (theme: ThemePreference) => void;
-  onOpenBookmarks: () => void;
+  onToggleBookmarks: () => void;
   onOpenReciterPicker: () => void;
-  onPlaySurah?: (surah: number, ayahCount: number) => void;
-  isRadioActive: boolean;
-  isRadioLoading: boolean;
-  onToggleRadio: () => void;
   onOpenResourcesTab: (tab: ResourceTab) => void;
   onOpenTasmeeSetup: () => void;
   onOpenAbout: () => void;
@@ -57,21 +56,19 @@ const TASMEE_LONG_PRESS_MS = 450;
 export function MobileChrome({
   visible,
   currentPage,
-  isSidebarOpen,
+  isBookmarksOpen,
   isTasmeeActive,
   isTajweedEnabled,
   isTajweedDisabled,
   onToggleTajweed,
   isSegmentsEnabled,
   onToggleSegments,
+  disabledSegmentCategories,
+  onToggleSegmentCategory,
   themePreference,
   onSelectTheme,
-  onOpenBookmarks,
+  onToggleBookmarks,
   onOpenReciterPicker,
-  onPlaySurah,
-  isRadioActive,
-  isRadioLoading,
-  onToggleRadio,
   onOpenResourcesTab,
   onOpenTasmeeSetup,
   onOpenAbout,
@@ -86,6 +83,7 @@ export function MobileChrome({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isIndexOpen, setIsIndexOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSegmentsDialogOpen, setIsSegmentsDialogOpen] = useState(false);
 
   const tasmeeHoldTimerRef = useRef<number | null>(null);
   const tasmeeLongPressedRef = useRef(false);
@@ -104,6 +102,10 @@ export function MobileChrome({
   });
   useAndroidBackHandler(isIndexOpen, () => {
     setIsIndexOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isSegmentsDialogOpen, () => {
+    setIsSegmentsDialogOpen(false);
     return true;
   });
 
@@ -220,12 +222,12 @@ export function MobileChrome({
 
         <button
           type="button"
-          onClick={onOpenBookmarks}
+          onClick={onToggleBookmarks}
           aria-label="الفواصل"
-          aria-pressed={isSidebarOpen}
+          aria-pressed={isBookmarksOpen}
           className={cn(
             NAV_BUTTON_CLASS,
-            isSidebarOpen && "text-primary",
+            isBookmarksOpen && "text-primary",
           )}
         >
           <BookmarkIcon aria-hidden="true" className="size-5" />
@@ -283,7 +285,6 @@ export function MobileChrome({
         onOpenChange={setIsIndexOpen}
         currentPage={currentPage}
         onJumpToAyah={onJumpToAyah}
-        onPlaySurah={onPlaySurah}
       />
 
       <MobileSettingsDialog
@@ -293,13 +294,19 @@ export function MobileChrome({
         isTajweedDisabled={isTajweedDisabled}
         onToggleTajweed={onToggleTajweed}
         isSegmentsEnabled={isSegmentsEnabled}
-        onToggleSegments={onToggleSegments}
-        isRadioActive={isRadioActive}
-        isRadioLoading={isRadioLoading}
-        onToggleRadio={onToggleRadio}
+        onOpenSegmentsManager={() => setIsSegmentsDialogOpen(true)}
         onOpenResourcesTab={onOpenResourcesTab}
         onOpenTasmeeSetup={onOpenTasmeeSetup}
         onOpenAbout={onOpenAbout}
+      />
+
+      <MobileSegmentsDialog
+        open={isSegmentsDialogOpen}
+        onOpenChange={setIsSegmentsDialogOpen}
+        isSegmentsEnabled={isSegmentsEnabled}
+        disabledSegmentCategories={disabledSegmentCategories}
+        onToggleSegments={onToggleSegments}
+        onToggleSegmentCategory={onToggleSegmentCategory}
       />
     </>
   );

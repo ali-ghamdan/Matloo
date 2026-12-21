@@ -28,6 +28,7 @@ export interface AyahTeleportTarget {
 export interface HizbRubuTabProps {
   query: string;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
+  scrollClassName?: string;
 }
 
 function RubuCircleIcon({
@@ -82,7 +83,11 @@ const INDEXED_RUBUS = RUBU_LIST.map((rubu) => {
   };
 });
 
-export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
+export function HizbRubuTab({
+  query,
+  onJumpToAyah,
+  scrollClassName = "h-[360px]",
+}: HizbRubuTabProps) {
   const trimmedQuery = query.trim();
   const activeMushafId = getEngineActiveMushaf();
 
@@ -125,7 +130,7 @@ export function HizbRubuTab({ query, onJumpToAyah }: HizbRubuTabProps) {
   }
 
   return (
-    <ScrollArea className="h-[360px]">
+    <ScrollArea className={scrollClassName}>
       <div className="flex flex-col gap-1 p-2">
         <div className="flex items-center justify-between px-2 py-1 text-[0.8125rem] leading-[1.45] text-muted-foreground">
           <span>الأحزاب والأرباع (٦٠ حزباً · ٢٤٠ ربعاً)</span>

@@ -1,14 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { SearchIcon, XIcon } from "lucide-react";
-import {
-  HizbRubuTab,
-  type AyahTeleportTarget,
-} from "@/components/search/HizbRubuTab";
+import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { VersesSearchTab } from "@/components/search/VersesSearchTab";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type {
   ChapterSearchResult,
   VerseSearchResult,
@@ -31,7 +27,6 @@ export function MobileSearchDialog({
   onSelectVerse,
   onJumpToAyah,
 }: MobileSearchDialogProps) {
-  const [activeTab, setActiveTab] = useState<"verses" | "hizb">("verses");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -55,11 +50,6 @@ export function MobileSearchDialog({
 
   const handleSelectVerse = (result: VerseSearchResult) => {
     onSelectVerse(result);
-    onOpenChange(false);
-  };
-
-  const handleJump = (target: AyahTeleportTarget) => {
-    onJumpToAyah(target);
     onOpenChange(false);
   };
 
@@ -116,40 +106,13 @@ export function MobileSearchDialog({
           </Button>
         </div>
 
-        <Tabs
-          value={activeTab}
-          onValueChange={(value) => {
-            if (value === "verses" || value === "hizb") {
-              setActiveTab(value);
-            }
-          }}
-          className="flex min-h-0 flex-1 flex-col gap-0"
-        >
-          <div className="shrink-0 border-b border-border bg-sidebar/60 px-3 py-2">
-            <TabsList className="grid h-10 w-full grid-cols-2">
-              <TabsTrigger value="verses">الآيات</TabsTrigger>
-              <TabsTrigger value="hizb">الأرباع والأحزاب</TabsTrigger>
-            </TabsList>
-          </div>
-
-          <TabsContent
-            value="verses"
-            className="min-h-0 flex-1 overflow-hidden data-[hidden]:hidden"
-          >
-            <VersesSearchTab
-              query={query}
-              onSelectChapter={handleSelectChapter}
-              onSelectVerse={handleSelectVerse}
-            />
-          </TabsContent>
-
-          <TabsContent
-            value="hizb"
-            className="min-h-0 flex-1 overflow-hidden data-[hidden]:hidden"
-          >
-            <HizbRubuTab query={query} onJumpToAyah={handleJump} />
-          </TabsContent>
-        </Tabs>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <VersesSearchTab
+            query={query}
+            onSelectChapter={handleSelectChapter}
+            onSelectVerse={handleSelectVerse}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -27,6 +27,14 @@ describe("getMobilePageMeta", () => {
     assert.equal(meta.juzNumber, 1);
   });
 
+  it("lists only Al-Baqarah on page 2 (not Al-Fatihah)", () => {
+    const meta = getMobilePageMeta(2);
+    assert.deepEqual(
+      meta.surahs.map((s) => s.number),
+      [2],
+    );
+  });
+
   it("returns multiple Surahs on shared final pages (e.g. page 604)", () => {
     const meta = getMobilePageMeta(604);
     assert.equal(meta.juzNumber, 30);

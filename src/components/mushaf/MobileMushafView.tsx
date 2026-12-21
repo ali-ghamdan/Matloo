@@ -180,13 +180,10 @@ export function MobileMushafView({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onClick={handleSurfaceClick}
-      className="flex h-full w-full flex-col items-center justify-between bg-background pt-[calc(3rem+env(safe-area-inset-top))] pb-[calc(3.5rem+env(safe-area-inset-bottom))] select-none touch-pan-y"
+      className="flex h-full w-full flex-col items-center justify-between bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] select-none touch-pan-y"
     >
       {/* In-page compact top header: Juz + optional Rub' (start/right) & Surah(s) (end/left) */}
-      <div
-        className="flex w-full shrink-0 items-center justify-between gap-2 px-2 pt-1.5 pb-1 text-[0.75rem] leading-tight text-muted-foreground"
-        style={{ maxWidth: `${pageWidth + 4}px` }}
-      >
+      <div className="flex w-full shrink-0 items-center justify-between gap-2 px-3 pt-1.5 pb-1 text-[0.75rem] leading-tight text-muted-foreground">
         <div className="flex min-w-0 items-center gap-1.5 truncate">
           <span className="font-medium tabular-nums">
             الجزء {toArabicNumbers(meta.juzNumber)}
@@ -250,7 +247,8 @@ export function MobileMushafView({
           onOpenTafsir={onOpenTafsir}
           onOpenQiraatInspector={onOpenQiraatInspector}
           onMobileLongPressAyah={onMobileLongPressAyah}
-          inlinePaddingPx={4}
+          frameless
+          inlinePaddingPx={2}
           onCanvasTap={() => {
             if (suppressTapAfterSwipeRef.current) {
               suppressTapAfterSwipeRef.current = false;
@@ -262,10 +260,7 @@ export function MobileMushafView({
       </div>
 
       {/* In-page compact bottom footer: centered page number + fixed end open-book side icon */}
-      <div
-        className="relative flex w-full shrink-0 items-center justify-center px-2 pt-0.5 pb-1"
-        style={{ maxWidth: `${pageWidth + 4}px` }}
-      >
+      <div className="relative flex w-full shrink-0 items-center justify-center px-3 pt-0.5 pb-1">
         <QuranicPageNumber
           pageNumber={safePage}
           onPageJump={onPageJump}

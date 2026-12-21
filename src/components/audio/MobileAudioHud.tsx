@@ -2,6 +2,7 @@ import {
   Loader2Icon,
   PauseIcon,
   PlayIcon,
+  RadioIcon,
   SlidersHorizontalIcon,
   SquareIcon,
   XIcon,
@@ -28,6 +29,10 @@ export interface MobileAudioHudProps {
   onResume: () => void;
   onStop: () => void;
   onDismissError: () => void;
+  isRadioActive?: boolean;
+  isRadioLoading?: boolean;
+  radioReciterName?: string | null;
+  onStopRadio?: () => void;
 }
 
 function formatRangeLabel(range: AudioPlaybackRange | null): string {
@@ -58,8 +63,13 @@ export function MobileAudioHud({
   onResume,
   onStop,
   onDismissError,
+  isRadioActive = false,
+  isRadioLoading = false,
+  radioReciterName = null,
+  onStopRadio,
 }: MobileAudioHudProps) {
-  if (status === "closed") {
+  const isRadioMode = isRadioActive || isRadioLoading;
+  if (status === "closed" && !isRadioMode) {
     return null;
   }
 
@@ -99,52 +109,89 @@ export function MobileAudioHud({
 
         {/* RTL order: Settings · Play/Pause (circle) · Reciter + Range · Stop (far end/left) */}
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onOpenSettings}
-            aria-label="إعدادات التلاوة الصوتية"
-            className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-          >
-            <SlidersHorizontalIcon aria-hidden="true" className="size-4" />
-          </Button>
+          {isRadioMode ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+              >
+                {isRadioLoading ? (
+                  <Loader2Icon className="size-5 animate-spin" />
+                ) : (
+                  <RadioIcon className="size-5" />
+                )}
+              </span>
 
-          <Button
-            type="button"
-            size="icon"
-            onClick={isPlaying ? onPause : onResume}
-            aria-label={isPlaying ? "إيقاف مؤقت" : "تشغيل التلاوة"}
-            className="size-11 shrink-0 rounded-full"
-          >
-            {isBuffering ? (
-              <Loader2Icon aria-hidden="true" className="size-5 animate-spin" />
-            ) : isPlaying ? (
-              <PauseIcon aria-hidden="true" className="size-5" />
-            ) : (
-              <PlayIcon aria-hidden="true" className="size-5" />
-            )}
-          </Button>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-xs font-semibold">
+                  {radioReciterName ?? "إذاعة ٢٤/٧"}
+                </span>
+                <span className="truncate text-[0.6875rem] text-muted-foreground">
+                  بث مباشر متواصل
+                </span>
+              </div>
 
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-xs font-semibold">
-              {recitation?.reciterName ?? "تلاوة قرآنية"}
-            </span>
-            <span className="truncate text-[0.6875rem] tabular-nums text-muted-foreground">
-              {formatRangeLabel(range)}
-            </span>
-          </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onStopRadio?.()}
+                aria-label="إيقاف الإذاعة"
+                className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-destructive"
+              >
+                <SquareIcon aria-hidden="true" className="size-4" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onOpenSettings}
+                aria-label="إعدادات التلاوة الصوتية"
+                className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              >
+                <SlidersHorizontalIcon aria-hidden="true" className="size-4" />
+              </Button>
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onStop}
-            aria-label="إيقاف التلاوة"
-            className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-destructive"
-          >
-            <SquareIcon aria-hidden="true" className="size-4" />
-          </Button>
+              <Button
+                type="button"
+                size="icon"
+                onClick={isPlaying ? onPause : onResume}
+                aria-label={isPlaying ? "إيقاف مؤقت" : "تشغيل التلاوة"}
+                className="size-11 shrink-0 rounded-full"
+              >
+                {isBuffering ? (
+                  <Loader2Icon aria-hidden="true" className="size-5 animate-spin" />
+                ) : isPlaying ? (
+                  <PauseIcon aria-hidden="true" className="size-5" />
+                ) : (
+                  <PlayIcon aria-hidden="true" className="size-5" />
+                )}
+              </Button>
+
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-xs font-semibold">
+                  {recitation?.reciterName ?? "تلاوة قرآنية"}
+                </span>
+                <span className="truncate text-[0.6875rem] tabular-nums text-muted-foreground">
+                  {formatRangeLabel(range)}
+                </span>
+              </div>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onStop}
+                aria-label="إيقاف التلاوة"
+                className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-destructive"
+              >
+                <SquareIcon aria-hidden="true" className="size-4" />
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>

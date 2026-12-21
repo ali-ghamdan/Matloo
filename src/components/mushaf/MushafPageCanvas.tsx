@@ -128,6 +128,8 @@ export interface MushafPageCanvasProps {
   inlinePaddingPx?: number;
   /** Optional mobile tap callback: when set, plain taps call this instead of selecting an ayah. */
   onCanvasTap?: () => void;
+  /** Optional frameless mode: drops the page card/background frame and embedded timing legend. */
+  frameless?: boolean;
   className?: string;
 }
 
@@ -508,6 +510,7 @@ export function MushafPageCanvas({
   onMobileLongPressAyah,
   inlinePaddingPx = PAGE_PAD_INLINE,
   onCanvasTap,
+  frameless = false,
   className,
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
@@ -1963,7 +1966,10 @@ export function MushafPageCanvas({
   return (
     <div
       className={cn(
-        "relative shrink-0 overflow-hidden rounded-lg bg-mushaf-page shadow-sm ring-1 ring-border/70",
+        "relative shrink-0 overflow-hidden",
+        frameless
+          ? "bg-transparent"
+          : "rounded-lg bg-mushaf-page shadow-sm ring-1 ring-border/70",
         className,
       )}
       style={{ width, height }}
@@ -2123,7 +2129,8 @@ export function MushafPageCanvas({
         </div>
       )}
 
-      {isTajweedEnabled &&
+      {!frameless &&
+        isTajweedEnabled &&
         onToggleTajweedFamily &&
         disabledTajweedFamilies &&
         (safePage === 1 || safePage === 2) && (

@@ -20,8 +20,8 @@ const SPREAD_HORIZONTAL_CHROME_PX = 65; // 64px inline padding + 1px central spi
 const SPREAD_MIN_HEIGHT_PX = 360;
 const SPREAD_MIN_WIDTH_PX = Math.round(SPREAD_MIN_HEIGHT_PX * MUSHAF_ASPECT_RATIO);
 
-const MOBILE_VERTICAL_META_PX = 232; // 48px top bar + 56px bottom nav + ~65px in-page header/footer rows + ~63px safe-area insets (top+bottom)
-const MOBILE_HORIZONTAL_MARGIN_PX = 4; // tight breathing margin for maximum Arabic legibility
+const MOBILE_VERTICAL_META_PX = 76; // compact in-page top & bottom rows only (safe-area handled in view)
+const MOBILE_HORIZONTAL_MARGIN_PX = 0; // true fit-to-width matching Quran & Wahy
 
 export interface ReadingModeState {
   mode: ReadingMode;

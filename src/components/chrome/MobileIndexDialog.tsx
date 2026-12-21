@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { PlayIcon, SearchIcon, XIcon } from "lucide-react";
+import { SearchIcon, XIcon } from "lucide-react";
 import {
   HizbRubuTab,
   type AyahTeleportTarget,
@@ -23,7 +23,6 @@ export interface MobileIndexDialogProps {
   onOpenChange: (open: boolean) => void;
   currentPage: number;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
-  onPlaySurah?: (surah: number, ayahCount: number) => void;
 }
 
 const JUZ_START_HIZB = new Map(
@@ -40,7 +39,6 @@ export function MobileIndexDialog({
   onOpenChange,
   currentPage,
   onJumpToAyah,
-  onPlaySurah,
 }: MobileIndexDialogProps) {
   const [activeTab, setActiveTab] = useState<"surahs" | "juz" | "rub">("surahs");
   const [filterQuery, setFilterQuery] = useState("");
@@ -185,21 +183,6 @@ export function MobileIndexDialog({
                           ص {toArabicNumbers(surah.startPage)}
                         </span>
                       </button>
-                      {onPlaySurah && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`تشغيل سورة ${surah.nameAr}`}
-                          onClick={() => {
-                            onPlaySurah(surah.number, surah.ayahCount);
-                            onOpenChange(false);
-                          }}
-                          className="size-10 shrink-0 text-muted-foreground hover:text-primary"
-                        >
-                          <PlayIcon aria-hidden="true" className="size-4" />
-                        </Button>
-                      )}
                     </div>
                   );
                 })}
@@ -248,7 +231,11 @@ export function MobileIndexDialog({
             value="rub"
             className="min-h-0 flex-1 overflow-hidden data-[hidden]:hidden"
           >
-            <HizbRubuTab query={filterQuery} onJumpToAyah={handleJump} />
+            <HizbRubuTab
+              query={filterQuery}
+              onJumpToAyah={handleJump}
+              scrollClassName="h-full"
+            />
           </TabsContent>
         </Tabs>
       </DialogContent>

@@ -13,6 +13,7 @@ import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import { MobileMushafView } from "@/components/mushaf/MobileMushafView";
 import { MobileVerseSheet } from "@/components/mushaf/MobileVerseSheet";
+import { MobileBookmarksDialog } from "@/components/sidebar/MobileBookmarksDialog";
 import {
   MushafSinglePageView,
   type HighlightedAyahTarget,
@@ -197,6 +198,8 @@ function App() {
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [isMobileBookmarksOpen, setIsMobileBookmarksOpen] =
+    useState<boolean>(false);
   const [isMobileChromeVisible, setIsMobileChromeVisible] = useState<boolean>(true);
   const [isMobileTasmeeStartOpen, setIsMobileTasmeeStartOpen] =
     useState<boolean>(false);
@@ -861,6 +864,10 @@ function App() {
     handleCloseSidebar();
     return true;
   });
+  useAndroidBackHandler(isMobileBookmarksOpen, () => {
+    setIsMobileBookmarksOpen(false);
+    return true;
+  });
   useAndroidBackHandler(isMobileRangeSelecting || selectedAyahs.length > 0, () => {
     handleClearSelection();
     return true;
@@ -1071,33 +1078,24 @@ function App() {
           <MobileChrome
             visible={isMobileChromeVisible}
             currentPage={currentPage}
-            isSidebarOpen={isSidebarOpen}
+            isBookmarksOpen={isMobileBookmarksOpen}
             isTasmeeActive={tasmee.isActive}
             isTajweedEnabled={effectiveTajweedEnabled}
             isTajweedDisabled={!isTajweedSupported}
             onToggleTajweed={handleToggleTajweed}
             isSegmentsEnabled={isSegmentsEnabled}
             onToggleSegments={handleToggleSegments}
+            disabledSegmentCategories={disabledSegmentCategories}
+            onToggleSegmentCategory={handleToggleSegmentCategory}
             themePreference={display.themePreference}
             onSelectTheme={display.setThemePreference}
-            onOpenBookmarks={handleOpenBookmarks}
+            onToggleBookmarks={() =>
+              setIsMobileBookmarksOpen((prev) => !prev)
+            }
             onOpenReciterPicker={() => {
               setIsMobileAudioSheetOpen(true);
               void audioPlayer.loadCatalogueAndPrefs().catch(() => {});
             }}
-            onPlaySurah={(surah, ayahCount) =>
-              requestAudioAction({
-                range: {
-                  startSurah: surah,
-                  startAyah: 1,
-                  endSurah: surah,
-                  endAyah: ayahCount,
-                },
-              })
-            }
-            isRadioActive={radioPlayer.isActive}
-            isRadioLoading={radioPlayer.isLoading}
-            onToggleRadio={radioPlayer.toggle}
             onOpenResourcesTab={(tab) => {
               setResourcesInitialTab(tab);
               setIsResourcesOpen(true);
@@ -1203,31 +1201,33 @@ function App() {
             </div>
           )}
 
-          <FloatingSidebar
-            open={isSidebarOpen && (!isFocusMode || isFocusChromeVisible)}
-            activeTab={sidebarTab}
-            readingMode={mode}
-            currentPage={currentPage}
-            bookmarks={bookmarks}
-            isLoadingBookmarks={isLoadingBookmarks}
-            bookmarksError={bookmarksError}
-            onClose={handleCloseSidebar}
-            onTabChange={setSidebarTab}
-            onJumpToAyah={handleJumpToAyah}
-            onPlaySurah={(surah, ayahCount) =>
-              requestAudioAction({
-                range: {
-                  startSurah: surah,
-                  startAyah: 1,
-                  endSurah: surah,
-                  endAyah: ayahCount,
-                },
-              })
-            }
-            onCreateBookmark={createBookmark}
-            onUpdateBookmark={updateBookmark}
-            onDeleteBookmark={deleteBookmark}
-          />
+          {!isAndroid && (
+            <FloatingSidebar
+              open={isSidebarOpen && (!isFocusMode || isFocusChromeVisible)}
+              activeTab={sidebarTab}
+              readingMode={mode}
+              currentPage={currentPage}
+              bookmarks={bookmarks}
+              isLoadingBookmarks={isLoadingBookmarks}
+              bookmarksError={bookmarksError}
+              onClose={handleCloseSidebar}
+              onTabChange={setSidebarTab}
+              onJumpToAyah={handleJumpToAyah}
+              onPlaySurah={(surah, ayahCount) =>
+                requestAudioAction({
+                  range: {
+                    startSurah: surah,
+                    startAyah: 1,
+                    endSurah: surah,
+                    endAyah: ayahCount,
+                  },
+                })
+              }
+              onCreateBookmark={createBookmark}
+              onUpdateBookmark={updateBookmark}
+              onDeleteBookmark={deleteBookmark}
+            />
+          )}
 
           <TafsirDialog
             open={isTafsirOpen}
@@ -1593,7 +1593,7 @@ function App() {
             />
           )}
 
-          {isSegmentsEnabled && !tasmee.isActive && (
+          {!isAndroid && isSegmentsEnabled && !tasmee.isActive && (
             <SegmentsLegendBar
               disabledCategories={disabledSegmentCategories}
               onToggleCategory={handleToggleSegmentCategory}
@@ -1744,6 +1744,10 @@ function App() {
             onResume={() => void audioPlayer.resume()}
             onStop={audioPlayer.stop}
             onDismissError={audioPlayer.clearError}
+            isRadioActive={radioPlayer.isActive}
+            isRadioLoading={radioPlayer.isLoading}
+            radioReciterName={radioPlayer.currentReciterName}
+            onStopRadio={radioPlayer.stop}
           />
         ) : !(isFocusMode && !isFocusChromeVisible) ? (
           <AudioPlayerHud
@@ -1817,6 +1821,20 @@ function App() {
               }
               void tasmee.startSession(config);
             }}
+          />
+        )}
+
+        {isAndroid && (
+          <MobileBookmarksDialog
+            open={isMobileBookmarksOpen}
+            onOpenChange={setIsMobileBookmarksOpen}
+            bookmarks={bookmarks}
+            isLoading={isLoadingBookmarks}
+            error={bookmarksError}
+            onJumpToAyah={handleJumpToAyah}
+            onCreateBookmark={createBookmark}
+            onUpdateBookmark={updateBookmark}
+            onDeleteBookmark={deleteBookmark}
           />
         )}
 

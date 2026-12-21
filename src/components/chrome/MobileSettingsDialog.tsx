@@ -7,9 +7,7 @@ import {
   HistoryIcon,
   InfoIcon,
   LayersIcon,
-  Loader2Icon,
   MicIcon,
-  RadioIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
   XIcon,
@@ -26,10 +24,7 @@ export interface MobileSettingsDialogProps {
   isTajweedDisabled: boolean;
   onToggleTajweed: () => void;
   isSegmentsEnabled: boolean;
-  onToggleSegments: () => void;
-  isRadioActive: boolean;
-  isRadioLoading: boolean;
-  onToggleRadio: () => void;
+  onOpenSegmentsManager: () => void;
   onOpenResourcesTab: (tab: ResourceTab) => void;
   onOpenTasmeeSetup: () => void;
   onOpenAbout: () => void;
@@ -82,10 +77,7 @@ export function MobileSettingsDialog({
   isTajweedDisabled,
   onToggleTajweed,
   isSegmentsEnabled,
-  onToggleSegments,
-  isRadioActive,
-  isRadioLoading,
-  onToggleRadio,
+  onOpenSegmentsManager,
   onOpenResourcesTab,
   onOpenTasmeeSetup,
   onOpenAbout,
@@ -151,7 +143,7 @@ export function MobileSettingsDialog({
                       {isSegmentsEnabled ? "مفعّل" : "متوقف"}
                     </span>
                   }
-                  onClick={onToggleSegments}
+                  onClick={openAndClose(onOpenSegmentsManager)}
                 />
               </div>
             </section>
@@ -169,27 +161,6 @@ export function MobileSettingsDialog({
                   icon={<BookOpenTextIcon aria-hidden="true" className="size-4" />}
                   label="إدارة كتب التفسير"
                   onClick={openAndClose(() => onOpenResourcesTab("tafsir"))}
-                />
-                <SettingsRow
-                  icon={
-                    isRadioLoading ? (
-                      <Loader2Icon aria-hidden="true" className="size-4 animate-spin" />
-                    ) : (
-                      <RadioIcon aria-hidden="true" className="size-4" />
-                    )
-                  }
-                  label="إذاعة ٢٤/٧"
-                  disabled={isRadioLoading}
-                  trailing={
-                    <span className="text-xs text-muted-foreground">
-                      {isRadioLoading
-                        ? "جارٍ التشغيل…"
-                        : isRadioActive
-                          ? "تعمل الآن"
-                          : "متوقفة"}
-                    </span>
-                  }
-                  onClick={onToggleRadio}
                 />
               </div>
             </section>

@@ -38,20 +38,20 @@ export function getMobilePageMeta(rawPage: number): MobilePageMeta {
 
   const rubuStart = RUBU_LIST.find((rubu) => rubu.startPage === page) ?? null;
 
-  // Surahs that start on or before `page` and have not finished before `page`.
-  // A Surah spans from its `startPage` through the next Surah's `startPage`
-  // (inclusive only if the next Surah shares a page with it).
-  const surahs: SurahMeta[] = [];
-  for (let index = 0; index < SURAHS.length; index += 1) {
-    const surah = SURAHS[index];
-    const nextSurah = SURAHS[index + 1];
-    if (surah.startPage > page) {
-      break;
+  const startingHere = SURAHS.filter((surah) => surah.startPage === page);
+  let surahs: SurahMeta[];
+  if (startingHere.length > 0) {
+    surahs = startingHere;
+  } else {
+    let active = SURAHS[0];
+    for (const surah of SURAHS) {
+      if (surah.startPage < page) {
+        active = surah;
+      } else {
+        break;
+      }
     }
-    const endsBeforePage = nextSurah !== undefined && nextSurah.startPage < page;
-    if (!endsBeforePage) {
-      surahs.push(surah);
-    }
+    surahs = [active];
   }
 
   return {
