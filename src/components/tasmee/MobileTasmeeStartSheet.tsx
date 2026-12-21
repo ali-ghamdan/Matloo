@@ -1,0 +1,306 @@
+import { useEffect, useMemo, useState } from "react";
+import { DownloadIcon, MicIcon, XIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SURAHS } from "@/data/quran-metadata";
+import type { TasmeeStartConfig } from "@/hooks/useTasmeeSession";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { getFirstAyahOnPage } from "@/lib/quran-search";
+import { cn } from "@/lib/utils";
+
+export interface MobileTasmeeStartSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  currentPage: number;
+  isModelReady: boolean;
+  onOpenModelDialog: () => void;
+  onStartSession: (config: TasmeeStartConfig) => void;
+}
+
+type StartMode = "free" | "range";
+
+function clampInt(raw: string, min: number, max: number, fallback: number): number {
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, parsed));
+}
+
+export function MobileTasmeeStartSheet({
+  open,
+  onOpenChange,
+  currentPage,
+  isModelReady,
+  onOpenModelDialog,
+  onStartSession,
+}: MobileTasmeeStartSheetProps) {
+  const [startMode, setStartMode] = useState<StartMode>("free");
+  const [startSurah, setStartSurah] = useState<number>(1);
+  const [startAyah, setStartAyah] = useState<number>(1);
+  const [endSurah, setEndSurah] = useState<number>(1);
+  const [endAyah, setEndAyah] = useState<number>(7);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let cancelled = false;
+    void getFirstAyahOnPage(currentPage)
+      .then((first) => {
+        if (cancelled) {
+          return;
+        }
+        const surahMeta =
+          SURAHS.find((s) => s.number === (first?.surah ?? 1)) ?? SURAHS[0];
+        setStartSurah(surahMeta.number);
+        setStartAyah(first?.ayah ?? 1);
+        setEndSurah(surahMeta.number);
+        setEndAyah(surahMeta.ayahCount);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPage, open]);
+
+  const startSurahMeta = useMemo(
+    () => SURAHS.find((s) => s.number === startSurah) ?? SURAHS[0],
+    [startSurah],
+  );
+  const endSurahMeta = useMemo(
+    () => SURAHS.find((s) => s.number === endSurah) ?? SURAHS[0],
+    [endSurah],
+  );
+
+  const handleStart = () => {
+    if (!isModelReady) {
+      onOpenChange(false);
+      onOpenModelDialog();
+      return;
+    }
+
+    if (startMode === "free") {
+      onStartSession({
+        mode: "strict_hide",
+        maskStyle: "hide",
+        rangeType: "page_range",
+        startPage: currentPage,
+        endPage: null,
+        startSurah,
+        startAyah,
+        endSurah,
+        endAyah: startSurahMeta.ayahCount,
+        sensitivity: "strict",
+        holdOnMistake: true,
+        detectTajweed: false,
+        includeUnverifiedChecks: false,
+        soundEnabled: true,
+        freeRecitation: true,
+      });
+      onOpenChange(false);
+      return;
+    }
+
+    const safeStartSurah = startSurahMeta.number;
+    const safeStartAyah = Math.max(1, Math.min(startAyah, startSurahMeta.ayahCount));
+    const safeEndSurah = Math.max(safeStartSurah, endSurahMeta.number);
+    const resolvedEndMeta = SURAHS.find((s) => s.number === safeEndSurah) ?? endSurahMeta;
+    const minEndAyah = safeEndSurah === safeStartSurah ? safeStartAyah : 1;
+    const safeEndAyah = Math.max(minEndAyah, Math.min(endAyah, resolvedEndMeta.ayahCount));
+
+    onStartSession({
+      mode: "strict_hide",
+      maskStyle: "hide",
+      rangeType: "ayah_range",
+      startPage: currentPage,
+      endPage: null,
+      startSurah: safeStartSurah,
+      startAyah: safeStartAyah,
+      endSurah: safeEndSurah,
+      endAyah: safeEndAyah,
+      sensitivity: "strict",
+      holdOnMistake: true,
+      detectTajweed: false,
+      includeUnverifiedChecks: false,
+      soundEnabled: true,
+      freeRecitation: false,
+    });
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        dir="rtl"
+        showCloseButton={false}
+        className="inset-x-0 top-auto bottom-0 left-0 flex w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-4 rounded-t-2xl rounded-b-none border-x-0 border-b-0 bg-card px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-none"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <DialogTitle className="text-base font-semibold">بدء التسميع</DialogTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => onOpenChange(false)}
+            aria-label="إغلاق نافذة التسميع"
+            className="size-10 shrink-0 text-muted-foreground"
+          >
+            <XIcon aria-hidden="true" className="size-5" />
+          </Button>
+        </div>
+
+        <div role="group" aria-label="وضع البدء" className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            aria-pressed={startMode === "free"}
+            onClick={() => setStartMode("free")}
+            className={cn(
+              "flex min-h-14 flex-col items-start justify-center gap-0.5 rounded-xl border px-3 py-2 text-start transition-colors",
+              startMode === "free"
+                ? "border-primary bg-primary/15 text-foreground"
+                : "border-border bg-background/60 text-muted-foreground",
+            )}
+          >
+            <span className="text-sm font-semibold">تسميع حر</span>
+            <span className="text-xs opacity-80">تحديد البداية تلقائياً</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={startMode === "range"}
+            onClick={() => setStartMode("range")}
+            className={cn(
+              "flex min-h-14 flex-col items-start justify-center gap-0.5 rounded-xl border px-3 py-2 text-start transition-colors",
+              startMode === "range"
+                ? "border-primary bg-primary/15 text-foreground"
+                : "border-border bg-background/60 text-muted-foreground",
+            )}
+          >
+            <span className="text-sm font-semibold">نطاق محدد</span>
+            <span className="text-xs opacity-80">اختيار من سورة وآية</span>
+          </button>
+        </div>
+
+        {startMode === "range" && (
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-background/40 p-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="mobile-tasmee-start-surah" className="text-xs text-muted-foreground">
+                من سورة
+              </Label>
+              <select
+                id="mobile-tasmee-start-surah"
+                value={startSurah}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setStartSurah(next);
+                  setStartAyah(1);
+                  if (endSurah < next) {
+                    setEndSurah(next);
+                    const meta = SURAHS.find((s) => s.number === next);
+                    setEndAyah(meta?.ayahCount ?? 1);
+                  }
+                }}
+                className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+              >
+                {SURAHS.map((s) => (
+                  <option key={s.number} value={s.number}>
+                    {toArabicNumbers(s.number)}. {s.nameAr}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="mobile-tasmee-start-ayah" className="text-xs text-muted-foreground">
+                من آية
+              </Label>
+              <Input
+                id="mobile-tasmee-start-ayah"
+                type="number"
+                min={1}
+                max={startSurahMeta.ayahCount}
+                value={startAyah}
+                onChange={(event) =>
+                  setStartAyah(clampInt(event.target.value, 1, startSurahMeta.ayahCount, 1))
+                }
+                className="h-10 tabular-nums"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="mobile-tasmee-end-surah" className="text-xs text-muted-foreground">
+                إلى سورة
+              </Label>
+              <select
+                id="mobile-tasmee-end-surah"
+                value={endSurah}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setEndSurah(next);
+                  const meta = SURAHS.find((s) => s.number === next);
+                  setEndAyah(meta?.ayahCount ?? 1);
+                }}
+                className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+              >
+                {SURAHS.filter((s) => s.number >= startSurah).map((s) => (
+                  <option key={s.number} value={s.number}>
+                    {toArabicNumbers(s.number)}. {s.nameAr}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="mobile-tasmee-end-ayah" className="text-xs text-muted-foreground">
+                إلى آية
+              </Label>
+              <Input
+                id="mobile-tasmee-end-ayah"
+                type="number"
+                min={endSurah === startSurah ? startAyah : 1}
+                max={endSurahMeta.ayahCount}
+                value={endAyah}
+                onChange={(event) =>
+                  setEndAyah(
+                    clampInt(
+                      event.target.value,
+                      endSurah === startSurah ? startAyah : 1,
+                      endSurahMeta.ayahCount,
+                      endSurahMeta.ayahCount,
+                    ),
+                  )
+                }
+                className="h-10 tabular-nums"
+              />
+            </div>
+          </div>
+        )}
+
+        <Button
+          type="button"
+          onClick={handleStart}
+          className="h-12 w-full gap-2 text-sm font-semibold"
+        >
+          {isModelReady ? (
+            <>
+              <MicIcon aria-hidden="true" className="size-4" />
+              <span>{startMode === "free" ? "ابدأ التسميع الحر" : "ابدأ التسميع"}</span>
+            </>
+          ) : (
+            <>
+              <DownloadIcon aria-hidden="true" className="size-4" />
+              <span>تحميل نموذج التسميع أولاً</span>
+            </>
+          )}
+        </Button>
+
+        <p className="text-center text-xs text-muted-foreground">
+          تلميح: اضغط مطولاً على زر التسميع في الشريط السفلي للبدء الحر فوراً.
+        </p>
+      </DialogContent>
+    </Dialog>
+  );
+}

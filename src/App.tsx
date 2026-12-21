@@ -30,6 +30,8 @@ import { ResourcesDialog, type ResourceTab } from "@/components/resources/Resour
 import { TafsirDialog, type TafsirAyahTarget } from "@/components/tafsir/TafsirDialog";
 import { AboutDialog } from "@/components/updater/AboutDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
+import { MobileTasmeeBar } from "@/components/tasmee/MobileTasmeeBar";
+import { MobileTasmeeStartSheet } from "@/components/tasmee/MobileTasmeeStartSheet";
 import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
 import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
 import { TasmeeReviewSidebar } from "@/components/tasmee/TasmeeReviewSidebar";
@@ -78,6 +80,7 @@ import {
 import {
   getAyahPage,
   getAyahTexts,
+  getFirstAyahOnPage,
   type VerseSearchResult,
 } from "@/lib/quran-search";
 import {
@@ -193,6 +196,8 @@ function App() {
   const [jumpToken, setJumpToken] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isMobileChromeVisible, setIsMobileChromeVisible] = useState<boolean>(true);
+  const [isMobileTasmeeStartOpen, setIsMobileTasmeeStartOpen] =
+    useState<boolean>(false);
   const [isMobileRangeSelecting, setIsMobileRangeSelecting] =
     useState<boolean>(false);
   const { stepUiZoom, resetUiZoom } = display;
@@ -624,6 +629,40 @@ function App() {
     }
   }, [activeMushafId, audioPlayer.status, radioPlayer, tasmee]);
 
+  const handleMobileQuickStartFreeTasmee = useCallback(() => {
+    if (radioPlayer.isActive) {
+      radioPlayer.stop();
+    }
+    if (audioPlayer.status !== "closed") {
+      audioPlayer.stop();
+    }
+    if (tasmee.modelStatus !== "ready") {
+      setIsTasmeeModelOpen(true);
+      void tasmee.checkModelStatus();
+      return;
+    }
+    void (async () => {
+      const first = await getFirstAyahOnPage(currentPage).catch(() => null);
+      await tasmee.startSession({
+        mode: "strict_hide",
+        maskStyle: "hide",
+        rangeType: "page_range",
+        startPage: currentPage,
+        endPage: null,
+        startSurah: first?.surah ?? 1,
+        startAyah: first?.ayah ?? 1,
+        endSurah: first?.surah ?? 1,
+        endAyah: first?.ayah ?? 1,
+        sensitivity: "strict",
+        holdOnMistake: true,
+        detectTajweed: false,
+        includeUnverifiedChecks: false,
+        soundEnabled: true,
+        freeRecitation: true,
+      });
+    })();
+  }, [audioPlayer, currentPage, radioPlayer, tasmee]);
+
   const requestAudioAction = useCallback(
     (options: {
       range?: AudioPlaybackRange;
@@ -782,6 +821,10 @@ function App() {
   });
   useAndroidBackHandler(isTasmeeSetupOpen, () => {
     setIsTasmeeSetupOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(isMobileTasmeeStartOpen, () => {
+    setIsMobileTasmeeStartOpen(false);
     return true;
   });
   useAndroidBackHandler(isReciterPickerOpen, () => {
@@ -1050,7 +1093,14 @@ function App() {
               setIsResourcesOpen(true);
             }}
             onOpenAbout={() => setIsAboutOpen(true)}
-            onOpenTasmee={handleOpenTasmee}
+            onOpenTasmee={() => {
+              if (tasmee.isActive) {
+                setIsMobileChromeVisible(true);
+              } else {
+                setIsMobileTasmeeStartOpen(true);
+              }
+            }}
+            onQuickStartFreeTasmee={handleMobileQuickStartFreeTasmee}
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
             onSelectSearchVerse={handleSelectSearchVerse}
@@ -1539,7 +1589,27 @@ function App() {
             />
           )}
 
-          {tasmee.isActive && (
+          {tasmee.isActive && isAndroid ? (
+            <MobileTasmeeBar
+              chromeVisible={isMobileChromeVisible}
+              isStarting={tasmee.isStarting}
+              isListening={tasmee.isListening}
+              isCalibratingNoise={tasmee.isCalibrating}
+              isProcessing={tasmee.isProcessing}
+              isDetectingAyah={tasmee.isDetectingAyah}
+              isPaused={tasmee.isPaused}
+              speechDetected={tasmee.speechDetected}
+              wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
+              totalWords={tasmee.slice?.words.length ?? 0}
+              mistakesCount={tasmee.flags.length}
+              error={tasmee.sessionError}
+              onPause={() => void tasmee.pauseSession()}
+              onResume={() => void tasmee.resumeSession()}
+              onStopAndSave={() => void tasmee.stopSession()}
+              onCancel={() => void tasmee.cancelSession()}
+              onDismissError={tasmee.clearSessionError}
+            />
+          ) : tasmee.isActive ? (
             <TasmeeHudBar
               isStarting={tasmee.isStarting}
               isListening={tasmee.isListening}
@@ -1586,7 +1656,7 @@ function App() {
               onCloseFlagInspector={() => tasmee.setInspectedFlagKey(null)}
               onDismissError={tasmee.clearSessionError}
             />
-          )}
+          ) : null}
 
           {!tasmee.isActive && tasmee.sessionError && (
             <div
@@ -1715,6 +1785,28 @@ function App() {
           onOpenSessionReview={(id) => void tasmee.openSavedSessionReview(id)}
           onDeleteAllSessions={tasmee.clearAllSavedSessions}
         />
+
+        {isAndroid && (
+          <MobileTasmeeStartSheet
+            open={isMobileTasmeeStartOpen}
+            onOpenChange={setIsMobileTasmeeStartOpen}
+            currentPage={currentPage}
+            isModelReady={tasmee.modelStatus === "ready"}
+            onOpenModelDialog={() => {
+              setIsTasmeeModelOpen(true);
+              void tasmee.checkModelStatus();
+            }}
+            onStartSession={(config) => {
+              if (radioPlayer.isActive) {
+                radioPlayer.stop();
+              }
+              if (audioPlayer.status !== "closed") {
+                audioPlayer.stop();
+              }
+              void tasmee.startSession(config);
+            }}
+          />
+        )}
 
         <TasmeeModelDialog
           open={isTasmeeModelOpen}
