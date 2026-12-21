@@ -20,8 +20,8 @@ const SPREAD_HORIZONTAL_CHROME_PX = 65; // 64px inline padding + 1px central spi
 const SPREAD_MIN_HEIGHT_PX = 360;
 const SPREAD_MIN_WIDTH_PX = Math.round(SPREAD_MIN_HEIGHT_PX * MUSHAF_ASPECT_RATIO);
 
-const MOBILE_VERTICAL_META_PX = 84; // compact in-page top row + bottom medallion/book row
-const MOBILE_HORIZONTAL_MARGIN_PX = 8; // minimal breathing margin on narrow phones
+const MOBILE_VERTICAL_META_PX = 232; // 48px top bar + 56px bottom nav + ~65px in-page header/footer rows + ~63px safe-area insets (top+bottom)
+const MOBILE_HORIZONTAL_MARGIN_PX = 4; // tight breathing margin for maximum Arabic legibility
 
 export interface ReadingModeState {
   mode: ReadingMode;

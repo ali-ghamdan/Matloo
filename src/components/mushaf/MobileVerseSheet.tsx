@@ -1,4 +1,4 @@
-import { XIcon } from "lucide-react";
+import { BookOpenTextIcon, CopyIcon, PlayIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SURAHS } from "@/data/quran-metadata";
@@ -6,23 +6,27 @@ import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 
 export interface MobileVerseSheetProps {
-  ayahs: readonly SelectedAyah[] | null;
+  ayah: SelectedAyah | null;
   onClose: () => void;
+  onCopy: (ayah: SelectedAyah) => void;
+  onOpenTafsir: (ayah: SelectedAyah) => void;
+  onPlay: (ayah: SelectedAyah) => void;
 }
 
-function getSheetHeading(ayahs: readonly SelectedAyah[]): string {
-  if (ayahs.length === 1) {
-    const only = ayahs[0];
-    const surahName =
-      SURAHS.find((s) => s.number === only.surah)?.nameAr ??
-      `سورة ${toArabicNumbers(only.surah)}`;
-    return `${surahName} • آية ${toArabicNumbers(only.ayah)}`;
-  }
-  return `${toArabicNumbers(ayahs.length)} آيات محددة`;
-}
-
-export function MobileVerseSheet({ ayahs, onClose }: MobileVerseSheetProps) {
-  const open = ayahs !== null && ayahs.length > 0;
+export function MobileVerseSheet({
+  ayah,
+  onClose,
+  onCopy,
+  onOpenTafsir,
+  onPlay,
+}: MobileVerseSheetProps) {
+  const open = ayah !== null;
+  const heading = ayah
+    ? `${
+        SURAHS.find((s) => s.number === ayah.surah)?.nameAr ??
+        `سورة ${toArabicNumbers(ayah.surah)}`
+      } • آية ${toArabicNumbers(ayah.ayah)}`
+    : "خيارات الآية";
 
   return (
     <Dialog
@@ -36,11 +40,12 @@ export function MobileVerseSheet({ ayahs, onClose }: MobileVerseSheetProps) {
       <DialogContent
         dir="rtl"
         showCloseButton={false}
-        className="inset-x-0 top-auto bottom-0 left-0 flex w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-3 rounded-t-2xl rounded-b-none border-x-0 border-b-0 bg-card px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-none"
+        placement="bottom"
+        className="gap-3 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
       >
         <div className="flex items-center justify-between gap-2">
           <DialogTitle className="truncate text-base font-semibold">
-            {open ? getSheetHeading(ayahs) : "خيارات الآية"}
+            {heading}
           </DialogTitle>
           <Button
             type="button"
@@ -54,9 +59,49 @@ export function MobileVerseSheet({ ayahs, onClose }: MobileVerseSheetProps) {
           </Button>
         </div>
 
-        <p className="py-4 text-center text-sm text-muted-foreground">
-          سيتم إضافة إجراءات الآية في التحديث القادم.
-        </p>
+        <div className="grid grid-cols-3 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (!ayah) return;
+              onCopy(ayah);
+              onClose();
+            }}
+            className="h-14 flex-col gap-1 text-xs"
+          >
+            <CopyIcon aria-hidden="true" className="size-4 text-primary" />
+            <span>نسخ</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (!ayah) return;
+              onOpenTafsir(ayah);
+              onClose();
+            }}
+            className="h-14 flex-col gap-1 text-xs"
+          >
+            <BookOpenTextIcon aria-hidden="true" className="size-4 text-primary" />
+            <span>تفسير</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (!ayah) return;
+              onPlay(ayah);
+              onClose();
+            }}
+            className="h-14 flex-col gap-1 text-xs"
+          >
+            <PlayIcon aria-hidden="true" className="size-4 text-primary" />
+            <span>تشغيل</span>
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

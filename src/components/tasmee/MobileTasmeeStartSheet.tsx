@@ -136,7 +136,8 @@ export function MobileTasmeeStartSheet({
       <DialogContent
         dir="rtl"
         showCloseButton={false}
-        className="inset-x-0 top-auto bottom-0 left-0 flex w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-4 rounded-t-2xl rounded-b-none border-x-0 border-b-0 bg-card px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-none"
+        placement="bottom"
+        className="gap-4 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
       >
         <div className="flex items-center justify-between gap-2">
           <DialogTitle className="text-base font-semibold">بدء التسميع</DialogTitle>

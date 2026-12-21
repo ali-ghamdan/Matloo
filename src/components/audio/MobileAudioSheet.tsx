@@ -172,7 +172,8 @@ export function MobileAudioSheet({
       <DialogContent
         dir="rtl"
         showCloseButton={false}
-        className="inset-x-0 top-auto bottom-0 left-0 flex max-h-[88svh] w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-4 overflow-y-auto rounded-t-2xl rounded-b-none border-x-0 border-b-0 bg-card px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-none"
+        placement="bottom"
+        className="max-h-[88svh] gap-4 overflow-y-auto px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
       >
         <DialogTitle className="sr-only">إعدادات التلاوة الصوتية</DialogTitle>
 

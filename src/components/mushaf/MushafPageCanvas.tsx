@@ -124,6 +124,10 @@ export interface MushafPageCanvasProps {
   onOpenTafsir?: (ayahs: readonly SelectedAyah[]) => void;
   onOpenQiraatInspector?: (ayahs: readonly SelectedAyah[]) => void;
   onMobileLongPressAyah?: (ayah: SelectedAyah) => void;
+  /** Optional override for internal horizontal canvas padding (defaults to 16px). */
+  inlinePaddingPx?: number;
+  /** Optional mobile tap callback: when set, plain taps call this instead of selecting an ayah. */
+  onCanvasTap?: () => void;
   className?: string;
 }
 
@@ -502,6 +506,8 @@ export function MushafPageCanvas({
   onOpenTafsir,
   onOpenQiraatInspector,
   onMobileLongPressAyah,
+  inlinePaddingPx = PAGE_PAD_INLINE,
+  onCanvasTap,
   className,
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
@@ -787,8 +793,8 @@ export function MushafPageCanvas({
       viewportH: height,
       padTop: PAGE_PAD_TOP,
       padBottom: PAGE_PAD_BOTTOM,
-      padLeft: PAGE_PAD_INLINE,
-      padRight: PAGE_PAD_INLINE,
+      padLeft: inlinePaddingPx,
+      padRight: inlinePaddingPx,
       lineSpacing: 1.0,
       fillHeight: false,
       gridLines: 0,
@@ -1312,6 +1318,7 @@ export function MushafPageCanvas({
     bookmarkColorsByAyah,
     tajweedRevision,
     onActiveTasmeeWordRect,
+    inlinePaddingPx,
   ]);
 
   // Layer 1: Transient teleport shine animation that fades out automatically.
@@ -1897,6 +1904,10 @@ export function MushafPageCanvas({
         }
         setTasmeeWordPopover(null);
       }
+      if (onCanvasTap) {
+        onCanvasTap();
+        return;
+      }
       const hitAyah = resolveAyahAtClientPoint(event.clientX, event.clientY);
       if (!hitAyah) {
         onClearSelection();
@@ -1930,6 +1941,7 @@ export function MushafPageCanvas({
       clearAllHovers,
       tasmeeOverlay,
       onInspectTasmeeFlag,
+      onCanvasTap,
       resolveAyahAtClientPoint,
       onClearSelection,
       onSelectRangeToAyah,

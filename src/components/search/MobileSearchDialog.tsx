@@ -68,7 +68,8 @@ export function MobileSearchDialog({
       <DialogContent
         dir="rtl"
         showCloseButton={false}
-        className="inset-0 top-0 left-0 flex h-svh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background p-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:max-w-none"
+        placement="fullscreen"
+        className="gap-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
       >
         <DialogTitle className="sr-only">البحث في القرآن</DialogTitle>
 

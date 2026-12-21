@@ -110,6 +110,7 @@ export function MobileMushafView({
     x: number;
     y: number;
   } | null>(null);
+  const suppressTapAfterSwipeRef = useRef(false);
 
   const surahHeaderLabel = useMemo(
     () => meta.surahs.map((s) => s.nameAr).join(" • "),
@@ -150,6 +151,10 @@ export function MobileMushafView({
     // swiping left (negative dx) moves back to the previous page.
     const nextPage = dx > 0 ? safePage + 1 : safePage - 1;
     if (nextPage >= MUSHAF_MIN_PAGE && nextPage <= MUSHAF_MAX_PAGE) {
+      suppressTapAfterSwipeRef.current = true;
+      window.setTimeout(() => {
+        suppressTapAfterSwipeRef.current = false;
+      }, 300);
       onPageJump(nextPage);
     }
   };
@@ -175,12 +180,12 @@ export function MobileMushafView({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onClick={handleSurfaceClick}
-      className="flex h-full w-full flex-col items-center justify-between bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] select-none touch-pan-y"
+      className="flex h-full w-full flex-col items-center justify-between bg-background pt-[calc(3rem+env(safe-area-inset-top))] pb-[calc(3.5rem+env(safe-area-inset-bottom))] select-none touch-pan-y"
     >
       {/* In-page compact top header: Juz + optional Rub' (start/right) & Surah(s) (end/left) */}
       <div
-        className="flex w-full shrink-0 items-center justify-between gap-2 px-3 pt-1.5 pb-1 text-[0.75rem] leading-tight text-muted-foreground"
-        style={{ maxWidth: `${pageWidth + 8}px` }}
+        className="flex w-full shrink-0 items-center justify-between gap-2 px-2 pt-1.5 pb-1 text-[0.75rem] leading-tight text-muted-foreground"
+        style={{ maxWidth: `${pageWidth + 4}px` }}
       >
         <div className="flex min-w-0 items-center gap-1.5 truncate">
           <span className="font-medium tabular-nums">
@@ -245,13 +250,21 @@ export function MobileMushafView({
           onOpenTafsir={onOpenTafsir}
           onOpenQiraatInspector={onOpenQiraatInspector}
           onMobileLongPressAyah={onMobileLongPressAyah}
+          inlinePaddingPx={4}
+          onCanvasTap={() => {
+            if (suppressTapAfterSwipeRef.current) {
+              suppressTapAfterSwipeRef.current = false;
+              return;
+            }
+            onToggleChrome?.();
+          }}
         />
       </div>
 
       {/* In-page compact bottom footer: centered page number + fixed end open-book side icon */}
       <div
-        className="relative flex w-full shrink-0 items-center justify-center px-3 pt-0.5 pb-1"
-        style={{ maxWidth: `${pageWidth + 8}px` }}
+        className="relative flex w-full shrink-0 items-center justify-center px-2 pt-0.5 pb-1"
+        style={{ maxWidth: `${pageWidth + 4}px` }}
       >
         <QuranicPageNumber
           pageNumber={safePage}

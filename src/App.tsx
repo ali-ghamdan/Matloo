@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { XIcon } from "lucide-react";
 import { MobileChrome } from "@/components/chrome/MobileChrome";
-import { MobileSelectionBar } from "@/components/chrome/MobileSelectionBar";
 import {
   Titlebar,
   type InstalledMushafOption,
@@ -203,8 +202,8 @@ function App() {
     useState<boolean>(false);
   const [isMobileAudioSheetOpen, setIsMobileAudioSheetOpen] =
     useState<boolean>(false);
-  const [mobileVerseSheetAyahs, setMobileVerseSheetAyahs] =
-    useState<SelectedAyah[] | null>(null);
+  const [mobileVerseSheetAyah, setMobileVerseSheetAyah] =
+    useState<SelectedAyah | null>(null);
   const [isMobileRangeSelecting, setIsMobileRangeSelecting] =
     useState<boolean>(false);
   const { stepUiZoom, resetUiZoom } = display;
@@ -838,8 +837,8 @@ function App() {
     setIsMobileAudioSheetOpen(false);
     return true;
   });
-  useAndroidBackHandler(mobileVerseSheetAyahs !== null, () => {
-    setMobileVerseSheetAyahs(null);
+  useAndroidBackHandler(mobileVerseSheetAyah !== null, () => {
+    setMobileVerseSheetAyah(null);
     return true;
   });
   useAndroidBackHandler(isReciterPickerOpen, () => {
@@ -1063,9 +1062,7 @@ function App() {
   }, [reviewPlaybackPosition, tasmee.isActive, tasmee.summary]);
 
   const activeTasmeeOverlay = tasmee.canvasOverlay ?? reviewTasmeeOverlay;
-  const isAudioHudOpen = audioPlayer.status !== "closed";
-  const showMobileSelectionBar =
-    isAndroid && selectedAyahs.length > 0 && !isAudioHudOpen;
+
 
   return (
     <TooltipProvider delay={300}>
@@ -1480,10 +1477,7 @@ function App() {
               activeMushafId={activeMushafId}
               onOpenQiraatInspector={handleOpenQiraatInspectorForAyahs}
               onToggleChrome={() => setIsMobileChromeVisible((prev) => !prev)}
-              onMobileLongPressAyah={(ayah) => {
-                const selection = handleEnsureContextSelection(ayah);
-                setMobileVerseSheetAyahs(selection);
-              }}
+              onMobileLongPressAyah={(ayah) => setMobileVerseSheetAyah(ayah)}
             />
           ) : (
             <MushafSinglePageView
@@ -1737,20 +1731,6 @@ function App() {
           />
         </main>
 
-        {showMobileSelectionBar && (
-          <MobileSelectionBar
-            selectedCount={selectedAyahs.length}
-            isRangeSelecting={isMobileRangeSelecting}
-            onToggleRangeSelecting={() =>
-              setIsMobileRangeSelecting((prev) => !prev)
-            }
-            onCopy={() => void handleCopyAyahs(selectedAyahs)}
-            onOpenTafsir={() => handleOpenTafsirForAyahs(selectedAyahs)}
-            onPlay={() => handlePlaySelectedRange(selectedAyahs)}
-            onClear={handleClearSelection}
-          />
-        )}
-
         {isAndroid ? (
           <MobileAudioHud
             chromeVisible={isMobileChromeVisible}
@@ -1840,10 +1820,24 @@ function App() {
           />
         )}
 
-        <MobileVerseSheet
-          ayahs={isAndroid ? mobileVerseSheetAyahs : null}
-          onClose={() => setMobileVerseSheetAyahs(null)}
-        />
+        {isAndroid && (
+          <MobileVerseSheet
+            ayah={mobileVerseSheetAyah}
+            onClose={() => setMobileVerseSheetAyah(null)}
+            onCopy={(ayah) => void handleCopyAyahs([ayah])}
+            onOpenTafsir={(ayah) => handleOpenTafsirForAyahs([ayah])}
+            onPlay={(ayah) =>
+              requestAudioAction({
+                range: {
+                  startSurah: ayah.surah,
+                  startAyah: ayah.ayah,
+                  endSurah: ayah.surah,
+                  endAyah: ayah.ayah,
+                },
+              })
+            }
+          />
+        )}
 
         <TasmeeModelDialog
           open={isTasmeeModelOpen}

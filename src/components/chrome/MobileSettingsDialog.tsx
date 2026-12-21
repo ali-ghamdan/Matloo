@@ -100,7 +100,8 @@ export function MobileSettingsDialog({
       <DialogContent
         dir="rtl"
         showCloseButton={false}
-        className="inset-0 top-0 left-0 flex h-svh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background p-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:max-w-none"
+        placement="fullscreen"
+        className="gap-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar px-3 py-2">
           <DialogTitle className="text-base font-semibold">الإعدادات</DialogTitle>
