@@ -34,6 +34,7 @@ import type {
   AudioHifzRepeat,
   AudioPlaybackRange,
   AudioPlayerStatus,
+  AudioSleepTimer,
 } from "@/hooks/useAudioPlayer";
 import { mapRiwayahCodeToMushafId } from "@/lib/audio-riwayah-core";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
@@ -69,6 +70,8 @@ export interface AudioPlayerHudProps {
   onPrevAyah: () => void;
   onSetRange: (range: AudioPlaybackRange) => void;
   onSetHifzRepeat: (repeat: AudioHifzRepeat) => void;
+  sleepTimer: AudioSleepTimer;
+  onSetSleepTimer: (timer: AudioSleepTimer) => void;
   onSetTimingLevel: (level: TimingLevel) => void;
   onOpenReciterPicker: () => void;
   onDismissError: () => void;
@@ -96,6 +99,17 @@ const PAUSE_AFTER_VERSE_OPTIONS: readonly {
   { value: "15", label: "سكتة: ١٥ث" },
   { value: "20", label: "سكتة: ٢٠ث" },
   { value: "30", label: "سكتة: ٣٠ث" },
+];
+
+const SLEEP_TIMER_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "off", label: "بدون مؤقت" },
+  { value: "5", label: "بعد ٥ دقائق" },
+  { value: "10", label: "بعد ١٠ دقائق" },
+  { value: "15", label: "بعد ١٥ دقيقة" },
+  { value: "30", label: "بعد ٣٠ دقيقة" },
+  { value: "60", label: "بعد ٦٠ دقيقة" },
+  { value: "end_of_ayah", label: "عند نهاية الآية" },
+  { value: "end_of_surah", label: "عند نهاية السورة" },
 ];
 
 const TIMING_LEVEL_OPTIONS: readonly { value: TimingLevel; label: string }[] = [
@@ -148,6 +162,8 @@ export function AudioPlayerHud({
   onPrevAyah,
   onSetRange,
   onSetHifzRepeat,
+  sleepTimer,
+  onSetSleepTimer,
   onSetTimingLevel,
   onOpenReciterPicker,
   onDismissError,
@@ -690,6 +706,34 @@ export function AudioPlayerHud({
             render={
               <Button
                 type="button"
+                variant={hifzRepeat.ayahRepeat === -1 ? "secondary" : "ghost"}
+                size="xs"
+                onClick={() =>
+                  onSetHifzRepeat({
+                    ...hifzRepeat,
+                    ayahRepeat: hifzRepeat.ayahRepeat === -1 ? 0 : -1,
+                  })
+                }
+                aria-label="تكرار الآية بلا حدود"
+                aria-pressed={hifzRepeat.ayahRepeat === -1}
+                className={cn(
+                  "gap-1 tabular-nums",
+                  hifzRepeat.ayahRepeat === -1 && "text-primary",
+                )}
+              />
+            }
+          >
+            <Repeat1Icon className="size-3.5" />
+            <span>آية ∞</span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">تكرار الآية بلا حدود</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
                 variant={hifzRepeat.rangeRepeat !== 0 ? "secondary" : "ghost"}
                 size="xs"
                 onClick={() =>
@@ -744,6 +788,44 @@ export function AudioPlayerHud({
           <SelectContent dir="rtl">
             <SelectGroup>
               {PAUSE_AFTER_VERSE_OPTIONS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={
+            sleepTimer.mode === "minutes"
+              ? String(sleepTimer.minutes)
+              : sleepTimer.mode
+          }
+          onValueChange={(value) => {
+            if (
+              value === "off" ||
+              value === "end_of_ayah" ||
+              value === "end_of_surah"
+            ) {
+              onSetSleepTimer({ mode: value, minutes: sleepTimer.minutes });
+            } else {
+              onSetSleepTimer({
+                mode: "minutes",
+                minutes: Number(value) || 15,
+              });
+            }
+          }}
+        >
+          <SelectTrigger
+            className="h-7 w-36 text-xs"
+            aria-label="مؤقت النوم"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent dir="rtl">
+            <SelectGroup>
+              {SLEEP_TIMER_OPTIONS.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>
                   {opt.label}
                 </SelectItem>

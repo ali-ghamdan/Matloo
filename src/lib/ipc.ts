@@ -773,6 +773,9 @@ export interface AudioPrefsDto {
   lastEndAyah: number | null;
   preferredOfflineTier: string | null;
   autoFollow: boolean | null;
+  hifzAyahRepeat: number | null;
+  hifzRangeRepeat: number | null;
+  hifzPauseAfterVerse: string | null;
 }
 
 export function audioListRecitations(

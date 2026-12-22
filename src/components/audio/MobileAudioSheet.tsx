@@ -15,6 +15,7 @@ import { SURAHS } from "@/data/quran-metadata";
 import type {
   AudioHifzRepeat,
   AudioPlaybackRange,
+  AudioSleepTimer,
 } from "@/hooks/useAudioPlayer";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { RecitationItem, TimingLevel } from "@/lib/mp3quran";
@@ -35,6 +36,8 @@ export interface MobileAudioSheetProps {
   onToggleRadio: () => void;
   onOpenReciterPicker: () => void;
   onSetHifzRepeat: (repeat: AudioHifzRepeat) => void;
+  sleepTimer: AudioSleepTimer;
+  onSetSleepTimer: (timer: AudioSleepTimer) => void;
   onSetTimingLevel: (level: TimingLevel) => void;
   onStartOrApply: (range: AudioPlaybackRange) => void;
 }
@@ -58,6 +61,17 @@ const COOLDOWN_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "15", label: "١٥ث" },
   { value: "20", label: "٢٠ث" },
   { value: "30", label: "٣٠ث" },
+];
+
+const SLEEP_TIMER_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "off", label: "بدون مؤقت" },
+  { value: "5", label: "بعد ٥ دقائق" },
+  { value: "10", label: "بعد ١٠ دقائق" },
+  { value: "15", label: "بعد ١٥ دقيقة" },
+  { value: "30", label: "بعد ٣٠ دقيقة" },
+  { value: "60", label: "بعد ٦٠ دقيقة" },
+  { value: "end_of_ayah", label: "عند نهاية الآية" },
+  { value: "end_of_surah", label: "عند نهاية السورة" },
 ];
 
 const TIMING_LABELS: Record<TimingLevel, string> = {
@@ -90,6 +104,8 @@ export function MobileAudioSheet({
   onToggleRadio,
   onOpenReciterPicker,
   onSetHifzRepeat,
+  sleepTimer,
+  onSetSleepTimer,
   onSetTimingLevel,
   onStartOrApply,
 }: MobileAudioSheetProps) {
@@ -430,6 +446,45 @@ export function MobileAudioSheet({
             className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
           >
             {COOLDOWN_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label
+            htmlFor="mobile-audio-sleep-timer"
+            className="text-xs font-medium text-muted-foreground"
+          >
+            مؤقت النوم
+          </Label>
+          <select
+            id="mobile-audio-sleep-timer"
+            value={
+              sleepTimer.mode === "minutes"
+                ? String(sleepTimer.minutes)
+                : sleepTimer.mode
+            }
+            onChange={(event) => {
+              const val = event.target.value;
+              if (
+                val === "off" ||
+                val === "end_of_ayah" ||
+                val === "end_of_surah"
+              ) {
+                onSetSleepTimer({ mode: val, minutes: sleepTimer.minutes });
+              } else {
+                onSetSleepTimer({
+                  mode: "minutes",
+                  minutes: Number(val) || 15,
+                });
+              }
+            }}
+            className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+          >
+            {SLEEP_TIMER_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>

@@ -1782,6 +1782,8 @@ function App() {
           onPrevAyah={() => void audioPlayer.prevAyah()}
           onSetRange={audioPlayer.setRange}
           onSetHifzRepeat={audioPlayer.setHifzRepeat}
+          sleepTimer={audioPlayer.sleepTimer}
+          onSetSleepTimer={audioPlayer.setSleepTimer}
           onSetTimingLevel={(level) => void audioPlayer.setPreferredTimingLevel(level)}
           onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
             onDismissError={audioPlayer.clearError}
@@ -1897,6 +1899,8 @@ function App() {
             onToggleRadio={radioPlayer.toggle}
             onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
             onSetHifzRepeat={audioPlayer.setHifzRepeat}
+            sleepTimer={audioPlayer.sleepTimer}
+            onSetSleepTimer={audioPlayer.setSleepTimer}
             onSetTimingLevel={(level) =>
               void audioPlayer.setPreferredTimingLevel(level)
             }

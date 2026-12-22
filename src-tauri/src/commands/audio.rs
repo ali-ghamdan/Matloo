@@ -28,7 +28,7 @@ use crate::media_controls::{MediaControlsState, update_metadata, update_playback
 
 const MP3QURAN_BASE_URL: &str = "https://api.mp3quran.net/v4";
 const ALLOWED_TIMING_LEVELS: [&str; 4] = ["phoneme", "letter", "word", "ayah"];
-const ALLOWED_PREF_KEYS: [&str; 7] = [
+const ALLOWED_PREF_KEYS: [&str; 10] = [
     "last_recitation_code",
     "last_start_surah",
     "last_start_ayah",
@@ -36,6 +36,9 @@ const ALLOWED_PREF_KEYS: [&str; 7] = [
     "last_end_ayah",
     "preferred_offline_tier",
     "auto_follow",
+    "hifz_ayah_repeat",
+    "hifz_range_repeat",
+    "hifz_pause_after_verse",
 ];
 
 fn build_http_client() -> Result<reqwest::Client, AppError> {

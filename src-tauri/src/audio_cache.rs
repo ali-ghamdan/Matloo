@@ -65,6 +65,9 @@ pub struct AudioPrefsDto {
     pub last_end_ayah: Option<u16>,
     pub preferred_offline_tier: Option<String>,
     pub auto_follow: Option<bool>,
+    pub hifz_ayah_repeat: Option<i32>,
+    pub hifz_range_repeat: Option<i32>,
+    pub hifz_pause_after_verse: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -357,6 +360,9 @@ pub fn get_audio_prefs(conn: &Connection) -> Result<AudioPrefsDto, AppError> {
             "last_end_ayah" => prefs.last_end_ayah = v.parse().ok(),
             "preferred_offline_tier" => prefs.preferred_offline_tier = Some(v),
             "auto_follow" => prefs.auto_follow = Some(v == "true"),
+            "hifz_ayah_repeat" => prefs.hifz_ayah_repeat = v.parse().ok(),
+            "hifz_range_repeat" => prefs.hifz_range_repeat = v.parse().ok(),
+            "hifz_pause_after_verse" => prefs.hifz_pause_after_verse = Some(v),
             _ => {}
         }
     }
@@ -560,6 +566,9 @@ mod tests {
         set_audio_pref(&conn, "last_recitation_code", "mahmoud-husary/r1").unwrap();
         set_audio_pref(&conn, "last_start_surah", "1").unwrap();
         set_audio_pref(&conn, "auto_follow", "true").unwrap();
+        set_audio_pref(&conn, "hifz_ayah_repeat", "-1").unwrap();
+        set_audio_pref(&conn, "hifz_range_repeat", "2").unwrap();
+        set_audio_pref(&conn, "hifz_pause_after_verse", "auto").unwrap();
 
         let prefs = get_audio_prefs(&conn).unwrap();
         assert_eq!(
@@ -568,6 +577,9 @@ mod tests {
         );
         assert_eq!(prefs.last_start_surah, Some(1));
         assert_eq!(prefs.auto_follow, Some(true));
+        assert_eq!(prefs.hifz_ayah_repeat, Some(-1));
+        assert_eq!(prefs.hifz_range_repeat, Some(2));
+        assert_eq!(prefs.hifz_pause_after_verse.as_deref(), Some("auto"));
 
         upsert_cached_timings(&conn, "mahmoud-husary/r1", 1, "ayah", true, "[[1,0,5000]]")
             .unwrap();

@@ -84,6 +84,17 @@ export interface AudioHifzRepeat {
   readonly pauseAfterVerse?: VersePauseSetting;
 }
 
+export type AudioSleepTimerMode =
+  | "off"
+  | "minutes"
+  | "end_of_ayah"
+  | "end_of_surah";
+
+export interface AudioSleepTimer {
+  readonly mode: AudioSleepTimerMode;
+  readonly minutes: number;
+}
+
 export interface AudioPlayheadSnapshot {
   /** Live media position, extrapolated between media ticks while playing. */
   readonly positionMs: number;
@@ -230,6 +241,10 @@ export function useAudioPlayer(options: {
     rangeRepeat: 0,
     pauseAfterVerse: 0,
   });
+  const [sleepTimer, setSleepTimerState] = useState<AudioSleepTimer>({
+    mode: "off",
+    minutes: 15,
+  });
   const [autoFollow, setAutoFollowState] = useState<boolean>(true);
   const [currentSurah, setCurrentSurah] = useState<number>(1);
   const [currentAyah, setCurrentAyah] = useState<number>(1);
@@ -302,6 +317,8 @@ export function useAudioPlayer(options: {
   const rangeRef = useRef(range);
   const recitationRef = useRef(recitation);
   const hifzRepeatRef = useRef(hifzRepeat);
+  const sleepTimerRef = useRef(sleepTimer);
+  const sleepDeadlineRef = useRef<number | null>(null);
   const autoFollowRef = useRef(autoFollow);
   const currentSurahRef = useRef(currentSurah);
   const activeMushafIdRef = useRef(activeMushafId);
@@ -312,6 +329,7 @@ export function useAudioPlayer(options: {
     rangeRef.current = range;
     recitationRef.current = recitation;
     hifzRepeatRef.current = hifzRepeat;
+    sleepTimerRef.current = sleepTimer;
     autoFollowRef.current = autoFollow;
     currentSurahRef.current = currentSurah;
     activeMushafIdRef.current = activeMushafId;
@@ -325,6 +343,7 @@ export function useAudioPlayer(options: {
     recitation,
     preferredTimingLevel,
     status,
+    sleepTimer,
   ]);
 
   // Remap the HUD range whenever the active Mushaf layout riwayah changes.
@@ -385,6 +404,20 @@ export function useAudioPlayer(options: {
     if (typeof prefs.autoFollow === "boolean") {
       setAutoFollowState(prefs.autoFollow);
     }
+    const restoredRepeat: AudioHifzRepeat = {
+      ayahRepeat:
+        typeof prefs.hifzAyahRepeat === "number" ? prefs.hifzAyahRepeat : 0,
+      rangeRepeat:
+        typeof prefs.hifzRangeRepeat === "number" ? prefs.hifzRangeRepeat : 0,
+      pauseAfterVerse:
+        prefs.hifzPauseAfterVerse === "auto"
+          ? "auto"
+          : prefs.hifzPauseAfterVerse !== null
+            ? Number(prefs.hifzPauseAfterVerse) || 0
+            : 0,
+    };
+    setHifzRepeatState(restoredRepeat);
+    hifzRepeatRef.current = restoredRepeat;
     if (!recitationRef.current && items.length > 0) {
       const preferred =
         (prefs.lastRecitationCode
@@ -799,7 +832,27 @@ export function useAudioPlayer(options: {
     setErrorMessage(null);
   }, []);
 
+  const clearSleepTimer = useCallback(() => {
+    const next: AudioSleepTimer = {
+      mode: "off",
+      minutes: sleepTimerRef.current.minutes,
+    };
+    sleepTimerRef.current = next;
+    sleepDeadlineRef.current = null;
+    setSleepTimerState(next);
+  }, []);
+
+  const setSleepTimer = useCallback((next: AudioSleepTimer) => {
+    setSleepTimerState(next);
+    sleepTimerRef.current = next;
+    sleepDeadlineRef.current =
+      next.mode === "minutes"
+        ? Date.now() + Math.max(1, next.minutes) * 60_000
+        : null;
+  }, []);
+
   const stop = useCallback(() => {
+    clearSleepTimer();
     clearCooldown();
     if (supportsNativeAudioStream()) {
       void audioStreamStop().catch(() => {});
@@ -828,7 +881,7 @@ export function useAudioPlayer(options: {
       mediaSession.playbackState = "none";
     }
     setStatus("closed");
-  }, [clearCooldown, setPlayhead]);
+  }, [clearCooldown, clearSleepTimer, setPlayhead]);
 
   const jumpToAyahInCurrentOrAdjacentSurah = useCallback(
     async (targetSurah: number, targetAyah: number) => {
@@ -915,8 +968,15 @@ export function useAudioPlayer(options: {
 
   const setHifzRepeat = useCallback((next: AudioHifzRepeat) => {
     setHifzRepeatState(next);
+    hifzRepeatRef.current = next;
     ayahRepeatDoneRef.current = 0;
     rangeRepeatDoneRef.current = 0;
+    void audioSetPref("hifz_ayah_repeat", String(next.ayahRepeat));
+    void audioSetPref("hifz_range_repeat", String(next.rangeRepeat));
+    void audioSetPref(
+      "hifz_pause_after_verse",
+      String(next.pauseAfterVerse ?? 0),
+    );
   }, []);
 
   const setAutoFollow = useCallback((enabled: boolean) => {
@@ -1112,10 +1172,23 @@ export function useAudioPlayer(options: {
         const endedAyah = lastAyahSeenRef.current;
         const finished = findAyahTimeRange(track.ayahTimings, endedAyah);
         if (finished) {
+          if (sleepTimerRef.current.mode === "end_of_ayah") {
+            clearSleepTimer();
+            stop();
+            return;
+          }
           const nextRange = findAyahTimeRange(
             track.ayahTimings,
             endedAyah + 1,
           );
+          if (
+            sleepTimerRef.current.mode === "end_of_surah" &&
+            nextRange === null
+          ) {
+            clearSleepTimer();
+            stop();
+            return;
+          }
           const plan = planVerseBoundary({
             verseStartMs: finished.startMs,
             verseEndMs: finished.endMs,
@@ -1190,15 +1263,25 @@ export function useAudioPlayer(options: {
     },
     [
       advanceBeyondCurrentSurah,
+      clearSleepTimer,
       onJumpToAyah,
       playFromMs,
       resumePlayback,
       setPlayhead,
       startCooldown,
+      stop,
     ],
   );
 
   const handleTrackEnded = useCallback(() => {
+    if (
+      sleepTimerRef.current.mode === "end_of_ayah" ||
+      sleepTimerRef.current.mode === "end_of_surah"
+    ) {
+      clearSleepTimer();
+      stop();
+      return;
+    }
     const repeat = hifzRepeatRef.current;
     const timings = ayahTimingsRef.current;
     const lastTuple = timings[timings.length - 1] ?? null;
@@ -1216,7 +1299,7 @@ export function useAudioPlayer(options: {
       return;
     }
     advanceBeyondCurrentSurah();
-  }, [advanceBeyondCurrentSurah, startCooldown]);
+  }, [advanceBeyondCurrentSurah, clearSleepTimer, startCooldown, stop]);
 
   useEffect(() => {
     const audio = ensureAudioElement();
@@ -1494,6 +1577,32 @@ export function useAudioPlayer(options: {
   }, [nextAyah, pause, prevAyah, resume, stop]);
 
   useEffect(() => {
+    if (sleepTimer.mode !== "minutes") {
+      return;
+    }
+    const timer = setInterval(() => {
+      const deadline = sleepDeadlineRef.current;
+      if (deadline === null || Date.now() < deadline) {
+        return;
+      }
+      if (
+        statusRef.current !== "playing" &&
+        statusRef.current !== "loading"
+      ) {
+        return;
+      }
+      sleepTimerRef.current = {
+        mode: "off",
+        minutes: sleepTimerRef.current.minutes,
+      };
+      sleepDeadlineRef.current = null;
+      setSleepTimerState(sleepTimerRef.current);
+      stop();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sleepTimer.mode, stop]);
+
+  useEffect(() => {
     return () => {
       clearCooldown();
       if (supportsNativeAudioStream()) {
@@ -1614,5 +1723,7 @@ export function useAudioPlayer(options: {
     setPreferredTimingLevel,
     selectRecitation,
     loadCatalogueAndPrefs,
+    sleepTimer,
+    setSleepTimer,
   };
 }
