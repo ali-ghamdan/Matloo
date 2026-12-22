@@ -87,6 +87,14 @@ cp .env.quranlab.example .env.quranlab
 
 Never commit `.env.quranlab` or embed keys in source files.
 
+### Client-bundled key threat boundary
+
+`QURANLAB_KEY_WEB` is inlined into every built frontend bundle by Vite (`vite.config.ts`) because the Web SDK requires a browser-side key; `QURANLAB_KEY_MOBILE` and `QURANLAB_KEY` are additionally compiled into native binaries when present at build time via `option_env!`. Treat every distributed key as a **public client identifier**: anyone can extract it from an APK or desktop bundle.
+
+- In the Quran Lab dashboard, scope each key to its platform, app id (`com.matloo.app`), and allowed origins/bundle id; never reuse one key across surfaces.
+- If a key is suspected of abuse, rotate it immediately in the dashboard and update local `.env.quranlab` or CI secrets.
+- Keep `.env.quranlab`, keystores, and built artifacts out of git (`.gitignore` already excludes them).
+
 ---
 
 ## 4. Install, Run & Verify

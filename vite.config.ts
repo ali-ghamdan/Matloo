@@ -78,6 +78,9 @@ export default defineConfig({
     apply: "serve",
   },
   plugins: [react(), tailwindcss()],
+  // QURANLAB_KEY_WEB is bundled into client artifacts because the Web SDK
+  // requires it in the browser. Treat it as a public client identifier;
+  // see docs/DEVELOPMENT.md §3 (Client-bundled key threat boundary).
   define: {
     __QURANLAB_KEY_WEB__: JSON.stringify(quranLabEnv.webKey),
     __QURANLAB_APP_ID__: JSON.stringify(quranLabEnv.appId),

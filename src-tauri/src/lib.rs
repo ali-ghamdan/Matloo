@@ -25,6 +25,22 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewWindowBuilder};
 
+#[cfg(target_os = "linux")]
+fn is_trusted_media_origin(uri: &str) -> bool {
+    for origin in ["tauri://localhost", "http://localhost:5173"] {
+        if let Some(rest) = uri.strip_prefix(origin) {
+            if rest.is_empty()
+                || rest.starts_with('/')
+                || rest.starts_with('?')
+                || rest.starts_with('#')
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -114,11 +130,12 @@ pub fn run() {
 
                     #[cfg(target_os = "linux")]
                     {
+                        use webkit2gtk::glib::prelude::Cast;
                         use webkit2gtk::glib::object::ObjectExt;
                         use webkit2gtk::{
                             CookieAcceptPolicy, CookieManagerExt, CookiePersistentStorage,
                             PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
-                            WebViewExt, WebsiteDataManagerExt,
+                            UserMediaPermissionRequestExt, WebViewExt, WebsiteDataManagerExt,
                         };
 
                         let cookies_path = webview_data_dir.join("cookies.sqlite");
@@ -143,13 +160,21 @@ pub fn run() {
                                 }
                             }
 
-                            wk.connect_permission_request(|_wv, request| {
-                                if request.is::<UserMediaPermissionRequest>() {
+                            wk.connect_permission_request(|wv, request| {
+                                let Some(media_request) =
+                                    request.downcast_ref::<UserMediaPermissionRequest>()
+                                else {
+                                    return false;
+                                };
+                                let uri = wv.uri().map(|u| u.to_string()).unwrap_or_default();
+                                let audio_only = media_request.is_for_audio_device()
+                                    && !media_request.is_for_video_device();
+                                if is_trusted_media_origin(&uri) && audio_only {
                                     request.allow();
-                                    true
                                 } else {
-                                    false
+                                    request.deny();
                                 }
+                                true
                             });
                         });
                     }
@@ -304,4 +329,25 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::is_trusted_media_origin;
+
+    #[test]
+    fn media_origin_allowlist_accepts_app_and_dev_origins() {
+        assert!(is_trusted_media_origin("tauri://localhost"));
+        assert!(is_trusted_media_origin("tauri://localhost/index.html"));
+        assert!(is_trusted_media_origin("http://localhost:5173"));
+        assert!(is_trusted_media_origin("http://localhost:5173/?x=1"));
+    }
+
+    #[test]
+    fn media_origin_allowlist_rejects_lookalikes_and_remote_origins() {
+        assert!(!is_trusted_media_origin("tauri://localhost.evil.com"));
+        assert!(!is_trusted_media_origin("http://localhost:5174"));
+        assert!(!is_trusted_media_origin("https://example.com"));
+        assert!(!is_trusted_media_origin(""));
+    }
 }
