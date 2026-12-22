@@ -1,4 +1,7 @@
+use std::io::Write;
+
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_fs::{FsExt, OpenOptions};
 
 use crate::error::AppError;
 
@@ -27,8 +30,9 @@ pub async fn save_image_with_dialog(
     }
     .to_string();
 
+    let dialog_app = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
+        dialog_app.dialog()
             .file()
             .set_file_name(&default_name)
             .add_filter(&filter_label, &[clean_ext.as_str()])
@@ -41,10 +45,14 @@ pub async fn save_image_with_dialog(
         return Ok(None);
     };
 
-    let fs_path = file_path
-        .into_path()
+    let display_path = file_path.to_string();
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    let mut file = app
+        .fs()
+        .open(file_path, options)
         .map_err(|e| AppError::Validation(e.to_string()))?;
-    std::fs::write(&fs_path, &bytes)?;
+    file.write_all(&bytes)?;
 
-    Ok(Some(fs_path.to_string_lossy().into_owned()))
+    Ok(Some(display_path))
 }

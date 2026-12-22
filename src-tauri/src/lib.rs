@@ -82,6 +82,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_tasmee_android::init())
         .setup(|app| {
             #[cfg(desktop)]
@@ -131,7 +132,6 @@ pub fn run() {
                     #[cfg(target_os = "linux")]
                     {
                         use webkit2gtk::glib::prelude::Cast;
-                        use webkit2gtk::glib::object::ObjectExt;
                         use webkit2gtk::{
                             CookieAcceptPolicy, CookieManagerExt, CookiePersistentStorage,
                             PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
