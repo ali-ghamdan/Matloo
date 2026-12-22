@@ -14,6 +14,8 @@ import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import { MobileMushafView } from "@/components/mushaf/MobileMushafView";
 import { MobileVerseSheet } from "@/components/mushaf/MobileVerseSheet";
 import { MobileBookmarksDialog } from "@/components/sidebar/MobileBookmarksDialog";
+import { SilentPeekBar } from "@/components/mushaf/SilentPeekBar";
+import type { SilentPeekCanvasOverlay } from "@/components/mushaf/MushafPageCanvas";
 import {
   MushafSinglePageView,
   type HighlightedAyahTarget,
@@ -133,6 +135,7 @@ async function writeTextToClipboard(text: string): Promise<void> {
 
 const REVIEW_SIDEBAR_WIDTH_KEY = "matloo_tasmee_review_width";
 const REVIEW_SIDEBAR_DEFAULT_WIDTH = 440;
+const EMPTY_REVEALED_WORD_SET: ReadonlySet<string> = new Set<string>();
 
 function readStoredReviewSidebarWidth(): number {
   if (typeof window === "undefined") {
@@ -338,6 +341,11 @@ function App() {
   const [highlightedAyah, setHighlightedAyah] =
     useState<HighlightedAyahTarget | null>(null);
   const [isTasmeeSetupOpen, setIsTasmeeSetupOpen] = useState<boolean>(false);
+  const [isSilentPeekActive, setIsSilentPeekActive] = useState<boolean>(false);
+  const [silentPeekRevealed, setSilentPeekRevealed] = useState<{
+    page: number;
+    words: ReadonlySet<string>;
+  }>({ page: 0, words: new Set<string>() });
   const [isTasmeeModelOpen, setIsTasmeeModelOpen] = useState<boolean>(false);
   const [isReciterPickerOpen, setIsReciterPickerOpen] =
     useState<boolean>(false);
@@ -671,6 +679,49 @@ function App() {
       });
     })();
   }, [audioPlayer, currentPage, radioPlayer, tasmee]);
+
+  const handleStartSilentPeek = useCallback(() => {
+    if (radioPlayer.isActive) {
+      radioPlayer.stop();
+    }
+    if (audioPlayer.status !== "closed") {
+      audioPlayer.stop();
+    }
+    if (tasmee.isActive) {
+      void tasmee.cancelSession();
+    }
+    setIsTasmeeSetupOpen(false);
+    setIsMobileTasmeeStartOpen(false);
+    setSilentPeekRevealed({ page: currentPage, words: new Set<string>() });
+    setIsSilentPeekActive(true);
+  }, [audioPlayer, currentPage, radioPlayer, tasmee]);
+
+  const handleRevealSilentPeekWord = useCallback(
+    (wordKey: string) => {
+      setSilentPeekRevealed((prev) => {
+        if (prev.page === currentPage && prev.words.has(wordKey)) {
+          return prev;
+        }
+        const next = new Set(prev.page === currentPage ? prev.words : []);
+        next.add(wordKey);
+        return { page: currentPage, words: next };
+      });
+    },
+    [currentPage],
+  );
+
+  const silentPeekOverlay = useMemo<SilentPeekCanvasOverlay | null>(() => {
+    if (!isSilentPeekActive) {
+      return null;
+    }
+    return {
+      revealedWordKeys:
+        silentPeekRevealed.page === currentPage
+          ? silentPeekRevealed.words
+          : EMPTY_REVEALED_WORD_SET,
+      onRevealWord: handleRevealSilentPeekWord,
+    };
+  }, [currentPage, handleRevealSilentPeekWord, isSilentPeekActive, silentPeekRevealed]);
 
   const requestAudioAction = useCallback(
     (options: {
@@ -1273,6 +1324,7 @@ function App() {
               disabledSegmentCategories={disabledSegmentCategories}
               resolvedTheme={display.resolvedTheme}
               tasmeeOverlay={activeTasmeeOverlay}
+              silentPeek={silentPeekOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={
                 radioPlayer.isActive
@@ -1382,6 +1434,7 @@ function App() {
               disabledSegmentCategories={disabledSegmentCategories}
               resolvedTheme={display.resolvedTheme}
               tasmeeOverlay={activeTasmeeOverlay}
+              silentPeek={silentPeekOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={
                 radioPlayer.isActive
@@ -1495,6 +1548,7 @@ function App() {
               disabledSegmentCategories={disabledSegmentCategories}
               resolvedTheme={display.resolvedTheme}
               tasmeeOverlay={activeTasmeeOverlay}
+              silentPeek={silentPeekOverlay}
               onInspectTasmeeFlag={tasmee.setInspectedFlagKey}
               audioOverlay={
                 radioPlayer.isActive
@@ -1804,6 +1858,7 @@ function App() {
             void tasmee.checkModelStatus();
           }}
           onStartSession={(config) => void tasmee.startSession(config)}
+          onStartSilentPeek={handleStartSilentPeek}
           onOpenSessionReview={(id) => void tasmee.openSavedSessionReview(id)}
           onDeleteAllSessions={tasmee.clearAllSavedSessions}
         />
@@ -1827,6 +1882,7 @@ function App() {
               }
               void tasmee.startSession(config);
             }}
+            onStartSilentPeek={handleStartSilentPeek}
           />
         )}
 
@@ -2001,6 +2057,18 @@ function App() {
           onInstallUpdate={(update) => void updater.installAvailableUpdate(update)}
           onRelaunch={() => void updater.relaunchApp()}
         />
+
+        {isSilentPeekActive && (
+          <SilentPeekBar
+            onHideAll={() =>
+              setSilentPeekRevealed({ page: currentPage, words: new Set<string>() })
+            }
+            onExit={() => {
+              setIsSilentPeekActive(false);
+              setSilentPeekRevealed({ page: 0, words: new Set<string>() });
+            }}
+          />
+        )}
       </div>
     </TooltipProvider>
   );

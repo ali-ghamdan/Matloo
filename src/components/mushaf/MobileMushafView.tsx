@@ -1,6 +1,9 @@
 import { useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { MobilePageIndicator } from "@/components/mushaf/MobilePageIndicator";
-import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
+import {
+  MushafPageCanvas,
+  type SilentPeekCanvasOverlay,
+} from "@/components/mushaf/MushafPageCanvas";
 import type { HighlightedAyahTarget } from "@/components/mushaf/MushafSinglePageView";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
@@ -33,6 +36,7 @@ export interface MobileMushafViewProps {
   disabledSegmentCategories?: ReadonlySet<string>;
   resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
+  silentPeek?: SilentPeekCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
@@ -77,6 +81,7 @@ export function MobileMushafView({
   disabledSegmentCategories,
   resolvedTheme = "dark",
   tasmeeOverlay = null,
+  silentPeek = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -224,6 +229,7 @@ export function MobileMushafView({
           disabledSegmentCategories={disabledSegmentCategories}
           resolvedTheme={resolvedTheme}
           tasmeeOverlay={tasmeeOverlay}
+          silentPeek={silentPeek}
           onInspectTasmeeFlag={onInspectTasmeeFlag}
           audioOverlay={audioOverlay}
           onPlaySingleAyah={onPlaySingleAyah}

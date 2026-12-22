@@ -3,6 +3,7 @@ import {
   AlertTriangleIcon,
   ChevronDownIcon,
   DownloadIcon,
+  EyeIcon,
   HistoryIcon,
   MicIcon,
   SparklesIcon,
@@ -53,6 +54,7 @@ export interface TasmeeSetupDialogProps {
   onOpenChange: (open: boolean) => void;
   onOpenModelDialog: () => void;
   onStartSession: (config: TasmeeStartConfig) => void;
+  onStartSilentPeek?: () => void;
   onOpenSessionReview: (sessionId: number) => void;
   onDeleteAllSessions: () => Promise<void>;
 }
@@ -117,6 +119,7 @@ export function TasmeeSetupDialog({
   onOpenChange,
   onOpenModelDialog,
   onStartSession,
+  onStartSilentPeek,
   onOpenSessionReview,
   onDeleteAllSessions,
 }: TasmeeSetupDialogProps) {
@@ -1066,6 +1069,17 @@ export function TasmeeSetupDialog({
             >
               <DownloadIcon className="size-4" />
               {modelStatus === "ready" ? "إدارة النموذج وفحص الصوت" : "تنزيل النموذج"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                onOpenChange(false);
+                onStartSilentPeek?.();
+              }}
+            >
+              <EyeIcon className="size-4" />
+              مراجعة صامتة
             </Button>
             <Button
               type="button"

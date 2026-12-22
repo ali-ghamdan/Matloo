@@ -70,6 +70,11 @@ import {
 } from "@/lib/display-settings";
 import { cn } from "@/lib/utils";
 
+export interface SilentPeekCanvasOverlay {
+  readonly revealedWordKeys: ReadonlySet<string>;
+  readonly onRevealWord: (wordKey: string) => void;
+}
+
 export interface MushafPageCanvasProps {
   pageNumber: number;
   width: number;
@@ -98,6 +103,7 @@ export interface MushafPageCanvasProps {
   disabledSegmentCategories?: ReadonlySet<string>;
   resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
+  silentPeek?: SilentPeekCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
@@ -485,6 +491,7 @@ export function MushafPageCanvas({
   disabledSegmentCategories,
   resolvedTheme = "dark",
   tasmeeOverlay = null,
+  silentPeek = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -1158,6 +1165,22 @@ export function MushafPageCanvas({
       }
     }
 
+    if (silentPeek && !tasmeeOverlay?.active) {
+      const silentMasked: number[] = [];
+      for (const word of page.words) {
+        if (!silentPeek.revealedWordKeys.has(`${word.surah}:${word.ayah}:${word.word}`)) {
+          silentMasked.push(word.index);
+        }
+      }
+      if (silentMasked.length > 0) {
+        page.maskOptions({
+          blockColor: getTasmeeMaskBlockColorForTheme(resolvedTheme),
+          radius: 4,
+        });
+        page.mask(silentMasked, "hide");
+      }
+    }
+
     page.setDefaultColor(getMushafInkHexForTheme(resolvedTheme));
     rendererRef.current.draw(page, view, dpr);
 
@@ -1314,6 +1337,7 @@ export function MushafPageCanvas({
     resolvedTheme,
     selectionBandColor,
     tasmeeOverlay,
+    silentPeek,
     audioOverlay,
     pageBookmarkHighlights,
     selectedAyahs,
@@ -1772,7 +1796,7 @@ export function MushafPageCanvas({
 
   const handleCanvasPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLCanvasElement>) => {
-      if (event.pointerType !== "touch" || tasmeeOverlay?.active) {
+      if (event.pointerType !== "touch" || tasmeeOverlay?.active || silentPeek) {
         return;
       }
       if (!event.isPrimary || longPressStartRef.current !== null) {
@@ -1819,6 +1843,7 @@ export function MushafPageCanvas({
       onMobileLongPressAyah,
       resolveAyahAtClientPoint,
       tasmeeOverlay?.active,
+      silentPeek,
     ],
   );
 
@@ -1861,6 +1886,22 @@ export function MushafPageCanvas({
         return;
       }
       clearAllHovers();
+      if (silentPeek) {
+        const canvas = canvasRef.current;
+        const page = pageRef.current;
+        const view = viewRef.current;
+        if (canvas && page && view) {
+          const rect = canvas.getBoundingClientRect();
+          const localX = event.clientX - rect.left;
+          const localY = event.clientY - rect.top;
+          const { x, y } = page.viewToLayout(view, localX, localY);
+          const hit = page.hitTestView(x, y, { maxDistance: 12 });
+          if (hit?.wordKey) {
+            silentPeek.onRevealWord(hit.wordKey);
+          }
+        }
+        return;
+      }
       if (tasmeeOverlay?.active) {
         const canvas = canvasRef.current;
         const page = pageRef.current;
@@ -1942,6 +1983,7 @@ export function MushafPageCanvas({
     },
     [
       clearAllHovers,
+      silentPeek,
       tasmeeOverlay,
       onInspectTasmeeFlag,
       onCanvasTap,

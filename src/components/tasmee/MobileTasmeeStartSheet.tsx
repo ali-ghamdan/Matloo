@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { DownloadIcon, MicIcon, XIcon } from "lucide-react";
+import { DownloadIcon, EyeIcon, MicIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ export interface MobileTasmeeStartSheetProps {
   isModelReady: boolean;
   onOpenModelDialog: () => void;
   onStartSession: (config: TasmeeStartConfig) => void;
+  onStartSilentPeek?: () => void;
 }
 
 type StartMode = "free" | "range";
@@ -36,6 +37,7 @@ export function MobileTasmeeStartSheet({
   isModelReady,
   onOpenModelDialog,
   onStartSession,
+  onStartSilentPeek,
 }: MobileTasmeeStartSheetProps) {
   const [startMode, setStartMode] = useState<StartMode>("free");
   const [startSurah, setStartSurah] = useState<number>(1);
@@ -279,6 +281,19 @@ export function MobileTasmeeStartSheet({
             </div>
           </div>
         )}
+
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            onOpenChange(false);
+            onStartSilentPeek?.();
+          }}
+          className="h-11 w-full gap-2 text-sm"
+        >
+          <EyeIcon aria-hidden="true" className="size-4" />
+          <span>مراجعة صامتة (بدون ميكروفون)</span>
+        </Button>
 
         <Button
           type="button"

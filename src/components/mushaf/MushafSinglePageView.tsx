@@ -6,7 +6,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { MushafPageCanvas } from "@/components/mushaf/MushafPageCanvas";
+import {
+  MushafPageCanvas,
+  type SilentPeekCanvasOverlay,
+} from "@/components/mushaf/MushafPageCanvas";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
 import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
@@ -42,6 +45,7 @@ export interface MushafSinglePageViewProps {
   disabledSegmentCategories?: ReadonlySet<string>;
   resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
+  silentPeek?: SilentPeekCanvasOverlay | null;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
@@ -91,6 +95,7 @@ export function MushafSinglePageView({
   disabledSegmentCategories,
   resolvedTheme = "dark",
   tasmeeOverlay = null,
+  silentPeek = null,
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -391,6 +396,7 @@ export function MushafSinglePageView({
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmeeOverlay}
+              silentPeek={silentPeek}
               onInspectTasmeeFlag={onInspectTasmeeFlag}
               audioOverlay={audioOverlay}
               onPlaySingleAyah={onPlaySingleAyah}
