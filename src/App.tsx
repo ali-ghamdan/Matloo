@@ -7,6 +7,7 @@ import {
   type InstalledMushafOption,
 } from "@/components/chrome/Titlebar";
 import { AudioPlayerHud } from "@/components/audio/AudioPlayerHud";
+import { NowPlayingPill } from "@/components/audio/NowPlayingPill";
 import { MobileAudioHud } from "@/components/audio/MobileAudioHud";
 import { MobileAudioSheet } from "@/components/audio/MobileAudioSheet";
 import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
@@ -612,6 +613,96 @@ function App() {
       }
     },
   });
+
+  const [playingAyahLocation, setPlayingAyahLocation] = useState<{
+    page: number;
+    surah: number;
+    ayah: number;
+    reciterName: string | null;
+    isRadio: boolean;
+  } | null>(null);
+
+  const playingAyahTarget = (() => {
+    if (radioPlayer.isActive && radioPlayer.currentSegment) {
+      const ayah = radioPlayer.mushafHighlight?.displayAyahs[0];
+      if (ayah) {
+        return {
+          surah: radioPlayer.currentSegment.surah,
+          ayah,
+          reciterName: radioPlayer.currentReciterName,
+          isRadio: true,
+        };
+      }
+    }
+    if (
+      (audioPlayer.status === "playing" || audioPlayer.status === "paused") &&
+      audioPlayer.currentAyah > 0
+    ) {
+      const ayah =
+        audioPlayer.mushafHighlight?.displayAyahs[0] ?? audioPlayer.currentAyah;
+      return {
+        surah: audioPlayer.currentSurah,
+        ayah,
+        reciterName: audioPlayer.recitation?.reciterName ?? null,
+        isRadio: false,
+      };
+    }
+    return null;
+  })();
+
+  const playingSurah = playingAyahTarget?.surah ?? null;
+  const playingAyah = playingAyahTarget?.ayah ?? null;
+  const playingIsRadio = playingAyahTarget?.isRadio ?? false;
+  const playingReciter = playingAyahTarget?.reciterName ?? null;
+
+  useEffect(() => {
+    if (playingSurah === null || playingAyah === null) {
+      return;
+    }
+    let cancelled = false;
+    const resolve = async () => {
+      const page =
+        activeMushafId === "hafs"
+          ? await getAyahPage(playingSurah, playingAyah)
+          : await findAyahPageInActiveMushaf(
+              playingSurah,
+              playingAyah,
+              currentPage,
+            );
+      if (cancelled || page === null) {
+        return;
+      }
+      setPlayingAyahLocation({
+        page,
+        surah: playingSurah,
+        ayah: playingAyah,
+        reciterName: playingReciter,
+        isRadio: playingIsRadio,
+      });
+    };
+    void resolve().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeMushafId,
+    currentPage,
+    playingAyah,
+    playingIsRadio,
+    playingReciter,
+    playingSurah,
+  ]);
+
+  const handleJumpToPlayingAyah = useCallback(() => {
+    if (!playingAyahLocation) {
+      return;
+    }
+    handleJumpToAyah({
+      surah: playingAyahLocation.surah,
+      ayah: playingAyahLocation.ayah,
+      page: playingAyahLocation.page,
+    });
+  }, [handleJumpToAyah, playingAyahLocation]);
 
   const activePageSurah = (() => {
     if (audioPlayer.status !== "closed" && audioPlayer.currentSurah >= 1) {
@@ -2057,6 +2148,23 @@ function App() {
           onInstallUpdate={(update) => void updater.installAvailableUpdate(update)}
           onRelaunch={() => void updater.relaunchApp()}
         />
+
+        {playingAyahLocation &&
+          playingSurah !== null &&
+          playingAyah !== null &&
+          playingAyahLocation.surah === playingSurah &&
+          playingAyahLocation.ayah === playingAyah &&
+          playingAyahLocation.isRadio === playingIsRadio &&
+          playingAyahLocation.page !== currentPage &&
+          !tasmee.isActive && (
+            <NowPlayingPill
+              surah={playingAyahLocation.surah}
+              ayah={playingAyahLocation.ayah}
+              reciterName={playingAyahLocation.reciterName}
+              isRadio={playingAyahLocation.isRadio}
+              onJump={handleJumpToPlayingAyah}
+            />
+          )}
 
         {isSilentPeekActive && (
           <SilentPeekBar
