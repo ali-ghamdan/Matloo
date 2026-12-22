@@ -40,6 +40,7 @@ export interface TasmeeHudBarProps {
   processingStage?: TasmeeProcessingStage | null;
   isPaused: boolean;
   speechDetected: boolean;
+  micStalled?: boolean;
   isBacktracking?: boolean;
   isLowSnr?: boolean;
   currentAyah?: number | null;
@@ -79,6 +80,7 @@ export function TasmeeHudBar({
   processingStage = null,
   isPaused,
   speechDetected,
+  micStalled = false,
   isBacktracking = false,
   isLowSnr = false,
   currentAyah = null,
@@ -161,13 +163,15 @@ export function TasmeeHudBar({
       ? "جارٍ تشغيل الميكروفون..."
       : isCalibratingNoise
         ? "قياس ضجيج الغرفة..."
-        : isListening
-          ? speechDetected
-            ? "يسمع التلاوة"
-            : "في انتظار الصوت"
-          : isPaused
-            ? "متوقف مؤقتاً"
-            : "التسميع";
+        : isListening && micStalled
+          ? "لا يصل صوت — تحقق من الميكروفون"
+          : isListening
+            ? speechDetected
+              ? "يسمع التلاوة"
+              : "في انتظار الصوت"
+            : isPaused
+              ? "متوقف مؤقتاً"
+              : "التسميع";
 
   const progressPercent =
     totalWords > 0 ? Math.min(100, Math.round((wordsRecited / totalWords) * 100)) : 0;
@@ -215,6 +219,14 @@ export function TasmeeHudBar({
             <Button type="button" variant="secondary" size="sm" onClick={onResume}>
               استئناف
             </Button>
+          </div>
+        )}
+        {isListening && micStalled && (
+          <div
+            role="alert"
+            className="pointer-events-auto flex max-w-md items-center gap-2 rounded-lg border border-amber-500/40 bg-popover px-3 py-2 text-[0.8125rem] text-popover-foreground shadow-lg"
+          >
+            لا يصل صوت من الميكروفون منذ عدة ثوانٍ. تحقق من الإذن أو أعد تشغيل التسميع.
           </div>
         )}
 
@@ -415,21 +427,25 @@ export function TasmeeHudBar({
               className={`size-2 rounded-full ${
                 isCalibratingNoise || isStarting
                   ? "animate-pulse bg-bookmark-multi"
-                  : isListening && speechDetected
-                    ? "animate-ping bg-emerald-500"
-                    : isListening
-                      ? "bg-primary/60"
-                      : isProcessing
-                        ? "animate-pulse bg-primary"
-                        : "bg-muted-foreground"
+                  : isListening && micStalled
+                    ? "bg-amber-500"
+                    : isListening && speechDetected
+                      ? "animate-ping bg-emerald-500"
+                      : isListening
+                        ? "bg-primary/60"
+                        : isProcessing
+                          ? "animate-pulse bg-primary"
+                          : "bg-muted-foreground"
               }`}
               aria-hidden="true"
             />
             <MicIcon
               className={`size-4 ${
-                isListening && speechDetected
-                  ? "text-emerald-500"
-                  : "text-primary"
+                isListening && micStalled
+                  ? "text-amber-500"
+                  : isListening && speechDetected
+                    ? "text-emerald-500"
+                    : "text-primary"
               }`}
             />
             <span className="font-medium">{statusLabel}</span>

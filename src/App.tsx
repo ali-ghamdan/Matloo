@@ -1611,6 +1611,7 @@ function App() {
               isDetectingAyah={tasmee.isDetectingAyah}
               isPaused={tasmee.isPaused}
               speechDetected={tasmee.speechDetected}
+              micStalled={tasmee.micStalled}
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
               mistakesCount={tasmee.flags.length}
@@ -1641,6 +1642,7 @@ function App() {
               soundEnabled={tasmee.activeConfig?.soundEnabled ?? true}
               isPaused={tasmee.isPaused}
               speechDetected={tasmee.speechDetected}
+              micStalled={tasmee.micStalled}
               heardText={tasmee.heardText}
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}

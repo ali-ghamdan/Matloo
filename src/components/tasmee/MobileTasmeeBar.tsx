@@ -21,6 +21,7 @@ export interface MobileTasmeeBarProps {
   isDetectingAyah?: boolean;
   isPaused: boolean;
   speechDetected: boolean;
+  micStalled?: boolean;
   wordsRecited: number;
   totalWords: number;
   mistakesCount: number;
@@ -42,6 +43,7 @@ export function MobileTasmeeBar({
   isDetectingAyah = false,
   isPaused,
   speechDetected,
+  micStalled = false,
   wordsRecited,
   totalWords,
   mistakesCount,
@@ -71,13 +73,15 @@ export function MobileTasmeeBar({
         ? "معايرة الصوت…"
         : isPaused
           ? "متوقف مؤقتاً"
-          : isDetectingAyah
-            ? "تحديد موضع البداية…"
-            : speechDetected
-              ? "جارٍ الاستماع إليك"
-              : isListening
-                ? "بانتظار التلاوة…"
-                : "التسميع نشط";
+          : isListening && micStalled
+            ? "لا يصل صوت — تحقق من الميكروفون"
+            : isDetectingAyah
+              ? "تحديد موضع البداية…"
+              : speechDetected
+                ? "جارٍ الاستماع إليك"
+                : isListening
+                  ? "بانتظار التلاوة…"
+                  : "التسميع نشط";
 
   return (
     <div
@@ -125,6 +129,14 @@ export function MobileTasmeeBar({
             </Button>
           </div>
         )}
+        {isListening && micStalled && (
+          <div
+            role="alert"
+            className="rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[0.6875rem] text-amber-200"
+          >
+            لا يصل صوت من الميكروفون منذ عدة ثوانٍ. تحقق من الإذن أو أعد تشغيل التسميع.
+          </div>
+        )}
 
         <div className="flex items-center gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -140,9 +152,11 @@ export function MobileTasmeeBar({
                   "size-2.5 shrink-0 rounded-full",
                   isPaused
                     ? "bg-muted-foreground"
-                    : speechDetected
-                      ? "bg-primary"
-                      : "bg-primary/50",
+                    : isListening && micStalled
+                      ? "bg-amber-500"
+                      : speechDetected
+                        ? "bg-primary"
+                        : "bg-primary/50",
                 )}
               />
             )}

@@ -44,6 +44,7 @@ import {
   type TajweedStorageSummary,
   type TajweedUserError,
 } from "@/lib/tajweedformer";
+import { isMicActivityStalled } from "@/lib/tasmee-mic-activity";
 import {
   ALL_SITE_ERROR_CLASSES,
   evaluateTakeWithCalibration,
@@ -305,6 +306,7 @@ export function useTasmeeSession(
   const [isPaused, setIsPaused] = useState(false);
   const [pauseReason, setPauseReason] = useState<string | null>(null);
   const [speechDetected, setSpeechDetected] = useState(false);
+  const [micStalled, setMicStalled] = useState(false);
   const [heardText, setHeardText] = useState<string>("");
   const [activeConfig, setActiveConfig] = useState<TasmeeStartConfig | null>(
     null,
@@ -353,6 +355,7 @@ export function useTasmeeSession(
   const lastConfigRef = useRef<TasmeeStartConfig | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastAudioActivityAtRef = useRef<number>(0);
+  const lastChunkAtRef = useRef<number>(0);
   const lastSnrDbRef = useRef<number | null>(null);
   const isLowSnrRef = useRef<boolean>(false);
   const vadGateRef = useRef<TasmeeVadGate | null>(null);
@@ -576,6 +579,8 @@ export function useTasmeeSession(
       ignoreNativeSessionEndedRef.current = false;
       nativeEndedRef.current = null;
       setPauseReason(null);
+      lastChunkAtRef.current = 0;
+      setMicStalled(false);
 
       let resolveLifecycle!: () => void;
       takeLifecyclePromiseRef.current = new Promise<void>((resolve) => {
@@ -663,6 +668,7 @@ export function useTasmeeSession(
         isStartingRef.current = false;
         setIsStarting(false);
         setIsListening(true);
+        lastChunkAtRef.current = Date.now();
         transitionLifecycle("listening");
 
         const populateMapsForSlice = async (
@@ -736,6 +742,7 @@ export function useTasmeeSession(
           if (abortTakeRef.current) {
             break;
           }
+          lastChunkAtRef.current = Date.now();
           if (chunk.speech || chunk.decoded.tokens.length > 0) {
             hasSpeechInTakeRef.current = true;
             lastAudioActivityAtRef.current = Date.now();
@@ -1472,6 +1479,16 @@ export function useTasmeeSession(
     },
     [onJumpToAyah, startListeningTake, transitionLifecycle, applyDefensiveSnapshot, weakSpots],
   );
+
+  useEffect(() => {
+    if (!isListening || isPaused || isProcessing) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setMicStalled(isMicActivityStalled(lastChunkAtRef.current, Date.now()));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isListening, isPaused, isProcessing]);
 
   useEffect(() => {
     if (
@@ -2342,6 +2359,7 @@ export function useTasmeeSession(
     processingStage,
     isPaused,
     speechDetected,
+    micStalled,
     lifecycleState,
     isCalibrating: lifecycleState === "calibrating_noise",
     isBacktracking,
