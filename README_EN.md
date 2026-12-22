@@ -8,7 +8,7 @@
 
 Read the Hafs Mushaf and test your Quran memorization completely on-device — no cloud audio uploads, no subscriptions, and zero background network requests.
 
-Built with **Tauri v2**, **React**, **SQLite**, and [`@quran.ws/engine`](https://github.com/quran-ws/quran-engine) (**Arabic-only RTL UI**, dark theme) for **Linux**, **Windows**, and **macOS**. **Status:** experimental preview (`v0.3.0`, Linux-tested primarily). **License:** [Waqf-2.0](./LICENSE-EN.txt) & [Quran-Lab NPL-1.3](./THIRD_PARTY_NOTICES.md) (non-profit/waqf).
+Built with **Tauri v2**, **React**, **SQLite**, and [`@quran.ws/engine`](https://github.com/quran-ws/quran-engine) (**Arabic-only RTL UI**, dark theme) for **Linux**, **Windows**, and **macOS**. **Status:** experimental preview (`v0.4.0`, Linux-tested primarily; Android preview available from source). **License:** [Waqf-2.0](./LICENSE-EN.txt) & [Quran-Lab NPL-1.3](./THIRD_PARTY_NOTICES.md) (non-profit/waqf).
 
 ![Matloo (متلو) dark banner](./docs/assets/banner.jpg)
 
@@ -24,14 +24,14 @@ Built with **Tauri v2**, **React**, **SQLite**, and [`@quran.ws/engine`](https:/
 | **Ayat / Quran Companion / Zekr** | Tafsir, translations, multi-riwayat, or Qari audio. | On-device AI Tasmee' (word masking, mistake flags, weak spots) + vector Hafs Mushaf. |
 | **Quran.com / PDFs** | Zero install in a browser. | Bundled SQLite workspace (`~103 MB` Mushaf + `3.0 MB` text), zero reading traffic. |
 
-**Not built:** Hafs-only; no tafsir, translations, audio playback, zoom, or mobile builds.
+**Scope:** Hafs Mushaf with optional tafsir, recitation/radio audio, downloadable Mushaf/tafsir resources, and Android (preview). No translations, manual zoom controls, or iOS build.
 
 ---
 
 ## Status & Licensing
 
-- **Preview:** Experimental (`v0.3.0`, Linux-tested primarily; breaking changes possible).
-- **Tasmee' backend:** Native `tajweedformer-c 4.0.3` + `cpal` on **Linux/Windows `x86_64`**; `@quran-lab/tajweedformer` Web SDK on **macOS** and **ARM64**.
+- **Preview:** Experimental (`v0.4.0`, Linux-tested primarily; breaking changes possible).
+- **Tasmee' backend:** Native `tajweedformer-c 4.1.1` + `cpal` on **Linux/Windows `x86_64`**; `@quran-lab/tajweedformer 4.1.2` Web SDK on **macOS** and **ARM64**; `ai.quranlab:tajweedformer 4.1.2` on **Android**. Native 4.1.2 has not been published yet (tracked in `docs/DEVELOPMENT.md`).
 - **Offline & NPL-1.3:** Reading, search, bookmarks, Tajweed colors, and export use zero network. Tasmee' fetches `~55.5 MB` once from Quran Lab; automated feedback is a practice aid only — not a religious ruling or teacher substitute.
 
 ---
@@ -45,6 +45,7 @@ Preview bundles publish to [GitHub Releases](https://github.com/ali-ghamdan/Matl
 | **Linux** *(primary)* | `x86_64`, `ARM64` (`.deb`, `.rpm`, `.AppImage`) | Native (`x86_64`), Web SDK (`ARM64`) |
 | **Windows** *(preview)* | `x86_64`, `ARM64` (`.exe` NSIS) | Native (`x86_64`), Web SDK (`ARM64`) |
 | **macOS** *(preview)* | `aarch64`, `x86_64` (`.dmg`, right-click → Open) | Web SDK fallback |
+| **Android** *(preview)* | `arm64-v8a`, `armeabi-v7a` (APK/AAB from source) | Android AAR (`4.1.2`) |
 
 Opens offline to Page `1` (restores last page later); click the mic icon to download the `~55.5 MB` model once.
 
@@ -62,14 +63,14 @@ Requires **Node.js (LTS)**, **pnpm 10**, and **Rust `>= 1.92`**. Frontend lint/t
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm lint && node --test src/lib/tasmee-feedback.test.ts && pnpm build
-cargo test --manifest-path src-tauri/Cargo.toml   # expects 22 Rust tests to pass
+pnpm lint && pnpm test && pnpm build
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests
 pnpm tauri dev
 ```
 
 ---
 
-## Features (`v0.3.0`)
+## Features (`v0.4.0`)
 
 - **Local AI Tasmee' (`TajweedFormer v4`):** Choose **Strict Hide** (`blur` or full word hiding), **Testing**, or **Follow-Along** over any Surah or ayah range. Tracks active cursor, flags mistakes with calibrated sensitivity profiles plus opt-in experimental Qalqalah/verse checks, and records weak spots locally (`Strict Hide` and `Testing` sessions only, excluding dismissed false positives).
 - **Responsive Vector Mushaf:** Lossless `@quran.ws/engine` rendering in a **Warm Night Mushaf Paper** dark RTL UI. Narrow windows (`< 1024px`) scroll vertically at `100%` scale; wide windows (`>= 1024px`) show a paginated 2-page RTL spread with an editable under-page page number (`1–604`).
@@ -82,6 +83,9 @@ pnpm tauri dev
 ![Matloo spread on Surah Al-Anbiya with the floating right-hand Bookmarks sidebar open and green/teal translucent ayah highlights on the canvas](./docs/assets/feature-bookmarks.webp)
 
 - **Copy Ayah as Text or Image:** Right-click any selected ayah (or `Shift+Click` range) to copy Uthmanic text or open **Copy as Image** (`PNG`, `JPEG`, `WebP`) with customizable light/dark themes, borders, and optional Tajweed legend.
+- **Audio Recitations & Radio:** Streaming or offline recitations from mp3quran with ayah timings, repeat/cooldown controls, and a 24/7 radio mode.
+- **Resources & Tafsir:** Downloadable Mushaf/tafsir resources with cached previews plus an inline tafsir reader.
+- **Android Preview:** Touch-first mobile chrome, Tasmee' Android plugin, WebView audio/radio, and release CI (from source; iOS deferred).
 
 ![Matloo Copy Ayahs as Image dialog showing Surah An-Nas rendered on a crisp white card preview with theme presets, Tajweed legend, and JPEG/PNG/WebP export buttons](./docs/assets/feature-copy-image.webp)
 

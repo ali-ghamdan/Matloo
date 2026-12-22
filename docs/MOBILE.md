@@ -1,6 +1,7 @@
 # Matloo Mobile (Android) — Implementation Plan
 
 **Status:** Waves 1–8 done: Android scaffold, safe-area shell, touch selection, WebView audio/radio, the Tasmee backend (trait + Android plugin: model/storage/prefetch/diagnose/remove, and session streaming/finish/cancel/report via `tauri::ipc::Channel` → `tasmee:chunk`/`tasmee:download-progress` events), mobile-key support, release hardening, CI, and docs. Verified on physical arm64 `R38M603GWRK` with the mobile (`apps`-type) key: `open_model` succeeds (model v4.0.0, 74,673,420 bytes cached), `diagnose` reports key accepted / config fresh / model verified, `reference_units(1,1)` returns ids+word arrays, and a real microphone session starts and cancels cleanly (silence; no FATAL in logcat, app alive after). Residual cleanup: Android hardware BACK dismisses open dialogs/sidebar/selection/context menu and backgrounds at root; HUD offline download works end-to-end and plays locally in airplane mode; unsigned release APK manifest verified (networkSecurityConfig, minSdk 26, targetSdk 37, arm64-v8a/armeabi-v7a). Release signing has not been exercised (no keystore in repo or CI secrets yet); see §3 Phase 5 residuals.
+  - Wave 1 (P0): `TasmeeEngine.kt` now uses a 15s silence timeout (`END_ON_SILENCE_MS = 15_000`) and emits a structured `tasmee:session-ended` event (reason + error code) for all `TajweedEvent.Ended` reasons and collector failures; the frontend pauses with an Arabic reason banner and one-tap Resume, and shows a 4-second no-chunk warning.
 
 **Target:** Android first (API 26+), iOS later on the same abstractions
 **Scope:** full feature parity, including local AI Tasmee'
@@ -63,7 +64,7 @@ plugins/tauri-plugin-tasmee-android/
   android/src/main/java/com/matloo/tasmee/TasmeeEngine.kt
 ```
 
-`TasmeeEngine.kt` wraps `ai.quranlab:tajweedformer:4.1.2`:
+`TasmeeEngine.kt` wraps `ai.quranlab:tajweedformer:4.1.2` (web/Android 4.1.2; native `tajweedformer-c` stays on 4.1.1 until 4.1.2 is published):
 
 - `TajweedClient.create(...)`, `client.model()`, `model.listen(...)` (the SDK requests `RECORD_AUDIO` itself and captures the microphone).
 - Collect `session.chunks` and emit each chunk serialized to the exact `NativeChunkPayload` shape.

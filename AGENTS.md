@@ -5,7 +5,7 @@ Operating rules for agents working on **Matloo (متلو)** (`ali-ghamdan/Matloo
 ## Stack
 
 * Tauri v2 (Rust: desktop Windows/macOS/Linux + Android; iOS deferred) · Vite + React + TypeScript · Tailwind CSS v4 + `shadcn/ui` · `@quran.ws/engine` (bundled Hafs ~26 MB) · SQLite (`rusqlite`, WAL mode)
-* Local AI Tasmee' (v0.2): `@quran-lab/tajweedformer@4.0.3` (TajweedFormer v4 Web SDK, `https://sdk.quranlab.ai/docs/quickstart/web`) · credentials in git-ignored `.env.quranlab` (`QURANLAB_KEY` for Windows/Linux native, `QURANLAB_KEY_WEB` for Web npm package, `QURANLAB_KEY_MOBILE` for the Android/iOS `apps`-key, `QURANLAB_APP_ID`)
+* Local AI Tasmee' (v0.2): `@quran-lab/tajweedformer@4.1.2` (TajweedFormer v4 Web SDK, `https://sdk.quranlab.ai/docs/quickstart/web`) · credentials in git-ignored `.env.quranlab` (`QURANLAB_KEY` for Windows/Linux native, `QURANLAB_KEY_WEB` for Web npm package, `QURANLAB_KEY_MOBILE` for the Android/iOS `apps`-key, `QURANLAB_APP_ID`)
 
 ## Required Skills
 

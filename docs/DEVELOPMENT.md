@@ -33,6 +33,8 @@ On **Linux `x86_64`** and **Windows `x86_64`**, [`src-tauri/build.rs`](../src-ta
 
 On **macOS** (`aarch64`, `x86_64`), **Linux `ARM64`**, and **Windows `ARM64`**, the Rust stub backend compiles without `src-tauri/vendor/` and Tasmee' falls back to the `@quran-lab/tajweedformer` Web SDK.
 
+> **SDK version alignment (2026-12-22):** Web (`package.json`) and Android (`plugins/tauri-plugin-tasmee-android/android/build.gradle.kts`) are pinned to `4.1.2`; native `tajweedformer-c` is pinned to `4.1.1` because `Quran-Lab/tajweedformer-c` has no `4.1.2` tag and the `cdn.quranlab.ai/sdk/native/4.1.2/` artifacts return HTTP 404. Bump the native workflow/script/docs together once 4.1.2 is published.
+
 ### Linux `x86_64` Setup (`src-tauri/vendor/lib/`)
 
 ```bash
