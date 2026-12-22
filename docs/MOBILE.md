@@ -13,7 +13,7 @@
 - New dedicated mobile chrome (not the desktop titlebar at small width).
 - Tasmee adapter: one Rust `TasmeeBackend` contract, engines behind it.
 - Android microphone: **Option B-lite**, the SDK's `AndroidMicrophone` permission flow plus our own `AudioRecord` (`VOICE_COMMUNICATION`) → Android `NoiseSuppressor` → `model.session()` → `session.push(samples)`. Full Rust `nnnoiseless` (RNNoise) parity remains future work.
-- Background playback: **out of v1**; documented limitation.
+- Background playback: **enabled** via a `mediaPlayback` foreground service + platform `MediaSession` (notification and lock-screen controls).
 - Toolchain installation is user-owned; this repository will not install Android SDK/NDK or JDK.
 
 ## 1. What already exists
@@ -160,7 +160,7 @@ Play data-safety notes (for the store form; plain text):
 - Microphone: used only when the user starts a Tasmee session in-app; audio is processed on-device by the Quran Lab SDK. No microphone access in the background, no foreground service.
 - Quran Lab SDK: sends key/lease validation and model-download requests to Quran Lab endpoints (`api.quranlab.ai`, `cdn.quranlab.ai`); the SDK may emit analytics/diagnostic signals per its own policy. Recitation audio is not uploaded by Matloo itself.
 - Optional recording sharing: only if the user explicitly shares a take from the in-app recording-sharing sheet; nothing is shared by default.
-- Audio playback (recitation/radio) is foreground-only; the app declares no background-playback foreground service and playback stops when the app leaves the foreground (platform permitting).
+- Audio playback (recitation/radio) can continue in the background while the foreground media playback service is active; notification and lock-screen controls map to in-app play/pause/next/previous.
 
 ## 4. Risks and gotchas
 
@@ -177,7 +177,7 @@ Play data-safety notes (for the store form; plain text):
 
 - iOS build and signing.
 - Play Store publishing automation (build + artifact only).
-- Android foreground-service background playback.
+- Android Auto / Wear integration.
 - Tablet 2-page mobile layout (desktop breakpoint remains).
 - PWA/mobile web target.
 

@@ -113,8 +113,12 @@ pub fn run() {
             )));
 
             #[cfg(mobile)]
-            if let Some(cfg) = app.config().app.windows.first() {
-                tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?.build()?;
+            {
+                let media_state = app.state::<media_controls::MediaControlsState>();
+                media_controls::register_app_handle(&media_state, app.handle().clone());
+                if let Some(cfg) = app.config().app.windows.first() {
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?.build()?;
+                }
             }
 
             #[cfg(desktop)]

@@ -1,7 +1,10 @@
 package com.matloo.tasmee
 
 import ai.quranlab.tajweedformer.TajweedError
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import app.tauri.Logger
 import app.tauri.PermissionHelper
 import app.tauri.annotation.Command
@@ -77,6 +80,21 @@ class ReportArgs {
   var outcome: OutcomeArgs? = null
 }
 
+@InvokeArg
+class MediaMetadataArgs {
+  var title: String? = null
+  var artist: String? = null
+  var album: String? = null
+  var coverUrl: String? = null
+  var durationMs: Long? = null
+}
+
+@InvokeArg
+class MediaPlaybackArgs {
+  var playbackState: String? = null
+  var positionMs: Long? = null
+}
+
 @TauriPlugin(
   permissions = [
     Permission(
@@ -88,6 +106,14 @@ class ReportArgs {
 class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
   private val engine = TasmeeEngine(activity.applicationContext)
   private val scope = CoroutineScope(Dispatchers.IO)
+
+  init {
+    MediaPlaybackState.listener = { action ->
+      val payload = JSObject()
+      payload.put("action", action)
+      trigger("audio-media-control", payload)
+    }
+  }
 
   @Command
   fun openModel(invoke: Invoke) {
@@ -224,6 +250,51 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
       } catch (e: Exception) {
         rejectWith(invoke, e)
       }
+    }
+  }
+
+  @Command
+  fun updateMediaMetadata(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(MediaMetadataArgs::class.java)
+      MediaPlaybackService.updateMetadata(
+        activity.applicationContext,
+        MediaMetadataState(
+          title = args.title ?: "",
+          artist = args.artist ?: "",
+          album = args.album ?: "",
+          durationMs = args.durationMs ?: 0L,
+        ),
+      )
+      invoke.resolve(JSObject())
+    } catch (e: Exception) {
+      rejectWith(invoke, e)
+    }
+  }
+
+  @Command
+  fun updateMediaPlayback(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(MediaPlaybackArgs::class.java)
+      val state = args.playbackState ?: "stopped"
+      if (
+        state == "playing" &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+      ) {
+        activity.runOnUiThread {
+          activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9001)
+        }
+      }
+      MediaPlaybackService.updatePlayback(
+        activity.applicationContext,
+        state,
+        args.positionMs ?: 0L,
+      )
+      invoke.resolve(JSObject())
+    } catch (e: Exception) {
+      rejectWith(invoke, e)
     }
   }
 

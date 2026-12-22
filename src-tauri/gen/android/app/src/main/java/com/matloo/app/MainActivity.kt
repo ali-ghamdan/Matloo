@@ -10,6 +10,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.matloo.tasmee.MediaPlaybackState
 
 class MainActivity : TauriActivity() {
   private var isBackHandling = false
@@ -61,6 +62,13 @@ class MainActivity : TauriActivity() {
         }
       }
     })
+  }
+
+  override fun onPause() {
+    super.onPause()
+    if (MediaPlaybackState.isPlaying) {
+      findWebView(window.decorView)?.onResume()
+    }
   }
 
   private fun findWebView(view: View): WebView? {

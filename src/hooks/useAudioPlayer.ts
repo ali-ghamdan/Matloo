@@ -1448,7 +1448,7 @@ export function useAudioPlayer(options: {
   }, [nextAyah, pause, prevAyah, resume, stop]);
 
   useEffect(() => {
-    if (!supportsNativeAudioStream()) {
+    if (!isTauri()) {
       return;
     }
     let unlisten: (() => void) | null = null;
