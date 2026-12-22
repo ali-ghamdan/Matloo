@@ -53,6 +53,7 @@ export interface TasmeeHudBarProps {
   mistakesCount: number;
   attemptsOnCurrentWord?: number;
   inspectedFlags: readonly TasmeeFlagItem[];
+  pauseReason?: string | null;
   error: TajweedUserError | null;
   showUnverifiedPrompt?: boolean;
   onEnableUnverifiedChecks?: () => void;
@@ -91,6 +92,7 @@ export function TasmeeHudBar({
   mistakesCount,
   attemptsOnCurrentWord = 0,
   inspectedFlags,
+  pauseReason = null,
   error,
   showUnverifiedPrompt = false,
   onEnableUnverifiedChecks,
@@ -201,6 +203,17 @@ export function TasmeeHudBar({
               aria-label="إغلاق التنبيه"
             >
               <XIcon className="size-3.5" />
+            </Button>
+          </div>
+        )}
+        {isPaused && pauseReason && (
+          <div
+            role="status"
+            className="pointer-events-auto flex max-w-md items-center gap-3 rounded-lg border border-amber-500/40 bg-popover px-3 py-2 text-[0.8125rem] text-popover-foreground shadow-lg"
+          >
+            <span className="flex-1">{pauseReason}</span>
+            <Button type="button" variant="secondary" size="sm" onClick={onResume}>
+              استئناف
             </Button>
           </div>
         )}

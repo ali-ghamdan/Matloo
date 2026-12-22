@@ -1614,6 +1614,7 @@ function App() {
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
               mistakesCount={tasmee.flags.length}
+              pauseReason={tasmee.pauseReason}
               error={tasmee.sessionError}
               onPause={() => void tasmee.pauseSession()}
               onResume={() => void tasmee.resumeSession()}
@@ -1650,6 +1651,7 @@ function App() {
               inspectedFlags={tasmee.inspectedFlags}
               isProcessing={tasmee.isProcessing}
               processingStage={tasmee.processingStage}
+              pauseReason={tasmee.pauseReason}
               error={tasmee.sessionError}
               showUnverifiedPrompt={Boolean(
                 tasmee.calibrationSummary?.hasCalibration &&

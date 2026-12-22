@@ -35,9 +35,11 @@ import {
   getTajweedStorage,
   isNativeTajweedBackend,
   isTajweedBackendConfigured,
+  listenNativeTasmeeSessionEnded,
   mapTajweedErrorToArabic,
   prefetchTajweedModel,
   removeTajweedModels,
+  type NativeTasmeeSessionEndedPayload,
   type TajweedDownloadProgress,
   type TajweedStorageSummary,
   type TajweedUserError,
@@ -264,6 +266,24 @@ const EMPTY_SLICE: TasmeeReferenceSlice = {
   words: [],
 };
 
+const NATIVE_ENDED_NOTICE_AR: Readonly<Record<string, string>> = {
+  silence: "توقف الاستماع تلقائياً بسبب السكوت. اضغط استئناف لمتابعة التسميع.",
+  background: "توقف الاستماع لأن التطبيق انتقل إلى الخلفية.",
+  hidden: "توقف الاستماع لأن التطبيق أصبح مخفياً.",
+  interrupted: "انقطع الاستماع بسبب مقاطعة من النظام أو تغيّر مسار الصوت.",
+  source_end: "انتهى مصدر الصوت.",
+  limit: "بلغ التسجيل الحد الأقصى للمدة.",
+};
+
+function nativeEndedNoticeAr(payload: NativeTasmeeSessionEndedPayload): string {
+  return (
+    NATIVE_ENDED_NOTICE_AR[payload.reason] ??
+    (payload.message
+      ? `انقطع الاستماع: ${payload.message}`
+      : "انقطع الاستماع بسبب خطأ.")
+  );
+}
+
 export function useTasmeeSession(
   onJumpToAyah: (target: AyahTeleportTarget) => void,
 ) {
@@ -283,6 +303,7 @@ export function useTasmeeSession(
   const [processingStage, setProcessingStage] =
     useState<TasmeeProcessingStage | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+  const [pauseReason, setPauseReason] = useState<string | null>(null);
   const [speechDetected, setSpeechDetected] = useState(false);
   const [heardText, setHeardText] = useState<string>("");
   const [activeConfig, setActiveConfig] = useState<TasmeeStartConfig | null>(
@@ -356,6 +377,8 @@ export function useTasmeeSession(
   const takeLifecyclePromiseRef = useRef<Promise<void> | null>(null);
   const pauseRequestedRef = useRef<boolean>(false);
   const stopRequestedRef = useRef<boolean>(false);
+  const ignoreNativeSessionEndedRef = useRef<boolean>(false);
+  const nativeEndedRef = useRef<NativeTasmeeSessionEndedPayload | null>(null);
   const uthmanicWordsRef = useRef<Map<string, string>>(new Map());
   const ayahPageMapRef = useRef<Map<string, number>>(new Map());
   const lastFollowedPageRef = useRef<number | null>(null);
@@ -550,12 +573,16 @@ export function useTasmeeSession(
       setIsPaused(false);
       setSpeechDetected(false);
       setSessionError(null);
+      ignoreNativeSessionEndedRef.current = false;
+      nativeEndedRef.current = null;
+      setPauseReason(null);
 
       let resolveLifecycle!: () => void;
       takeLifecyclePromiseRef.current = new Promise<void>((resolve) => {
         resolveLifecycle = resolve;
       });
       let shouldAutoStop = false;
+      let unlistenSessionEnded: (() => void) | null = null;
       let nextSheikhQuestion: {
         slice: TasmeeReferenceSlice;
         config: TasmeeStartConfig;
@@ -594,6 +621,34 @@ export function useTasmeeSession(
         lastAudioActivityAtRef.current = Date.now();
 
         const requestedHeads = [...resolveRequestedHeads(config.detectTajweed)];
+        if (isTauri()) {
+          unlistenSessionEnded = await listenNativeTasmeeSessionEnded((payload) => {
+            if (
+              abortTakeRef.current ||
+              pauseRequestedRef.current ||
+              stopRequestedRef.current ||
+              ignoreNativeSessionEndedRef.current
+            ) {
+              return;
+            }
+            nativeEndedRef.current = payload;
+            pauseRequestedRef.current = true;
+            setPauseReason(nativeEndedNoticeAr(payload));
+            if (payload.reason === "error" || payload.code) {
+              setSessionError(
+                mapTajweedErrorToArabic(
+                  JSON.stringify({
+                    code: payload.code ?? "session_error",
+                    message: payload.message ?? "",
+                    fix: payload.fix ?? null,
+                    docs: payload.docs ?? null,
+                    needs: payload.needs ?? null,
+                  }),
+                ),
+              );
+            }
+          });
+        }
         const take = await model.listen({
           context: contextName,
           heads: requestedHeads,
@@ -892,6 +947,7 @@ export function useTasmeeSession(
             setIsProcessing(true);
             setProcessingStage("finishing_audio");
             if (!finishPromiseRef.current) {
+              ignoreNativeSessionEndedRef.current = true;
               finishPromiseRef.current = take.finish();
             }
             break;
@@ -1148,13 +1204,19 @@ export function useTasmeeSession(
         setIsProcessing(false);
         setProcessingStage(null);
         if (!abortTakeRef.current) {
-          setSessionError(mapTajweedErrorToArabic(error));
+          if (
+            (nativeEndedRef.current as NativeTasmeeSessionEndedPayload | null)
+              ?.reason !== "error"
+          ) {
+            setSessionError(mapTajweedErrorToArabic(error));
+          }
           setIsPaused(true);
         }
       } finally {
         isStartingRef.current = false;
         finishPromiseRef.current = null;
         setIsStarting(false);
+        unlistenSessionEnded?.();
         resolveLifecycle();
         takeLifecyclePromiseRef.current = null;
         if (shouldAutoStop) {
@@ -1177,6 +1239,8 @@ export function useTasmeeSession(
   const startSession = useCallback(
     async (config: TasmeeStartConfig) => {
       setSessionError(null);
+      setPauseReason(null);
+      nativeEndedRef.current = null;
       setSummary(null);
       setFlags([]);
       flagsRef.current = [];
@@ -1482,6 +1546,7 @@ export function useTasmeeSession(
 
   const pauseSession = useCallback(async () => {
     pauseRequestedRef.current = true;
+    setPauseReason(null);
     transitionLifecycle("paused");
     recorderRef.current?.pause();
     const activeTake = sdkSessionRef.current;
@@ -1528,6 +1593,7 @@ export function useTasmeeSession(
       return;
     }
     setSessionError(null);
+    setPauseReason(null);
     transitionLifecycle("listening");
     recorderRef.current?.resume();
     await startListeningTake(slice, activeConfig);
@@ -1679,6 +1745,8 @@ export function useTasmeeSession(
       setIsListening(false);
       setSpeechDetected(false);
       setIsPaused(false);
+      setPauseReason(null);
+      nativeEndedRef.current = null;
       setIsActive(false);
       setTempUnmaskedAyahKey(null);
       setInspectedFlagKey(null);
@@ -1778,6 +1846,8 @@ export function useTasmeeSession(
     setIsStarting(false);
     setIsListening(false);
     setIsPaused(false);
+    setPauseReason(null);
+    nativeEndedRef.current = null;
     setIsProcessing(false);
     setProcessingStage(null);
     setSpeechDetected(false);
@@ -2291,6 +2361,7 @@ export function useTasmeeSession(
     openSavedSessionReview,
     clearAllSavedSessions,
     sessionError,
+    pauseReason,
     clearSessionError: () => setSessionError(null),
     recentSessions,
     weakSpots,

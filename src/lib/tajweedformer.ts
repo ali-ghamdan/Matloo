@@ -131,6 +131,28 @@ export function consumeLastNativeAudioWav(): Uint8Array | null {
   return wav;
 }
 
+export interface NativeTasmeeSessionEndedPayload {
+  type?: string;
+  reason: string;
+  code?: string | null;
+  message?: string | null;
+  fix?: string | null;
+  docs?: string | null;
+  needs?: string | null;
+}
+
+/** Subscribes to Android/native Tasmee session-ended events. */
+export function listenNativeTasmeeSessionEnded(
+  handler: (payload: NativeTasmeeSessionEndedPayload) => void,
+): Promise<() => void> {
+  return listen<NativeTasmeeSessionEndedPayload>(
+    "tasmee:session-ended",
+    (event) => {
+      handler(event.payload);
+    },
+  );
+}
+
 function decodeBase64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -278,8 +300,27 @@ export function getTajweedModel(): Promise<TajweedModel> {
           let resolver: ((res: IteratorResult<TajweedChunk>) => void) | null =
             null;
           let ended = false;
+          let unlistenChunk: (() => void) | null = null;
+          let unlistenEnded: (() => void) | null = null;
 
-          const unlisten = await listen<TajweedChunk>("tasmee:chunk", (ev) => {
+          const closeQueue = () => {
+            if (ended) {
+              return;
+            }
+            ended = true;
+            unlistenChunk?.();
+            unlistenEnded?.();
+            if (resolver) {
+              const r = resolver;
+              resolver = null;
+              r({
+                value: undefined as unknown as TajweedChunk,
+                done: true,
+              });
+            }
+          };
+
+          unlistenChunk = await listen<TajweedChunk>("tasmee:chunk", (ev) => {
             if (resolver) {
               const r = resolver;
               resolver = null;
@@ -288,11 +329,22 @@ export function getTajweedModel(): Promise<TajweedModel> {
               queue.push(ev.payload);
             }
           });
+          unlistenEnded = await listen<NativeTasmeeSessionEndedPayload>(
+            "tasmee:session-ended",
+            () => {
+              closeQueue();
+            },
+          );
 
           const headsArg = options?.heads?.length
             ? options.heads.join(",")
             : null;
-          await nativeTajweedStartSession(options?.context ?? null, headsArg);
+          try {
+            await nativeTajweedStartSession(options?.context ?? null, headsArg);
+          } catch (error) {
+            closeQueue();
+            throw error;
+          }
 
           const chunks: AsyncIterable<TajweedChunk> = {
             [Symbol.asyncIterator]() {
@@ -316,19 +368,6 @@ export function getTajweedModel(): Promise<TajweedModel> {
                 },
               };
             },
-          };
-
-          const closeQueue = () => {
-            ended = true;
-            unlisten();
-            if (resolver) {
-              const r = resolver;
-              resolver = null;
-              r({
-                value: undefined as unknown as TajweedChunk,
-                done: true,
-              });
-            }
           };
 
           const session = {

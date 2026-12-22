@@ -1795,6 +1795,7 @@ mod android_backend {
         context: Option<String>,
         heads: Option<String>,
         on_chunk: Channel<serde_json::Value>,
+        on_event: Channel<serde_json::Value>,
     }
 
     #[derive(Serialize)]
@@ -1989,6 +1990,7 @@ mod android_backend {
             heads: Option<String>,
         ) -> Result<(), AppError> {
             let channel = forwarding_channel(app.clone(), "tasmee:chunk");
+            let event_channel = forwarding_channel(app.clone(), "tasmee:session-ended");
             if let Ok(mut guard) = self.session_channel.lock() {
                 *guard = Some(channel.clone());
             }
@@ -1999,6 +2001,7 @@ mod android_backend {
                     context,
                     heads,
                     on_chunk: channel,
+                    on_event: event_channel,
                 },
             );
             if result.is_err() {

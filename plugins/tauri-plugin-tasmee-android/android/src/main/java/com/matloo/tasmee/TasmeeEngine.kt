@@ -214,6 +214,7 @@ class TasmeeEngine(context: Context) {
     contextName: String?,
     headsCsv: String?,
     onChunk: (JSONObject) -> Unit,
+    onEvent: (JSONObject) -> Unit,
   ) {
     val opened = model ?: throw EngineError("model_missing", "Model is not open")
     synchronized(this) {
@@ -245,20 +246,25 @@ class TasmeeEngine(context: Context) {
       } catch (e: Throwable) {
         sessionError = e
         Logger.error("tasmee session chunks failed: ${e.message}")
+        onEvent(failureEventToJson(e))
       }
     }
     eventsJob = sessionScope.launch {
       try {
         take.events.collect { event ->
-          if (event is TajweedEvent.Ended && event.reason == TajweedEvent.Ended.Reason.ERROR) {
-            event.error?.let { sessionError = it }
-            Logger.error("tasmee session ended with error: ${event.error?.code}")
+          if (event is TajweedEvent.Ended) {
+            if (event.reason == TajweedEvent.Ended.Reason.ERROR) {
+              event.error?.let { sessionError = it }
+              Logger.error("tasmee session ended with error: ${event.error?.code}")
+            }
+            onEvent(endedEventToJson(event))
           }
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Throwable) {
         Logger.error("tasmee session events failed: ${e.message}")
+        onEvent(failureEventToJson(e))
       }
     }
   }
@@ -337,6 +343,34 @@ class TasmeeEngine(context: Context) {
 
   suspend fun diagnose(params: ClientParams): String {
     return ensureClient(params).diagnose().toJson()
+  }
+
+  private fun endedEventToJson(event: TajweedEvent.Ended): JSONObject {
+    val root = JSONObject()
+    root.put("type", "ended")
+    root.put("reason", event.reason.name.lowercase())
+    event.error?.let { err ->
+      root.put("code", err.code)
+      root.put("message", err.message ?: err.code)
+      root.put("fix", err.fix ?: JSONObject.NULL)
+      root.put("docs", err.docs ?: JSONObject.NULL)
+      root.put("needs", err.errorCause?.needs ?: JSONObject.NULL)
+    }
+    return root
+  }
+
+  private fun failureEventToJson(e: Throwable): JSONObject {
+    val root = JSONObject()
+    root.put("type", "ended")
+    root.put("reason", "error")
+    val tajweed = e as? ai.quranlab.tajweedformer.TajweedError
+    val code = tajweed?.code ?: "session_error"
+    root.put("code", code)
+    root.put("message", e.message ?: code)
+    root.put("fix", tajweed?.fix ?: JSONObject.NULL)
+    root.put("docs", tajweed?.docs ?: JSONObject.NULL)
+    root.put("needs", tajweed?.errorCause?.needs ?: JSONObject.NULL)
+    return root
   }
 
   private fun chunkToJson(chunk: TajweedChunk): JSONObject {
@@ -421,7 +455,7 @@ class TasmeeEngine(context: Context) {
   }
 
   private companion object {
-    const val END_ON_SILENCE_MS = 1500
+    const val END_ON_SILENCE_MS = 15_000
     const val FINISH_JOIN_TIMEOUT_MS = 10_000L
   }
 }

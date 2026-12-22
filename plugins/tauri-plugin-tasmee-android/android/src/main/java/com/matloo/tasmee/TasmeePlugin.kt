@@ -52,6 +52,7 @@ class SessionArgs {
   var context: String? = null
   var heads: String? = null
   var onChunk: Channel? = null
+  var onEvent: Channel? = null
 }
 
 @InvokeArg
@@ -143,9 +144,15 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(SessionArgs::class.java)
         val channel = args.onChunk
           ?: throw EngineError("invalid_argument", "onChunk channel is required")
-        engine.startSession(args.toParams(), args.context, args.heads) { payload ->
-          channel.sendObject(payload)
-        }
+        val eventChannel = args.onEvent
+          ?: throw EngineError("invalid_argument", "onEvent channel is required")
+        engine.startSession(
+          args.toParams(),
+          args.context,
+          args.heads,
+          { payload -> channel.sendObject(payload) },
+          { payload -> eventChannel.sendObject(payload) },
+        )
         invoke.resolve(JSObject())
       } catch (e: Exception) {
         rejectWith(invoke, e)

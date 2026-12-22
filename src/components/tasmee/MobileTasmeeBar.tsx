@@ -24,6 +24,7 @@ export interface MobileTasmeeBarProps {
   wordsRecited: number;
   totalWords: number;
   mistakesCount: number;
+  pauseReason?: string | null;
   error: TajweedUserError | null;
   onPause: () => void;
   onResume: () => void;
@@ -44,6 +45,7 @@ export function MobileTasmeeBar({
   wordsRecited,
   totalWords,
   mistakesCount,
+  pauseReason = null,
   error,
   onPause,
   onResume,
@@ -104,6 +106,23 @@ export function MobileTasmeeBar({
             >
               <XIcon aria-hidden="true" className="size-3.5" />
             </button>
+          </div>
+        )}
+        {isPaused && pauseReason && (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[0.6875rem] leading-snug text-amber-200"
+          >
+            <span className="min-w-0 flex-1">{pauseReason}</span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onResume}
+              className="h-7 shrink-0 px-2 text-[0.6875rem]"
+            >
+              استئناف
+            </Button>
           </div>
         )}
 
