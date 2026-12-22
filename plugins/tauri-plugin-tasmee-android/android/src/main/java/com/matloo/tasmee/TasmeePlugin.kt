@@ -3,8 +3,11 @@ package com.matloo.tasmee
 import ai.quranlab.tajweedformer.TajweedError
 import android.app.Activity
 import app.tauri.Logger
+import app.tauri.PermissionHelper
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
@@ -74,7 +77,14 @@ class ReportArgs {
   var outcome: OutcomeArgs? = null
 }
 
-@TauriPlugin
+@TauriPlugin(
+  permissions = [
+    Permission(
+      alias = "microphone",
+      strings = ["android.permission.RECORD_AUDIO"],
+    ),
+  ],
+)
 class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
   private val engine = TasmeeEngine(activity.applicationContext)
   private val scope = CoroutineScope(Dispatchers.IO)
@@ -139,6 +149,23 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun startSession(invoke: Invoke) {
+    if (!PermissionHelper.hasPermissions(activity, arrayOf("android.permission.RECORD_AUDIO"))) {
+      requestPermissionForAlias("microphone", invoke, "onMicrophonePermission")
+      return
+    }
+    startSessionWithPermission(invoke)
+  }
+
+  @PermissionCallback
+  fun onMicrophonePermission(invoke: Invoke) {
+    if (!PermissionHelper.hasPermissions(activity, arrayOf("android.permission.RECORD_AUDIO"))) {
+      rejectWith(invoke, EngineError("microphone_denied", "Microphone permission is required"))
+      return
+    }
+    startSessionWithPermission(invoke)
+  }
+
+  private fun startSessionWithPermission(invoke: Invoke) {
     scope.launch {
       try {
         val args = invoke.parseArgs(SessionArgs::class.java)

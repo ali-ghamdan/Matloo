@@ -12,7 +12,7 @@
 - Full feature parity including Tasmee'.
 - New dedicated mobile chrome (not the desktop titlebar at small width).
 - Tasmee adapter: one Rust `TasmeeBackend` contract, engines behind it.
-- Android microphone: **Option A**, the SDK's own `listen()` capture and permission flow. rnnoise parity is not part of Android v1; the adapter keeps Option B available.
+- Android microphone: **Option B-lite**, the SDK's `AndroidMicrophone` permission flow plus our own `AudioRecord` (`VOICE_COMMUNICATION`) → Android `NoiseSuppressor` → `model.session()` → `session.push(samples)`. Full Rust `nnnoiseless` (RNNoise) parity remains future work.
 - Background playback: **out of v1**; documented limitation.
 - Toolchain installation is user-owned; this repository will not install Android SDK/NDK or JDK.
 
@@ -73,10 +73,9 @@ plugins/tauri-plugin-tasmee-android/
 
 ### 2.1 Microphone and denoise on Android
 
-Desktop captures the mic in Rust (`cpal`) and denoises with `nnnoiseless` before pushing to `tajweedformer-c`. The Android SDK captures the mic internally in Kotlin.
+Desktop captures the mic in Rust (`cpal`) and denoises with `nnnoiseless` before pushing to `tajweedformer-c`. Android now captures with `AudioRecord` (`MediaRecorder.AudioSource.VOICE_COMMUNICATION`, 16 kHz mono PCM16), enables the platform `NoiseSuppressor` effect, and pushes float frames into `model.session(options)` via `session.push(samples)`. Permission is requested through the SDK's `AndroidMicrophone` helper so the system prompt flow is unchanged.
 
-- **Locked:** Option A, the SDK's `listen()`. Supported path, built-in permission flow, no JNI audio bridge. rnnoise parity is not part of Android v1.
-- **Option B, later:** Rust `cpal` capture (AAudio) → `nnnoiseless` → `session.push(samples)` through the plugin. The adapter contract makes it a drop-in when parity is required.
+- **Remaining parity gap:** Android uses the platform `NoiseSuppressor` rather than `nnnoiseless` (RNNoise). Rust `cpal`/AAudio → `nnnoiseless` → `session.push(samples)` stays the target for full RNNoise parity.
 
 ## 3. Phases
 

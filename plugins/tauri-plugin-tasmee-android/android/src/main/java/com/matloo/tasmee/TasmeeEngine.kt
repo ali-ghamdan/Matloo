@@ -12,6 +12,11 @@ import ai.quranlab.tajweedformer.TajweedSession
 import ai.quranlab.tajweedformer.TajweedSessionOptions
 import ai.quranlab.tajweedformer.TajweedToken
 import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
+import kotlinx.coroutines.isActive
 import app.tauri.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -100,6 +105,7 @@ class TasmeeEngine(context: Context) {
   @Volatile private var sessionError: Throwable? = null
   @Volatile private var chunkJob: Job? = null
   @Volatile private var eventsJob: Job? = null
+  @Volatile private var captureJob: Job? = null
   private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private fun ensureClient(params: ClientParams): TajweedClient {
@@ -232,7 +238,19 @@ class TasmeeEngine(context: Context) {
       heads = headList,
       endOnSilenceMs = END_ON_SILENCE_MS,
     )
-    val take = opened.listen(options)
+    val take = opened.session(options)
+    val record = try {
+      openRecorder(CAPTURE_SAMPLE_RATE)
+    } catch (e: Throwable) {
+      take.cancel()
+      throw e
+    }
+    val noiseSuppressor = try {
+      NoiseSuppressor.create(record.audioSessionId)
+    } catch (_: Throwable) {
+      null
+    }
+    noiseSuppressor?.enabled = true
     synchronized(this) {
       activeSession = take
       finishedSession = null
@@ -267,11 +285,48 @@ class TasmeeEngine(context: Context) {
         onEvent(failureEventToJson(e))
       }
     }
+    captureJob = sessionScope.launch {
+      val buffer = ShortArray(CAPTURE_FRAME_SAMPLES)
+      try {
+        record.startRecording()
+        if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+          throw EngineError("microphone_unavailable", "Microphone did not start recording")
+        }
+        while (isActive) {
+          val read = record.read(buffer, 0, buffer.size)
+          if (read <= 0) {
+            if (read < 0) {
+              throw EngineError("microphone_unavailable", "Microphone read failed ($read)")
+            }
+            continue
+          }
+          val samples = FloatArray(read) { index -> buffer[index] / 32768f }
+          take.push(samples)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        sessionError = e
+        Logger.error("tasmee capture failed: ${e.message}")
+        onEvent(failureEventToJson(e))
+      } finally {
+        try {
+          record.stop()
+        } catch (_: Throwable) {
+        }
+        record.release()
+        noiseSuppressor?.release()
+      }
+    }
   }
 
   suspend fun finishSession(params: ClientParams): FinishData {
     val take = synchronized(this) { activeSession }
       ?: throw EngineError("session_closed", "No active session")
+    val capture = captureJob
+    captureJob = null
+    capture?.cancel()
+    withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { capture?.join() }
     val heads = take.finish()
     withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { chunkJob?.join() }
     withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { eventsJob?.join() }
@@ -306,6 +361,8 @@ class TasmeeEngine(context: Context) {
       finishedSession = null
       current
     }
+    captureJob?.cancel()
+    captureJob = null
     chunkJob?.cancel()
     eventsJob?.cancel()
     chunkJob = null
@@ -343,6 +400,39 @@ class TasmeeEngine(context: Context) {
 
   suspend fun diagnose(params: ClientParams): String {
     return ensureClient(params).diagnose().toJson()
+  }
+
+  private fun openRecorder(sampleRate: Int): AudioRecord {
+    val minBuffer = AudioRecord.getMinBufferSize(
+      sampleRate,
+      AudioFormat.CHANNEL_IN_MONO,
+      AudioFormat.ENCODING_PCM_16BIT,
+    )
+    if (minBuffer <= 0) {
+      throw EngineError("microphone_unavailable", "Unable to configure AudioRecord")
+    }
+    val record = try {
+      AudioRecord.Builder()
+        .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+        .setAudioFormat(
+          AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .build(),
+        )
+        .setBufferSizeInBytes(maxOf(minBuffer, sampleRate * 2 / 5))
+        .build()
+    } catch (e: SecurityException) {
+      throw EngineError("microphone_denied", "Microphone permission is required")
+    } catch (e: Exception) {
+      throw EngineError("microphone_unavailable", e.message ?: "Unable to open microphone")
+    }
+    if (record.state != AudioRecord.STATE_INITIALIZED) {
+      record.release()
+      throw EngineError("microphone_unavailable", "Microphone is unavailable")
+    }
+    return record
   }
 
   private fun endedEventToJson(event: TajweedEvent.Ended): JSONObject {
@@ -456,6 +546,8 @@ class TasmeeEngine(context: Context) {
 
   private companion object {
     const val END_ON_SILENCE_MS = 15_000
+    const val CAPTURE_SAMPLE_RATE = 16_000
+    const val CAPTURE_FRAME_SAMPLES = 320
     const val FINISH_JOIN_TIMEOUT_MS = 10_000L
   }
 }
