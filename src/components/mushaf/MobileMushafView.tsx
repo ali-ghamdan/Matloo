@@ -37,6 +37,8 @@ export interface MobileMushafViewProps {
   resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   silentPeek?: SilentPeekCanvasOverlay | null;
+  tajweedColorOverrides?: Readonly<Record<string, string>>;
+  tajweedNonColorCues?: boolean;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
@@ -82,6 +84,8 @@ export function MobileMushafView({
   resolvedTheme = "dark",
   tasmeeOverlay = null,
   silentPeek = null,
+  tajweedColorOverrides,
+  tajweedNonColorCues = false,
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -225,6 +229,8 @@ export function MobileMushafView({
           isTajweedEnabled={isTajweedEnabled}
           disabledTajweedFamilies={disabledTajweedFamilies}
           onToggleTajweedFamily={onToggleTajweedFamily}
+          tajweedColorOverrides={tajweedColorOverrides}
+          tajweedNonColorCues={tajweedNonColorCues}
           isSegmentsEnabled={isSegmentsEnabled}
           disabledSegmentCategories={disabledSegmentCategories}
           resolvedTheme={resolvedTheme}

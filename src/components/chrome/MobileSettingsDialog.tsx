@@ -23,6 +23,7 @@ export interface MobileSettingsDialogProps {
   isTajweedEnabled: boolean;
   isTajweedDisabled: boolean;
   onToggleTajweed: () => void;
+  onOpenTajweedSettings: () => void;
   isSegmentsEnabled: boolean;
   onOpenSegmentsManager: () => void;
   onOpenResourcesTab: (tab: ResourceTab) => void;
@@ -76,6 +77,7 @@ export function MobileSettingsDialog({
   isTajweedEnabled,
   isTajweedDisabled,
   onToggleTajweed,
+  onOpenTajweedSettings,
   isSegmentsEnabled,
   onOpenSegmentsManager,
   onOpenResourcesTab,
@@ -134,6 +136,12 @@ export function MobileSettingsDialog({
                     </span>
                   }
                   onClick={onToggleTajweed}
+                />
+                <SettingsRow
+                  icon={<SlidersHorizontalIcon aria-hidden="true" className="size-4" />}
+                  label="تخصيص ألوان التجويد"
+                  disabled={isTajweedDisabled}
+                  onClick={openAndClose(onOpenTajweedSettings)}
                 />
                 <SettingsRow
                   icon={<LayersIcon aria-hidden="true" className="size-4" />}

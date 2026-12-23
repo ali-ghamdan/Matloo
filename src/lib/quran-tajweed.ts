@@ -273,6 +273,7 @@ function isArabicNumberOnly(text: string): boolean {
 export interface ApplyTajweedOptions {
   readonly disabledFamilies?: ReadonlySet<string>;
   readonly selectedWordIndices?: ReadonlySet<number>;
+  colorOverrides?: Readonly<Record<string, string>>;
 }
 
 export interface AppliedTajweedSpan {
@@ -522,7 +523,9 @@ export async function applyTajweedToPage(
     if (!fam) continue;
     if (disabledFamilies?.has(fam.id)) continue;
 
-    const color = isDarkBackground ? fam.darkColor : fam.lightColor;
+    const color =
+      options?.colorOverrides?.[fam.id] ??
+      (isDarkBackground ? fam.darkColor : fam.lightColor);
     const handle = page.style(Sel.wordChars(m.word, m.from, m.to), color, {
       ms: 0,
       layer: LAYER.THEME,
@@ -616,9 +619,11 @@ export async function applyQiraatTajweedToPage(
       if (!range) continue;
 
       const legendEntry = legendByRule.get(ruleItem.rule);
-      const color = isDarkBackground
-        ? (legendEntry?.darkColor ?? "#38BDF8")
-        : (legendEntry?.lightColor ?? "#0284C7");
+      const color =
+        options?.colorOverrides?.[ruleItem.rule] ??
+        (isDarkBackground
+          ? (legendEntry?.darkColor ?? "#38BDF8")
+          : (legendEntry?.lightColor ?? "#0284C7"));
 
       const handle = page.style(
         Sel.wordChars(targetWord.index, range.from, range.to),

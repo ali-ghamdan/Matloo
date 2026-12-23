@@ -46,6 +46,8 @@ export interface MushafSinglePageViewProps {
   resolvedTheme?: ResolvedTheme;
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   silentPeek?: SilentPeekCanvasOverlay | null;
+  tajweedColorOverrides?: Readonly<Record<string, string>>;
+  tajweedNonColorCues?: boolean;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
@@ -96,6 +98,8 @@ export function MushafSinglePageView({
   resolvedTheme = "dark",
   tasmeeOverlay = null,
   silentPeek = null,
+  tajweedColorOverrides,
+  tajweedNonColorCues = false,
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -393,6 +397,8 @@ export function MushafSinglePageView({
               isTajweedEnabled={isTajweedEnabled}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={onToggleTajweedFamily}
+              tajweedColorOverrides={tajweedColorOverrides}
+              tajweedNonColorCues={tajweedNonColorCues}
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmeeOverlay}

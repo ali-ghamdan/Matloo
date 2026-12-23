@@ -19,6 +19,7 @@ import {
   PanelRightIcon,
   RadioIcon,
   RotateCcwIcon,
+  Settings2Icon,
   SlidersHorizontalIcon,
   SquareIcon,
   SunIcon,
@@ -83,6 +84,7 @@ export interface TitlebarProps {
   onOpenTasmee: () => void;
   onToggleRadio: () => void;
   onToggleTajweed: () => void;
+  onOpenTajweedSettings?: () => void;
   onToggleSegments?: () => void;
   onSelectMushaf: (mushafId: string) => void;
   onOpenResources: () => void;
@@ -120,6 +122,7 @@ export function Titlebar({
   onOpenTasmee,
   onToggleRadio,
   onToggleTajweed,
+  onOpenTajweedSettings,
   onToggleSegments,
   onSelectMushaf,
   onOpenResources,
@@ -537,6 +540,26 @@ export function Titlebar({
           </TooltipContent>
         </Tooltip>
 
+        {onOpenTajweedSettings && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={onOpenTajweedSettings}
+                  disabled={isTajweedDisabled}
+                  aria-label="تخصيص ألوان التجويد"
+                  className="text-muted-foreground hover:text-foreground"
+                />
+              }
+            >
+              <Settings2Icon aria-hidden="true" className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">تخصيص ألوان التجويد</TooltipContent>
+          </Tooltip>
+        )}
 
         {onToggleSegments && (
           <Tooltip>

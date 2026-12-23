@@ -29,6 +29,7 @@ export interface MobileChromeProps {
   isTajweedEnabled: boolean;
   isTajweedDisabled: boolean;
   onToggleTajweed: () => void;
+  onOpenTajweedSettings: () => void;
   isSegmentsEnabled: boolean;
   onToggleSegments: () => void;
   disabledSegmentCategories: ReadonlySet<string>;
@@ -61,6 +62,7 @@ export function MobileChrome({
   isTajweedEnabled,
   isTajweedDisabled,
   onToggleTajweed,
+  onOpenTajweedSettings,
   isSegmentsEnabled,
   onToggleSegments,
   disabledSegmentCategories,
@@ -293,6 +295,7 @@ export function MobileChrome({
         isTajweedEnabled={isTajweedEnabled}
         isTajweedDisabled={isTajweedDisabled}
         onToggleTajweed={onToggleTajweed}
+        onOpenTajweedSettings={onOpenTajweedSettings}
         isSegmentsEnabled={isSegmentsEnabled}
         onOpenSegmentsManager={() => setIsSegmentsDialogOpen(true)}
         onOpenResourcesTab={onOpenResourcesTab}

@@ -1,6 +1,7 @@
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { getQiraatLegend } from "@/lib/qiraat-tajweed";
 import { TAJWEED_FAMILIES } from "@/lib/quran-tajweed";
+import { resolveFamilyColor } from "@/lib/tajweed-settings";
 import { cn } from "@/lib/utils";
 
 export interface TajweedPageLegendProps {
@@ -9,6 +10,7 @@ export interface TajweedPageLegendProps {
   disabledFamilies: ReadonlySet<string>;
   onToggleFamily: (familyId: string) => void;
   isDarkTheme?: boolean;
+  colorOverrides?: Readonly<Record<string, string>>;
 }
 
 interface LegendBarEntry {
@@ -24,6 +26,7 @@ export function TajweedPageLegend({
   disabledFamilies,
   onToggleFamily,
   isDarkTheme = true,
+  colorOverrides,
 }: TajweedPageLegendProps) {
   if (pageNumber !== 1 && pageNumber !== 2) {
     return null;
@@ -75,9 +78,11 @@ export function TajweedPageLegend({
               aria-hidden="true"
               className="size-2 shrink-0 rounded-full"
               style={{
-                backgroundColor: isDarkTheme
-                  ? family.darkColor
-                  : family.lightColor,
+                backgroundColor: resolveFamilyColor(
+                  family,
+                  isDarkTheme,
+                  colorOverrides,
+                ),
               }}
             />
             <span>{family.labelAr}</span>

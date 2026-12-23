@@ -23,6 +23,7 @@ import {
 } from "@/components/mushaf/MushafSinglePageView";
 import { MushafSpreadView } from "@/components/mushaf/MushafSpreadView";
 import { SegmentsLegendBar } from "@/components/mushaf/SegmentsLegendBar";
+import { TajweedSettingsDialog } from "@/components/mushaf/TajweedSettingsDialog";
 import {
   QiraatInspectorDialog,
   type QiraatInspectorAyahTarget,
@@ -65,6 +66,7 @@ import { useAudioPlayer, type AudioPlaybackRange } from "@/hooks/useAudioPlayer"
 import { useRadioPlayer } from "@/hooks/useRadioPlayer";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
+import { useTajweedSettings } from "@/hooks/useTajweedSettings";
 import {
   useTasmeeSession,
   type TasmeeCanvasOverlay,
@@ -358,6 +360,8 @@ function App() {
   const [imageExportAyahs, setImageExportAyahs] = useState<
     SelectedAyah[] | null
   >(null);
+  const tajweedSettings = useTajweedSettings();
+  const [isTajweedSettingsOpen, setIsTajweedSettingsOpen] = useState(false);
   const [isTajweedEnabled, setIsTajweedEnabled] = useState<boolean>(false);
   const [disabledTajweedFamilies, setDisabledTajweedFamilies] = useState<
     Set<string>
@@ -1225,6 +1229,7 @@ function App() {
             isTajweedEnabled={effectiveTajweedEnabled}
             isTajweedDisabled={!isTajweedSupported}
             onToggleTajweed={handleToggleTajweed}
+            onOpenTajweedSettings={() => setIsTajweedSettingsOpen(true)}
             isSegmentsEnabled={isSegmentsEnabled}
             onToggleSegments={handleToggleSegments}
             disabledSegmentCategories={disabledSegmentCategories}
@@ -1293,6 +1298,7 @@ function App() {
           }
           onToggleRadio={radioPlayer.toggle}
           onToggleTajweed={handleToggleTajweed}
+          onOpenTajweedSettings={() => setIsTajweedSettingsOpen(true)}
           onToggleSegments={handleToggleSegments}
           onOpenResources={() => {
             setResourcesInitialTab("mushaf");
@@ -1409,6 +1415,8 @@ function App() {
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
               isTajweedEnabled={effectiveTajweedEnabled}
+              tajweedColorOverrides={tajweedSettings.settings.colorOverrides}
+              tajweedNonColorCues={tajweedSettings.settings.nonColorCues}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
@@ -1519,6 +1527,8 @@ function App() {
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
               isTajweedEnabled={effectiveTajweedEnabled}
+              tajweedColorOverrides={tajweedSettings.settings.colorOverrides}
+              tajweedNonColorCues={tajweedSettings.settings.nonColorCues}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
@@ -1633,6 +1643,8 @@ function App() {
               highlightedAyah={highlightedAyah}
               onHighlightComplete={handleHighlightComplete}
               isTajweedEnabled={effectiveTajweedEnabled}
+              tajweedColorOverrides={tajweedSettings.settings.colorOverrides}
+              tajweedNonColorCues={tajweedSettings.settings.nonColorCues}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
@@ -2147,6 +2159,13 @@ function App() {
           onCheckUpdates={() => void updater.checkForUpdates()}
           onInstallUpdate={(update) => void updater.installAvailableUpdate(update)}
           onRelaunch={() => void updater.relaunchApp()}
+        />
+
+        <TajweedSettingsDialog
+          open={isTajweedSettingsOpen}
+          onOpenChange={setIsTajweedSettingsOpen}
+          settings={tajweedSettings.settings}
+          onChange={tajweedSettings.setSettings}
         />
 
         {playingAyahLocation &&
