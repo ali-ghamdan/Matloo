@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { XIcon } from "lucide-react";
-import { MobileChrome } from "@/components/chrome/MobileChrome";
-import {
-  Titlebar,
-  type InstalledMushafOption,
-} from "@/components/chrome/Titlebar";
-import { AudioPlayerHud } from "@/components/audio/AudioPlayerHud";
+import type { InstalledMushafOption } from "@/components/chrome/Titlebar";
+import { AppTopChrome } from "@/components/app/AppTopChrome";
+import { AppBottomHuds } from "@/components/app/AppBottomHuds";
 import { NowPlayingPill } from "@/components/audio/NowPlayingPill";
-import { MobileAudioHud } from "@/components/audio/MobileAudioHud";
 import { MobileAudioSheet } from "@/components/audio/MobileAudioSheet";
 import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
 import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
@@ -67,6 +63,10 @@ import { useAudioPlayer, type AudioPlaybackRange } from "@/hooks/useAudioPlayer"
 import { useRadioPlayer } from "@/hooks/useRadioPlayer";
 import { useReadingMode } from "@/hooks/useReadingMode";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
+import { useFocusMode } from "@/hooks/useFocusMode";
+import { useReviewSidebarWidth } from "@/hooks/useReviewSidebarWidth";
+import { useMushafPagePersistence } from "@/hooks/useMushafPagePersistence";
+import { useAppKeyboardShortcuts } from "@/hooks/useAppKeyboardShortcuts";
 import { useTajweedSettings } from "@/hooks/useTajweedSettings";
 import {
   useTasmeeSession,
@@ -77,12 +77,8 @@ import {
   type CopyableAyahEntry,
 } from "@/lib/ayah-copy";
 import {
-  getActiveMushaf,
-  getLastPage,
-  getSegmentsEnabled,
   inspectLocalResources,
   setActiveMushaf,
-  setLastPage,
   setSegmentsEnabled,
   audioToggleFavoriteRecitation,
 } from "@/lib/ipc";
@@ -97,7 +93,6 @@ import {
   clampMushafPage,
   findAyahPageInActiveMushaf,
   getEngineActiveMushaf,
-  MUSHAF_MIN_PAGE,
   releaseMushafPage,
   setEngineActiveMushaf,
 } from "@/lib/quran-engine";
@@ -108,49 +103,11 @@ import {
   installAndroidBackBridge,
   useAndroidBackHandler,
 } from "@/lib/androidBack";
-
-const SAVE_DEBOUNCE_MS = 200;
-
-const DEFAULT_HAFS_OPTION: InstalledMushafOption = {
-  id: "hafs",
-  nameAr: "حفص عن عاصم",
-};
-
-async function writeTextToClipboard(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch {
-      // Fall back to execCommand below when Clipboard API is restricted.
-    }
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  document.execCommand("copy");
-  document.body.removeChild(textarea);
-}
-
-const REVIEW_SIDEBAR_WIDTH_KEY = "matloo_tasmee_review_width";
-const REVIEW_SIDEBAR_DEFAULT_WIDTH = 440;
-const EMPTY_REVEALED_WORD_SET: ReadonlySet<string> = new Set<string>();
-
-function readStoredReviewSidebarWidth(): number {
-  if (typeof window === "undefined") {
-    return REVIEW_SIDEBAR_DEFAULT_WIDTH;
-  }
-  const raw = Number(window.localStorage.getItem(REVIEW_SIDEBAR_WIDTH_KEY));
-  if (!Number.isFinite(raw) || raw <= 0) {
-    return REVIEW_SIDEBAR_DEFAULT_WIDTH;
-  }
-  return Math.round(raw);
-}
+import {
+  DEFAULT_HAFS_OPTION,
+  EMPTY_REVEALED_WORD_SET,
+  writeTextToClipboard,
+} from "@/lib/app-shell";
 
 function App() {
   const isAndroid = isAndroidRuntime();
@@ -161,21 +118,9 @@ function App() {
     return installAndroidBackBridge();
   }, [isAndroid]);
   const display = useDisplaySettings();
-  const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
-  const [isFocusChromeVisible, setIsFocusChromeVisible] =
-    useState<boolean>(false);
-  const [reviewSidebarWidth, setReviewSidebarWidth] = useState<number>(
-    readStoredReviewSidebarWidth,
-  );
-
-  useEffect(() => {
-    window.localStorage.setItem(
-      REVIEW_SIDEBAR_WIDTH_KEY,
-      String(reviewSidebarWidth),
-    );
-  }, [reviewSidebarWidth]);
-  const [currentPage, setCurrentPage] = useState<number>(MUSHAF_MIN_PAGE);
-  const [activeMushafId, setActiveMushafId] = useState<string>("hafs");
+  const { isFocusMode, isFocusChromeVisible, toggleFocusMode, exitFocusMode } =
+    useFocusMode();
+  const [reviewSidebarWidth, setReviewSidebarWidth] = useReviewSidebarWidth();
   const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
   const [resourcesInitialTab, setResourcesInitialTab] = useState<ResourceTab>("mushaf");
   const [isAboutOpen, setIsAboutOpen] = useState<boolean>(false);
@@ -203,8 +148,19 @@ function App() {
     }
   }, []);
 
-  const [isHydrated, setIsHydrated] = useState<boolean>(false);
-  const [jumpToken, setJumpToken] = useState<number>(0);
+  const {
+    currentPage,
+    setCurrentPage,
+    activeMushafId,
+    setActiveMushafId,
+    isSegmentsEnabled,
+    setIsSegmentsEnabled,
+    isHydrated,
+    jumpToken,
+    setJumpToken,
+  } = useMushafPagePersistence({
+    onHydrated: refreshInstalledMushafs,
+  });
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isMobileBookmarksOpen, setIsMobileBookmarksOpen] =
     useState<boolean>(false);
@@ -219,123 +175,6 @@ function App() {
     useState<boolean>(false);
   const { stepUiZoom, resetUiZoom } = display;
 
-  const toggleFocusMode = useCallback(() => {
-    setIsFocusMode((prev) => !prev);
-    setIsFocusChromeVisible(false);
-  }, []);
-
-  const exitFocusMode = useCallback(() => {
-    setIsFocusMode(false);
-    setIsFocusChromeVisible(false);
-  }, []);
-
-  useEffect(() => {
-    if (!isFocusMode) {
-      return;
-    }
-    const handleMouseMove = (event: MouseEvent) => {
-      if (event.clientY <= 48) {
-        setIsFocusChromeVisible(true);
-        return;
-      }
-      if (event.clientY > 96) {
-        const target = event.target as HTMLElement | null;
-        if (
-          target?.closest(
-            '[data-radix-popper-content-wrapper], [role="dialog"], [role="listbox"], [role="menu"]',
-          )
-        ) {
-          return;
-        }
-        setIsFocusChromeVisible(false);
-      }
-    };
-    window.addEventListener("mousemove", handleMouseMove);
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-    };
-  }, [isFocusMode]);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      const isEditable =
-        target instanceof HTMLElement &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable);
-      const isDialogOpen =
-        document.querySelector('[role="dialog"]') !== null;
-
-      if ((event.ctrlKey || event.metaKey) && !isEditable) {
-        if (
-          event.key === "+" ||
-          event.key === "=" ||
-          event.code === "NumpadAdd"
-        ) {
-          event.preventDefault();
-          stepUiZoom(1);
-          return;
-        }
-        if (
-          event.key === "-" ||
-          event.key === "_" ||
-          event.code === "NumpadSubtract"
-        ) {
-          event.preventDefault();
-          stepUiZoom(-1);
-          return;
-        }
-        if (event.key === "0" || event.code === "Numpad0") {
-          event.preventDefault();
-          resetUiZoom();
-          return;
-        }
-      }
-
-      if (event.key === "F11") {
-        event.preventDefault();
-        toggleFocusMode();
-        return;
-      }
-
-      if (
-        event.key === "Escape" &&
-        isFocusMode &&
-        !isSidebarOpen &&
-        !isDialogOpen
-      ) {
-        exitFocusMode();
-        return;
-      }
-
-      if (
-        event.key === "f" &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        !event.shiftKey &&
-        !isEditable &&
-        !isDialogOpen
-      ) {
-        event.preventDefault();
-        toggleFocusMode();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [
-    exitFocusMode,
-    isFocusMode,
-    isSidebarOpen,
-    resetUiZoom,
-    stepUiZoom,
-    toggleFocusMode,
-  ]);
   const [isTafsirOpen, setIsTafsirOpen] = useState<boolean>(false);
   const [tafsirTargetAyahs, setTafsirTargetAyahs] = useState<TafsirAyahTarget[]>([]);
   const [tafsirRefreshToken, setTafsirRefreshToken] = useState<number>(0);
@@ -368,7 +207,6 @@ function App() {
   const [disabledTajweedFamilies, setDisabledTajweedFamilies] = useState<
     Set<string>
   >(() => new Set());
-  const [isSegmentsEnabled, setIsSegmentsEnabled] = useState<boolean>(false);
   const [disabledSegmentCategories, setDisabledSegmentCategories] = useState<
     Set<string>
   >(() => new Set());
@@ -390,87 +228,7 @@ function App() {
     ensureContextMenuSelection,
     clearSelection,
   } = useAyahSelection();
-  const lastPersistedPageRef = useRef<number | null>(null);
   const highlightTokenRef = useRef<number>(0);
-
-  // Restore last viewed page from SQLite on mount; default to Page 1 on first run.
-  useEffect(() => {
-    let cancelled = false;
-
-    Promise.all([
-      getLastPage().catch(() => MUSHAF_MIN_PAGE),
-      getActiveMushaf().catch(() => "hafs"),
-      getSegmentsEnabled().catch(() => false),
-    ])
-      .then(([savedPage, savedMushaf, savedSegmentsEnabled]) => {
-        if (cancelled) {
-          return;
-        }
-        setEngineActiveMushaf(savedMushaf);
-        setActiveMushafId(savedMushaf);
-        setIsSegmentsEnabled(savedSegmentsEnabled);
-        const safePage = clampMushafPage(savedPage);
-        lastPersistedPageRef.current = safePage;
-        setCurrentPage(safePage);
-        setJumpToken((token) => token + 1);
-        setIsHydrated(true);
-        void refreshInstalledMushafs();
-      })
-      .catch(() => {
-        if (cancelled) {
-          return;
-        }
-        lastPersistedPageRef.current = MUSHAF_MIN_PAGE;
-        setCurrentPage(MUSHAF_MIN_PAGE);
-        setIsHydrated(true);
-        void refreshInstalledMushafs();
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshInstalledMushafs]);
-
-  // Persist last_page to SQLite whenever currentPage changes after hydration.
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-    if (lastPersistedPageRef.current === currentPage) {
-      return;
-    }
-
-    const timerId = window.setTimeout(() => {
-      lastPersistedPageRef.current = currentPage;
-      setLastPage(currentPage).catch(() => {
-        // Ignore persistence errors when running outside Tauri runtime.
-      });
-    }, SAVE_DEBOUNCE_MS);
-
-    return () => {
-      window.clearTimeout(timerId);
-    };
-  }, [currentPage, isHydrated]);
-
-  // Wire Ctrl/Cmd+B to toggle the floating sidebar.
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === "b"
-      ) {
-        event.preventDefault();
-        setIsSidebarOpen((open) => !open);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, []);
 
   // Safety cleanup so a teleport shine never sticks if the target page unmounts.
   useEffect(() => {
@@ -486,7 +244,7 @@ function App() {
 
   const handleVisiblePageChange = useCallback((page: number) => {
     setCurrentPage(clampMushafPage(page));
-  }, []);
+  }, [setCurrentPage]);
 
   const handlePageJump = useCallback((targetPage: number) => {
     const safePage = clampMushafPage(targetPage);
@@ -494,7 +252,7 @@ function App() {
     setHighlightedAyah(null);
     clearSelection();
     setJumpToken((token) => token + 1);
-  }, [clearSelection]);
+  }, [clearSelection, setCurrentPage, setJumpToken]);
 
   const handleJumpToAyah = useCallback(
     (target: AyahTeleportTarget) => {
@@ -520,7 +278,7 @@ function App() {
         ]);
       }
     },
-    [clearSelection, isTafsirOpen],
+    [clearSelection, isTafsirOpen, setCurrentPage, setJumpToken],
   );
 
   const handleHighlightComplete = useCallback((token: number) => {
@@ -873,7 +631,7 @@ function App() {
       setJumpToken((token) => token + 1);
       void refreshInstalledMushafs();
     },
-    [clearSelection, refreshInstalledMushafs, tasmee],
+    [clearSelection, refreshInstalledMushafs, setActiveMushafId, setJumpToken, tasmee],
   );
 
   const handleSelectSearchVerse = useCallback(
@@ -949,6 +707,16 @@ function App() {
   const handleToggleSidebar = useCallback(() => {
     setIsSidebarOpen((open) => !open);
   }, []);
+
+  useAppKeyboardShortcuts({
+    isFocusMode,
+    isSidebarOpen,
+    stepUiZoom,
+    resetUiZoom,
+    toggleFocusMode,
+    exitFocusMode,
+    toggleSidebar: handleToggleSidebar,
+  });
 
   const handleCloseSidebar = useCallback(() => {
     setIsSidebarOpen(false);
@@ -1079,7 +847,7 @@ function App() {
       });
       return next;
     });
-  }, []);
+  }, [setIsSegmentsEnabled]);
 
   const handleToggleSegmentCategory = useCallback((categoryId: string) => {
     setDisabledSegmentCategories((prev) => {
@@ -1222,98 +990,95 @@ function App() {
   return (
     <TooltipProvider delay={300}>
       <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
-        {isAndroid ? (
-          <MobileChrome
-            visible={isMobileChromeVisible}
-            currentPage={currentPage}
-            isBookmarksOpen={isMobileBookmarksOpen}
-            isTasmeeActive={tasmee.isActive}
-            isTajweedEnabled={effectiveTajweedEnabled}
-            isTajweedDisabled={!isTajweedSupported}
-            onToggleTajweed={handleToggleTajweed}
-            onOpenTajweedSettings={() => setIsTajweedSettingsOpen(true)}
-            isSegmentsEnabled={isSegmentsEnabled}
-            onToggleSegments={handleToggleSegments}
-            disabledSegmentCategories={disabledSegmentCategories}
-            onToggleSegmentCategory={handleToggleSegmentCategory}
-            themePreference={display.themePreference}
-            onSelectTheme={display.setThemePreference}
-            onToggleBookmarks={() =>
-              setIsMobileBookmarksOpen((prev) => !prev)
-            }
-            onOpenReciterPicker={() => {
+        <AppTopChrome
+          isAndroid={isAndroid}
+          mobileChromeProps={{
+            visible: isMobileChromeVisible,
+            currentPage: currentPage,
+            isBookmarksOpen: isMobileBookmarksOpen,
+            isTasmeeActive: tasmee.isActive,
+            isTajweedEnabled: effectiveTajweedEnabled,
+            isTajweedDisabled: !isTajweedSupported,
+            onToggleTajweed: handleToggleTajweed,
+            onOpenTajweedSettings: () => setIsTajweedSettingsOpen(true),
+            isSegmentsEnabled: isSegmentsEnabled,
+            onToggleSegments: handleToggleSegments,
+            disabledSegmentCategories: disabledSegmentCategories,
+            onToggleSegmentCategory: handleToggleSegmentCategory,
+            themePreference: display.themePreference,
+            onSelectTheme: display.setThemePreference,
+            onToggleBookmarks: () =>
+              setIsMobileBookmarksOpen((prev) => !prev),
+            onOpenReciterPicker: () => {
               setIsMobileAudioSheetOpen(true);
               void audioPlayer.loadCatalogueAndPrefs().catch(() => {});
-            }}
-            onOpenResourcesTab={(tab) => {
+            },
+            onOpenResourcesTab: (tab) => {
               setResourcesInitialTab(tab);
               setIsResourcesOpen(true);
-            }}
-            onOpenTasmeeSetup={() => setIsTasmeeSetupOpen(true)}
-            onOpenAbout={() => setIsAboutOpen(true)}
-            onOpenTasmee={() => {
+            },
+            onOpenTasmeeSetup: () => setIsTasmeeSetupOpen(true),
+            onOpenAbout: () => setIsAboutOpen(true),
+            onOpenTasmee: () => {
               if (tasmee.isActive) {
                 setIsMobileChromeVisible(true);
               } else {
                 setIsMobileTasmeeStartOpen(true);
               }
-            }}
-            onQuickStartFreeTasmee={handleMobileQuickStartFreeTasmee}
-            searchQuery={searchQuery}
-            onSearchQueryChange={setSearchQuery}
-            onSelectSearchVerse={handleSelectSearchVerse}
-            onJumpToAyah={handleJumpToAyah}
-          />
-        ) : (
-          <Titlebar
-          isSidebarOpen={isSidebarOpen}
-          isBookmarksActive={sidebarTab === "bookmarks"}
-          isTasmeeActive={tasmee.isActive}
-          isRadioActive={radioPlayer.isActive}
-          isRadioLoading={radioPlayer.isLoading}
-          radioReciterName={radioPlayer.currentReciterName}
-          isTajweedEnabled={effectiveTajweedEnabled}
-          isTajweedDisabled={!isTajweedSupported}
-          isTasmeeDisabled={!isHafsActive}
-          isSegmentsEnabled={isSegmentsEnabled}
-          activeMushafId={activeMushafId}
-          installedMushafs={installedMushafs}
-          hasAvailableUpdate={Boolean(updater.availableUpdate)}
-          onToggleSidebar={handleToggleSidebar}
-          onOpenBookmarks={handleOpenBookmarks}
-          onOpenTasmee={handleOpenTasmee}
-          themePreference={display.themePreference}
-          uiZoom={display.uiZoom}
-          isFocusMode={isFocusMode}
-          onSelectTheme={display.setThemePreference}
-          onChangeUiZoom={display.setUiZoom}
-          onResetUiZoom={display.resetUiZoom}
-          onToggleFocusMode={toggleFocusMode}
-          className={
-            isFocusMode
+            },
+            onQuickStartFreeTasmee: handleMobileQuickStartFreeTasmee,
+            searchQuery: searchQuery,
+            onSearchQueryChange: setSearchQuery,
+            onSelectSearchVerse: handleSelectSearchVerse,
+            onJumpToAyah: handleJumpToAyah,
+          }}
+          titlebarProps={{
+            isSidebarOpen: isSidebarOpen,
+            isBookmarksActive: sidebarTab === "bookmarks",
+            isTasmeeActive: tasmee.isActive,
+            isRadioActive: radioPlayer.isActive,
+            isRadioLoading: radioPlayer.isLoading,
+            radioReciterName: radioPlayer.currentReciterName,
+            isTajweedEnabled: effectiveTajweedEnabled,
+            isTajweedDisabled: !isTajweedSupported,
+            isTasmeeDisabled: !isHafsActive,
+            isSegmentsEnabled: isSegmentsEnabled,
+            activeMushafId: activeMushafId,
+            installedMushafs: installedMushafs,
+            hasAvailableUpdate: Boolean(updater.availableUpdate),
+            onToggleSidebar: handleToggleSidebar,
+            onOpenBookmarks: handleOpenBookmarks,
+            onOpenTasmee: handleOpenTasmee,
+            themePreference: display.themePreference,
+            uiZoom: display.uiZoom,
+            isFocusMode: isFocusMode,
+            onSelectTheme: display.setThemePreference,
+            onChangeUiZoom: display.setUiZoom,
+            onResetUiZoom: display.resetUiZoom,
+            onToggleFocusMode: toggleFocusMode,
+            className: isFocusMode
               ? `fixed inset-x-0 top-0 z-40 transition-transform duration-200 ${
                   isFocusChromeVisible
                     ? "translate-y-0"
                     : "pointer-events-none -translate-y-full"
                 }`
-              : undefined
-          }
-          onToggleRadio={radioPlayer.toggle}
-          onToggleTajweed={handleToggleTajweed}
-          onOpenTajweedSettings={() => setIsTajweedSettingsOpen(true)}
-          onToggleSegments={handleToggleSegments}
-          onOpenResources={() => {
-            setResourcesInitialTab("mushaf");
-            setIsResourcesOpen(true);
+              : undefined,
+            onToggleRadio: radioPlayer.toggle,
+            onToggleTajweed: handleToggleTajweed,
+            onOpenTajweedSettings: () => setIsTajweedSettingsOpen(true),
+            onToggleSegments: handleToggleSegments,
+            onOpenResources: () => {
+              setResourcesInitialTab("mushaf");
+              setIsResourcesOpen(true);
+            },
+            onSelectMushaf: (id) => void handleActivateMushaf(id),
+            onOpenAbout: () => setIsAboutOpen(true),
+            searchQuery: searchQuery,
+            onSearchQueryChange: setSearchQuery,
+            onSelectSearchVerse: handleSelectSearchVerse,
+            onJumpToAyah: handleJumpToAyah,
           }}
-          onSelectMushaf={(id) => void handleActivateMushaf(id)}
-          onOpenAbout={() => setIsAboutOpen(true)}
-          searchQuery={searchQuery}
-          onSearchQueryChange={setSearchQuery}
-          onSelectSearchVerse={handleSelectSearchVerse}
-          onJumpToAyah={handleJumpToAyah}
-          />
-        )}
+        />
 
         <main className="flex min-h-0 flex-1 overflow-hidden bg-background text-foreground">
           <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -1894,60 +1659,61 @@ function App() {
           />
         </main>
 
-        {isAndroid ? (
-          <MobileAudioHud
-            chromeVisible={isMobileChromeVisible}
-            status={audioPlayer.status}
-            isBuffering={audioPlayer.isBuffering}
-            recitation={audioPlayer.recitation}
-            range={audioPlayer.range}
-            errorMessage={audioPlayer.errorMessage}
-            onOpenSettings={() => setIsMobileAudioSheetOpen(true)}
-            onPause={audioPlayer.pause}
-            onResume={() => void audioPlayer.resume()}
-            onStop={audioPlayer.stop}
-            onDismissError={audioPlayer.clearError}
-            isRadioActive={radioPlayer.isActive}
-            isRadioLoading={radioPlayer.isLoading}
-            radioReciterName={radioPlayer.currentReciterName}
-            onStopRadio={radioPlayer.stop}
-          />
-        ) : !(isFocusMode && !isFocusChromeVisible) ? (
-          <AudioPlayerHud
-            placement="top"
-            status={audioPlayer.status}
-          isBuffering={audioPlayer.isBuffering}
-          activeMushafId={activeMushafId}
-          recitation={audioPlayer.recitation}
-          range={audioPlayer.range}
-          hifzRepeat={audioPlayer.hifzRepeat}
-          getPlayheadSnapshot={audioPlayer.getPlayheadSnapshot}
-          effectiveTimingLevel={audioPlayer.effectiveTimingLevel}
-          availableTimingLevels={audioPlayer.availableTimingLevels}
-          currentSurah={audioPlayer.currentSurah}
-          currentAyah={audioPlayer.currentAyah}
-          errorMessage={audioPlayer.errorMessage}
-          isCurrentSurahLocal={audioPlayer.isCurrentSurahLocal}
-          isDownloadingSurah={audioPlayer.isDownloadingSurah}
-          hasOfflineDownloadTarget={audioPlayer.offlineDownloadTarget !== null}
-          onDownloadCurrentSurah={() => void audioPlayer.downloadCurrentSurah()}
-          onStartPlayback={(nextRange) =>
-            void audioPlayer.startPlayback(nextRange)
-          }
-          onPause={audioPlayer.pause}
-          onResume={() => void audioPlayer.resume()}
-          onStop={audioPlayer.stop}
-          onNextAyah={() => void audioPlayer.nextAyah()}
-          onPrevAyah={() => void audioPlayer.prevAyah()}
-          onSetRange={audioPlayer.setRange}
-          onSetHifzRepeat={audioPlayer.setHifzRepeat}
-          sleepTimer={audioPlayer.sleepTimer}
-          onSetSleepTimer={audioPlayer.setSleepTimer}
-          onSetTimingLevel={(level) => void audioPlayer.setPreferredTimingLevel(level)}
-          onOpenReciterPicker={() => setIsReciterPickerOpen(true)}
-            onDismissError={audioPlayer.clearError}
-          />
-        ) : null}
+        <AppBottomHuds
+          isAndroid={isAndroid}
+          isFocusMode={isFocusMode}
+          isFocusChromeVisible={isFocusChromeVisible}
+          mobileAudioHudProps={{
+            chromeVisible: isMobileChromeVisible,
+            status: audioPlayer.status,
+            isBuffering: audioPlayer.isBuffering,
+            recitation: audioPlayer.recitation,
+            range: audioPlayer.range,
+            errorMessage: audioPlayer.errorMessage,
+            onOpenSettings: () => setIsMobileAudioSheetOpen(true),
+            onPause: audioPlayer.pause,
+            onResume: () => void audioPlayer.resume(),
+            onStop: audioPlayer.stop,
+            onDismissError: audioPlayer.clearError,
+            isRadioActive: radioPlayer.isActive,
+            isRadioLoading: radioPlayer.isLoading,
+            radioReciterName: radioPlayer.currentReciterName,
+            onStopRadio: radioPlayer.stop,
+          }}
+          audioPlayerHudProps={{
+            placement: "top",
+            status: audioPlayer.status,
+            isBuffering: audioPlayer.isBuffering,
+            activeMushafId: activeMushafId,
+            recitation: audioPlayer.recitation,
+            range: audioPlayer.range,
+            hifzRepeat: audioPlayer.hifzRepeat,
+            getPlayheadSnapshot: audioPlayer.getPlayheadSnapshot,
+            effectiveTimingLevel: audioPlayer.effectiveTimingLevel,
+            availableTimingLevels: audioPlayer.availableTimingLevels,
+            currentSurah: audioPlayer.currentSurah,
+            currentAyah: audioPlayer.currentAyah,
+            errorMessage: audioPlayer.errorMessage,
+            isCurrentSurahLocal: audioPlayer.isCurrentSurahLocal,
+            isDownloadingSurah: audioPlayer.isDownloadingSurah,
+            hasOfflineDownloadTarget: audioPlayer.offlineDownloadTarget !== null,
+            onDownloadCurrentSurah: () => void audioPlayer.downloadCurrentSurah(),
+            onStartPlayback: (nextRange) =>
+              void audioPlayer.startPlayback(nextRange),
+            onPause: audioPlayer.pause,
+            onResume: () => void audioPlayer.resume(),
+            onStop: audioPlayer.stop,
+            onNextAyah: () => void audioPlayer.nextAyah(),
+            onPrevAyah: () => void audioPlayer.prevAyah(),
+            onSetRange: audioPlayer.setRange,
+            onSetHifzRepeat: audioPlayer.setHifzRepeat,
+            sleepTimer: audioPlayer.sleepTimer,
+            onSetSleepTimer: audioPlayer.setSleepTimer,
+            onSetTimingLevel: (level) => void audioPlayer.setPreferredTimingLevel(level),
+            onOpenReciterPicker: () => setIsReciterPickerOpen(true),
+            onDismissError: audioPlayer.clearError,
+          }}
+        />
 
         <TasmeeSetupDialog
           open={isTasmeeSetupOpen}
