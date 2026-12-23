@@ -19,6 +19,7 @@ export interface AboutDialogProps {
   onCheckUpdates: () => void;
   onInstallUpdate: (update: Update) => void;
   onRelaunch: () => void;
+  onOpenBackupRestore?: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -35,6 +36,7 @@ export function AboutDialog({
   onCheckUpdates,
   onInstallUpdate,
   onRelaunch,
+  onOpenBackupRestore,
 }: AboutDialogProps) {
   const isBusy =
     updateState.status === "checking" ||
@@ -84,6 +86,28 @@ export function AboutDialog({
             مصحف رقمي متجهي عالي الدقة يعمل دون اتصال، مع فواصل قرآنية،
             وتفاسير محلية، وتسميع ذكي على الجهاز.
           </p>
+
+          {onOpenBackupRestore && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card/70 p-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.875rem] font-medium text-foreground">
+                  النسخ الاحتياطي والاستعادة
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  الفواصل والتسميع وتقدم القراءة والتنزيلات المحلية في ملف ZIP.
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={onOpenBackupRestore}
+                className="shrink-0"
+              >
+                إدارة
+              </Button>
+            </div>
+          )}
 
           <p className="text-xs text-muted-foreground">
             وقف لله تعالى بموجب رخصة «وقف» العامة (الإصدار ٢٫٠).

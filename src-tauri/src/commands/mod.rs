@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod backup;
 pub mod bookmarks;
 pub mod export;
 pub mod platform;

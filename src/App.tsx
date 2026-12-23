@@ -36,6 +36,7 @@ import {
 import { ResourcesDialog, type ResourceTab } from "@/components/resources/ResourcesDialog";
 import { TafsirDialog, type TafsirAyahTarget } from "@/components/tafsir/TafsirDialog";
 import { AboutDialog } from "@/components/updater/AboutDialog";
+import { BackupRestoreDialog } from "@/components/settings/BackupRestoreDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
 import { MobileTasmeeBar } from "@/components/tasmee/MobileTasmeeBar";
 import { MobileTasmeeStartSheet } from "@/components/tasmee/MobileTasmeeStartSheet";
@@ -178,6 +179,7 @@ function App() {
   const [isResourcesOpen, setIsResourcesOpen] = useState<boolean>(false);
   const [resourcesInitialTab, setResourcesInitialTab] = useState<ResourceTab>("mushaf");
   const [isAboutOpen, setIsAboutOpen] = useState<boolean>(false);
+  const [isBackupDialogOpen, setIsBackupDialogOpen] = useState(false);
   const updater = useAppUpdater();
   const [installedMushafs, setInstalledMushafs] = useState<
     InstalledMushafOption[]
@@ -2159,6 +2161,15 @@ function App() {
           onCheckUpdates={() => void updater.checkForUpdates()}
           onInstallUpdate={(update) => void updater.installAvailableUpdate(update)}
           onRelaunch={() => void updater.relaunchApp()}
+          onOpenBackupRestore={() => {
+            setIsAboutOpen(false);
+            setIsBackupDialogOpen(true);
+          }}
+        />
+
+        <BackupRestoreDialog
+          open={isBackupDialogOpen}
+          onOpenChange={setIsBackupDialogOpen}
         />
 
         <TajweedSettingsDialog

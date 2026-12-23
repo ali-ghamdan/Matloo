@@ -130,6 +130,21 @@ export function saveImageWithDialog(
   });
 }
 
+export interface BackupRestoreSummary {
+  bookmarks: number;
+  tasmeeSessions: number;
+  weakSpots: number;
+  filesRestored: number;
+}
+
+export function exportBackupZip(): Promise<string | null> {
+  return invoke<string | null>("export_backup_zip");
+}
+
+export function restoreBackupZip(): Promise<BackupRestoreSummary | null> {
+  return invoke<BackupRestoreSummary | null>("restore_backup_zip");
+}
+
 export type TasmeeMode = "strict_hide" | "testing_sheikh" | "follow_along";
 export type TasmeeRangeType =
   | "page"
