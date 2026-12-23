@@ -23,7 +23,6 @@ mod stub_backend;
 #[cfg(target_os = "android")]
 mod android_backend;
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use tauri::AppHandle;

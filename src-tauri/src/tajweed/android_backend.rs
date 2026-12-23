@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::mobile::PluginInvokeError;
 use tauri::Emitter;
