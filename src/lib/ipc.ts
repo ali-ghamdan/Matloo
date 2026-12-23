@@ -130,6 +130,30 @@ export function saveImageWithDialog(
   });
 }
 
+export function shareExportedImage(
+  filename: string,
+  mimeType: string,
+  bytes: number[],
+): Promise<void> {
+  return invoke<void>("share_exported_image", {
+    filename,
+    mimeType,
+    bytes,
+  });
+}
+
+export function saveImageToGallery(
+  filename: string,
+  mimeType: string,
+  bytes: number[],
+): Promise<void> {
+  return invoke<void>("save_image_to_gallery", {
+    filename,
+    mimeType,
+    bytes,
+  });
+}
+
 export interface BackupRestoreSummary {
   bookmarks: number;
   tasmeeSessions: number;

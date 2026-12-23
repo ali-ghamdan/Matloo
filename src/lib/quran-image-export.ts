@@ -10,7 +10,12 @@ import {
 import { SURAHS } from "@/data/quran-metadata";
 import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
-import { readResourcePage, saveImageWithDialog } from "@/lib/ipc";
+import {
+  readResourcePage,
+  saveImageToGallery,
+  saveImageWithDialog,
+  shareExportedImage,
+} from "@/lib/ipc";
 import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
 import {
   clampMushafPage,
@@ -1280,4 +1285,24 @@ export async function downloadCanvasImage(
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return true;
+}
+
+export async function shareCanvasImage(
+  canvas: HTMLCanvasElement,
+  filename: string,
+  mimeType: QuranImageFormat,
+): Promise<void> {
+  const blob = await canvasToBlob(canvas, mimeType);
+  const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+  await shareExportedImage(filename, mimeType, bytes);
+}
+
+export async function saveCanvasImageToGallery(
+  canvas: HTMLCanvasElement,
+  filename: string,
+  mimeType: QuranImageFormat,
+): Promise<void> {
+  const blob = await canvasToBlob(canvas, mimeType);
+  const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+  await saveImageToGallery(filename, mimeType, bytes);
 }

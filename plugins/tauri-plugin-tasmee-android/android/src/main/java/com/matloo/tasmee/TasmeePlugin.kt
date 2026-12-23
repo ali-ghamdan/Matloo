@@ -95,11 +95,22 @@ class MediaPlaybackArgs {
   var positionMs: Long? = null
 }
 
+@InvokeArg
+class ImageExportArgs {
+  var filename: String? = null
+  var mimeType: String? = null
+  var base64Data: String? = null
+}
+
 @TauriPlugin(
   permissions = [
     Permission(
       alias = "microphone",
       strings = ["android.permission.RECORD_AUDIO"],
+    ),
+    Permission(
+      alias = "storage",
+      strings = ["android.permission.WRITE_EXTERNAL_STORAGE"],
     ),
   ],
 )
@@ -295,6 +306,73 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve(JSObject())
     } catch (e: Exception) {
       rejectWith(invoke, e)
+    }
+  }
+
+  @Command
+  fun shareImage(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(ImageExportArgs::class.java)
+      val filename = args.filename ?: "matloo-ayah.png"
+      val mimeType = args.mimeType ?: "image/png"
+      val data = args.base64Data
+        ?: throw EngineError("invalid_argument", "base64Data is required")
+      activity.runOnUiThread {
+        try {
+          ImageExport.shareImage(activity.applicationContext, filename, mimeType, data)
+          invoke.resolve(JSObject())
+        } catch (e: Exception) {
+          rejectWith(invoke, e)
+        }
+      }
+    } catch (e: Exception) {
+      rejectWith(invoke, e)
+    }
+  }
+
+  @Command
+  fun saveImageToGallery(invoke: Invoke) {
+    if (
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+      !PermissionHelper.hasPermissions(
+        activity,
+        arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+      )
+    ) {
+      requestPermissionForAlias("storage", invoke, "onStoragePermission")
+      return
+    }
+    saveImageToGalleryWithPermission(invoke)
+  }
+
+  @PermissionCallback
+  fun onStoragePermission(invoke: Invoke) {
+    if (
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+      !PermissionHelper.hasPermissions(
+        activity,
+        arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+      )
+    ) {
+      rejectWith(invoke, EngineError("storage_permission_denied", "Storage permission is required"))
+      return
+    }
+    saveImageToGalleryWithPermission(invoke)
+  }
+
+  private fun saveImageToGalleryWithPermission(invoke: Invoke) {
+    scope.launch {
+      try {
+        val args = invoke.parseArgs(ImageExportArgs::class.java)
+        val filename = args.filename ?: "matloo-ayah.png"
+        val mimeType = args.mimeType ?: "image/png"
+        val data = args.base64Data
+          ?: throw EngineError("invalid_argument", "base64Data is required")
+        ImageExport.saveToGallery(activity.applicationContext, filename, mimeType, data)
+        invoke.resolve(JSObject())
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
     }
   }
 

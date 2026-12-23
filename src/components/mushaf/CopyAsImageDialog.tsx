@@ -5,6 +5,7 @@ import {
   DownloadIcon,
   ImageIcon,
   Loader2Icon,
+  Share2Icon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SURAHS } from "@/data/quran-metadata";
 import { compareAyahs, type SelectedAyah } from "@/hooks/useAyahSelection";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { isAndroidRuntime } from "@/lib/platform";
 import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
 import { getAyahRange } from "@/lib/quran-search";
 import {
@@ -30,6 +32,8 @@ import {
   DEFAULT_QURAN_IMAGE_OPTIONS,
   downloadCanvasImage,
   formatAyahRangeTitle,
+  saveCanvasImageToGallery,
+  shareCanvasImage,
   QURAN_IMAGE_THEME_PRESETS,
   renderAyahRangeToCanvas,
   type PageNumberMode,
@@ -124,6 +128,7 @@ export function CopyAsImageDialog({
   onClose,
 }: CopyAsImageDialogProps) {
   const open = ayahs !== null && ayahs.length > 0;
+  const isAndroid = isAndroidRuntime();
   const isTajweedSupported =
     activeMushafId === "hafs" ||
     getQiraatRiwayahForMushaf(activeMushafId) !== null;
@@ -395,6 +400,52 @@ export function CopyAsImageDialog({
     } catch (err: unknown) {
       setActionError(
         err instanceof Error ? err.message : "تعذّر حفظ الصورة.",
+      );
+    } finally {
+      setIsBusyAction(false);
+    }
+  };
+
+  const handleShare = async () => {
+    const canvas = renderedCanvasRef.current;
+    const exportAyahs =
+      resolvedAyahsRef.current.length > 0
+        ? resolvedAyahsRef.current
+        : (ayahs ?? []);
+    if (!canvas || exportAyahs.length === 0) return;
+    setIsBusyAction(true);
+    setActionError(null);
+    setActionFeedback(null);
+    try {
+      const filename = buildImageFilename(exportAyahs, saveFormat);
+      await shareCanvasImage(canvas, filename, saveFormat);
+      setActionFeedback("تم فتح نافذة المشاركة");
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error ? err.message : "تعذّرت مشاركة الصورة.",
+      );
+    } finally {
+      setIsBusyAction(false);
+    }
+  };
+
+  const handleSaveToGallery = async () => {
+    const canvas = renderedCanvasRef.current;
+    const exportAyahs =
+      resolvedAyahsRef.current.length > 0
+        ? resolvedAyahsRef.current
+        : (ayahs ?? []);
+    if (!canvas || exportAyahs.length === 0) return;
+    setIsBusyAction(true);
+    setActionError(null);
+    setActionFeedback(null);
+    try {
+      const filename = buildImageFilename(exportAyahs, saveFormat);
+      await saveCanvasImageToGallery(canvas, filename, saveFormat);
+      setActionFeedback("تم حفظ الصورة في المعرض");
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error ? err.message : "تعذّر حفظ الصورة في المعرض.",
       );
     } finally {
       setIsBusyAction(false);
@@ -955,15 +1006,38 @@ export function CopyAsImageDialog({
             إغلاق
           </Button>
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isRendering || isBusyAction || !previewUrl}
-              onClick={() => void handleSave()}
-            >
-              <DownloadIcon data-icon="inline-start" />
-              حفظ الصورة
-            </Button>
+            {isAndroid ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isRendering || isBusyAction || !previewUrl}
+                  onClick={() => void handleShare()}
+                >
+                  <Share2Icon data-icon="inline-start" />
+                  مشاركة
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isRendering || isBusyAction || !previewUrl}
+                  onClick={() => void handleSaveToGallery()}
+                >
+                  <DownloadIcon data-icon="inline-start" />
+                  حفظ في المعرض
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isRendering || isBusyAction || !previewUrl}
+                onClick={() => void handleSave()}
+              >
+                <DownloadIcon data-icon="inline-start" />
+                حفظ الصورة
+              </Button>
+            )}
             <Button
               type="button"
               disabled={isRendering || isBusyAction || !previewUrl}

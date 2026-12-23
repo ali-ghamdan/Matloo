@@ -282,6 +282,8 @@ pub fn run() {
             commands::tafsir::set_active_tafsir,
             commands::tafsir::get_ayah_tafsir,
             commands::export::save_image_with_dialog,
+            commands::export::share_exported_image,
+            commands::export::save_image_to_gallery,
             commands::backup::export_backup_zip,
             commands::backup::restore_backup_zip,
             commands::platform::get_runtime_platform,
