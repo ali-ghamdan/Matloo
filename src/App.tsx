@@ -1805,6 +1805,9 @@ function App() {
           onToggleTajweedFamily={handleToggleTajweedFamily}
           isDarkTheme={display.resolvedTheme === "dark"}
           colorOverrides={tajweedSettings.settings.colorOverrides}
+          onChangeFamilyColor={tajweedSettings.setFamilyColor}
+          onResetFamilyColor={tajweedSettings.resetFamilyColor}
+          onResetAllColors={tajweedSettings.resetAllColors}
         />
 
         {playingAyahLocation &&

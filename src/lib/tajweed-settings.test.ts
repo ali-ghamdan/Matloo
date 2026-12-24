@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  clearAllColorOverrides,
+  clearColorOverride,
   isHexColor,
   parseTajweedSettings,
   resolveFamilyColor,
+  setColorOverride,
 } from "./tajweed-settings.ts";
 
 test("parseTajweedSettings returns defaults for invalid input", () => {
@@ -37,4 +40,41 @@ test("resolveFamilyColor prefers overrides", () => {
   assert.equal(resolveFamilyColor(fam, true, { ghn: "#ABCDEF" }), "#ABCDEF");
   assert.equal(resolveFamilyColor(fam, true), "#111111");
   assert.equal(resolveFamilyColor(fam, false), "#222222");
+});
+
+test("setColorOverride validates and normalizes hex colors", () => {
+  const initial = { colorOverrides: { qlq: "#123456" } };
+  const updated = setColorOverride(initial, "ghn", "#abcdef");
+  assert.deepEqual(updated, {
+    colorOverrides: { qlq: "#123456", ghn: "#ABCDEF" },
+  });
+  // Does not mutate input
+  assert.deepEqual(initial, { colorOverrides: { qlq: "#123456" } });
+
+  // Invalid colors leave overrides unchanged
+  assert.equal(setColorOverride(updated, "ghn", "red"), updated);
+  assert.equal(setColorOverride(updated, "ghn", "#123"), updated);
+  assert.equal(setColorOverride(updated, "ghn", ""), updated);
+
+  // Round-trips through parseTajweedSettings
+  assert.deepEqual(parseTajweedSettings(JSON.stringify(updated)), updated);
+});
+
+test("clearColorOverride removes one family and restores fallback", () => {
+  const initial = { colorOverrides: { ghn: "#ABCDEF", qlq: "#123456" } };
+  const next = clearColorOverride(initial, "ghn");
+  assert.deepEqual(next, { colorOverrides: { qlq: "#123456" } });
+  assert.deepEqual(initial, {
+    colorOverrides: { ghn: "#ABCDEF", qlq: "#123456" },
+  });
+  const fam = { id: "ghn", darkColor: "#111111", lightColor: "#222222" };
+  assert.equal(resolveFamilyColor(fam, true, next.colorOverrides), "#111111");
+  assert.equal(clearColorOverride(next, "missing"), next);
+});
+
+test("clearAllColorOverrides resets all overrides safely", () => {
+  const populated = { colorOverrides: { ghn: "#ABCDEF", qlq: "#123456" } };
+  assert.deepEqual(clearAllColorOverrides(populated), { colorOverrides: {} });
+  const empty = { colorOverrides: {} };
+  assert.equal(clearAllColorOverrides(empty), empty);
 });

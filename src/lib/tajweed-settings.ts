@@ -56,3 +56,51 @@ export function resolveFamilyColor(
     overrides?.[family.id] ?? (isDarkTheme ? family.darkColor : family.lightColor)
   );
 }
+
+export function setColorOverride(
+  settings: TajweedSettings,
+  familyId: string,
+  color: string,
+): TajweedSettings {
+  if (!isHexColor(color)) {
+    return settings;
+  }
+  const normalized = color.toUpperCase();
+  if (settings.colorOverrides[familyId] === normalized) {
+    return settings;
+  }
+  return {
+    ...settings,
+    colorOverrides: {
+      ...settings.colorOverrides,
+      [familyId]: normalized,
+    },
+  };
+}
+
+export function clearColorOverride(
+  settings: TajweedSettings,
+  familyId: string,
+): TajweedSettings {
+  if (!(familyId in settings.colorOverrides)) {
+    return settings;
+  }
+  const next = { ...settings.colorOverrides };
+  delete next[familyId];
+  return {
+    ...settings,
+    colorOverrides: next,
+  };
+}
+
+export function clearAllColorOverrides(
+  settings: TajweedSettings,
+): TajweedSettings {
+  if (Object.keys(settings.colorOverrides).length === 0) {
+    return settings;
+  }
+  return {
+    ...settings,
+    colorOverrides: {},
+  };
+}

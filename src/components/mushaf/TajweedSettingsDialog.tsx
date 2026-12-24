@@ -1,4 +1,4 @@
-import { CheckIcon, EyeOffIcon } from "lucide-react";
+import { CheckIcon, EyeOffIcon, RotateCcwIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +20,9 @@ export interface TajweedSettingsDialogProps {
   onToggleTajweedFamily: (familyId: string) => void;
   isDarkTheme: boolean;
   colorOverrides?: Readonly<Record<string, string>>;
+  onChangeFamilyColor?: (familyId: string, color: string) => void;
+  onResetFamilyColor?: (familyId: string) => void;
+  onResetAllColors?: () => void;
 }
 
 export function TajweedSettingsDialog({
@@ -31,9 +34,13 @@ export function TajweedSettingsDialog({
   onToggleTajweedFamily,
   isDarkTheme,
   colorOverrides,
+  onChangeFamilyColor,
+  onResetFamilyColor,
+  onResetAllColors,
 }: TajweedSettingsDialogProps) {
   const allEnabled =
     isTajweedEnabled && disabledTajweedFamilies.size === 0;
+  const hasOverrides = Object.keys(colorOverrides ?? {}).length > 0;
 
   const handleToggleAll = () => {
     if (allEnabled) {
@@ -59,8 +66,8 @@ export function TajweedSettingsDialog({
             <div className="min-w-0">
               <DialogTitle>إدارة أحكام التجويد</DialogTitle>
               <DialogDescription>
-                فعّل أو أوقف تلوين التجويد كاملاً أو تحكم في إظهار كل قاعدة على
-                حدة.
+                فعّل أو أوقف تلوين التجويد كاملاً، وتحكم في إظهار كل قاعدة
+                وتخصيص لونها.
               </DialogDescription>
             </div>
             <Button
@@ -80,46 +87,101 @@ export function TajweedSettingsDialog({
             {TAJWEED_FAMILIES.map((family) => {
               const enabled =
                 isTajweedEnabled && !disabledTajweedFamilies.has(family.id);
+              const currentColor = resolveFamilyColor(
+                family,
+                isDarkTheme,
+                colorOverrides,
+              );
+              const isCustomized = Boolean(colorOverrides?.[family.id]);
+
               return (
-                <button
+                <div
                   key={family.id}
-                  type="button"
-                  onClick={() => onToggleTajweedFamily(family.id)}
-                  aria-pressed={enabled}
-                  className="flex min-h-12 w-full items-center gap-3 px-3 py-2 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-sm"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="size-4 shrink-0 rounded-full border border-border"
-                    style={{
-                      backgroundColor: resolveFamilyColor(
-                        family,
-                        isDarkTheme,
-                        colorOverrides,
-                      ),
-                    }}
-                  />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {family.labelAr}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                    {enabled ? (
-                      <CheckIcon
-                        aria-hidden="true"
-                        className="size-3.5 text-primary"
+                  <button
+                    type="button"
+                    onClick={() => onToggleTajweedFamily(family.id)}
+                    aria-pressed={enabled}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-4 shrink-0 rounded-full border border-border"
+                      style={{ backgroundColor: currentColor }}
+                    />
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {family.labelAr}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                      {enabled ? (
+                        <CheckIcon
+                          aria-hidden="true"
+                          className="size-3.5 text-primary"
+                        />
+                      ) : (
+                        <EyeOffIcon aria-hidden="true" className="size-3.5" />
+                      )}
+                      {enabled ? "مفعّل" : "مخفي"}
+                    </span>
+                  </button>
+
+                  {onChangeFamilyColor && (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        dir="ltr"
+                        className="hidden font-mono text-[11px] text-muted-foreground sm:inline"
+                        style={{ unicodeBidi: "isolate" }}
+                      >
+                        {currentColor.toUpperCase()}
+                      </span>
+                      <input
+                        type="color"
+                        value={currentColor}
+                        aria-label={`تغيير لون ${family.labelAr}`}
+                        onChange={(e) =>
+                          onChangeFamilyColor(family.id, e.target.value)
+                        }
+                        className="size-7 cursor-pointer rounded border border-border bg-transparent p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
-                    ) : (
-                      <EyeOffIcon aria-hidden="true" className="size-3.5" />
-                    )}
-                    {enabled ? "مفعّل" : "مخفي"}
-                  </span>
-                </button>
+                      {onResetFamilyColor && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={!isCustomized}
+                          aria-label={`إعادة اللون الافتراضي لـ ${family.labelAr}`}
+                          title="إعادة اللون الافتراضي"
+                          onClick={() => onResetFamilyColor(family.id)}
+                        >
+                          <RotateCcwIcon
+                            aria-hidden="true"
+                            className="size-3.5"
+                          />
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
         </div>
 
-        <DialogFooter className="shrink-0 sm:justify-end">
+        <DialogFooter className="shrink-0 gap-2 sm:justify-between">
+          {onResetAllColors ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!hasOverrides}
+              onClick={onResetAllColors}
+            >
+              إعادة جميع الألوان الافتراضية
+            </Button>
+          ) : (
+            <span />
+          )}
           <Button type="button" onClick={() => onOpenChange(false)}>
             إغلاق
           </Button>

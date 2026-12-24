@@ -1,7 +1,10 @@
 import { useCallback, useState } from "react";
 import {
+  clearAllColorOverrides,
+  clearColorOverride,
   DEFAULT_TAJWEED_SETTINGS,
   parseTajweedSettings,
+  setColorOverride,
   TAJWEED_SETTINGS_STORAGE_KEY,
   type TajweedSettings,
 } from "@/lib/tajweed-settings";
@@ -15,23 +18,64 @@ function readStoredSettings(): TajweedSettings {
   );
 }
 
+function persistSettings(next: TajweedSettings): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      TAJWEED_SETTINGS_STORAGE_KEY,
+      JSON.stringify(next),
+    );
+  } catch {
+    // Ignore quota/storage failures.
+  }
+}
+
 export function useTajweedSettings() {
   const [settings, setSettingsState] =
     useState<TajweedSettings>(readStoredSettings);
 
   const setSettings = useCallback((next: TajweedSettings) => {
     setSettingsState(next);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(
-          TAJWEED_SETTINGS_STORAGE_KEY,
-          JSON.stringify(next),
-        );
-      } catch {
-        // Ignore quota/storage failures.
-      }
-    }
+    persistSettings(next);
   }, []);
 
-  return { settings, setSettings };
+  const setFamilyColor = useCallback((familyId: string, hex: string) => {
+    setSettingsState((prev) => {
+      const next = setColorOverride(prev, familyId, hex);
+      if (next !== prev) {
+        persistSettings(next);
+      }
+      return next;
+    });
+  }, []);
+
+  const resetFamilyColor = useCallback((familyId: string) => {
+    setSettingsState((prev) => {
+      const next = clearColorOverride(prev, familyId);
+      if (next !== prev) {
+        persistSettings(next);
+      }
+      return next;
+    });
+  }, []);
+
+  const resetAllColors = useCallback(() => {
+    setSettingsState((prev) => {
+      const next = clearAllColorOverrides(prev);
+      if (next !== prev) {
+        persistSettings(next);
+      }
+      return next;
+    });
+  }, []);
+
+  return {
+    settings,
+    setSettings,
+    setFamilyColor,
+    resetFamilyColor,
+    resetAllColors,
+  };
 }
