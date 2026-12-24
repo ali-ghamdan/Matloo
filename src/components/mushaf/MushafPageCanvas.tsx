@@ -72,11 +72,9 @@ import {
   applyTajweedToPage,
   ensurePageLettersAttached,
   findTajweedFamilyAtLetter,
-  TAJWEED_FAMILIES,
   type AppliedTajweedSpan,
   type TajweedFamilyDef,
 } from "@/lib/quran-tajweed";
-import { resolveFamilyColor } from "@/lib/tajweed-settings";
 import { getAyahSegment } from "@/lib/quran-segments";
 import {
   phonemeIdsToArabic,
