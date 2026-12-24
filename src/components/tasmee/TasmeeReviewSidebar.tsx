@@ -83,7 +83,8 @@ export interface TasmeeReviewSidebarProps {
 }
 
 interface SummaryMetrics {
-  accuracyPercent: number;
+  accuracyPercent: number | null;
+  locatedCount: number;
   masteredCount: number;
   selfCorrectedCount: number;
   skippedCount: number;
@@ -112,6 +113,7 @@ function computeSummaryMetrics(
     let selfCorrectedCount = 0;
     let skippedCount = 0;
     let errorWordsCount = 0;
+    let locatedCount = 0;
     let hasAnyFullStatus = false;
     let credit = 0;
 
@@ -134,9 +136,21 @@ function computeSummaryMetrics(
           continue;
         }
 
-        recitedCount += 1;
         const wordFlags = flagsByWordKey.get(word.wordKey) ?? [];
         const hasRedFlag = wordFlags.some((f) => f.severity === "red");
+        if (word.fullStatus === "located" || word.status === "located") {
+          locatedCount += 1;
+          if (hasRedFlag) {
+            errorWordsCount += 1;
+            weakWordKeySet.add(word.wordKey);
+            weakAyahMap.set(ayahKey, {
+              surah: ayah.surah,
+              ayah: ayah.ayah,
+              page: ayah.page,
+            });
+          }
+          continue;
+        }
         const isSkipped =
           word.fullStatus === "skipped" ||
           wordFlags.some((f) => f.ruleClass === "skipped");
@@ -152,6 +166,7 @@ function computeSummaryMetrics(
             page: ayah.page,
           });
         } else if (hasRedFlag || word.fullStatus === "error") {
+          recitedCount += 1;
           errorWordsCount += 1;
           weakWordKeySet.add(word.wordKey);
           weakAyahMap.set(ayahKey, {
@@ -160,7 +175,6 @@ function computeSummaryMetrics(
             page: ayah.page,
           });
         } else if (isPeeked) {
-          credit += 0.5;
           weakWordKeySet.add(word.wordKey);
           weakAyahMap.set(ayahKey, {
             surah: ayah.surah,
@@ -168,9 +182,11 @@ function computeSummaryMetrics(
             page: ayah.page,
           });
         } else if (isSelfCorrected) {
+          recitedCount += 1;
           credit += selfCorrectedWeight;
           selfCorrectedCount += 1;
         } else {
+          recitedCount += 1;
           credit += 1;
           masteredCount += 1;
         }
@@ -180,7 +196,6 @@ function computeSummaryMetrics(
     if (!hasAnyFullStatus && summary.peeksCount > 0 && recitedCount > 0) {
       const peekPenalty = Math.min(summary.peeksCount, masteredCount) * 0.5;
       credit = Math.max(0, credit - peekPenalty);
-      masteredCount = Math.max(0, masteredCount - summary.peeksCount);
     }
 
     const resolvedSelfCorrected =
@@ -192,14 +207,17 @@ function computeSummaryMetrics(
         ? summary.skippedCount
         : skippedCount;
     const accuracyPercent =
-      recitedCount > 0
-        ? Math.max(0, Math.min(100, Math.round((credit / recitedCount) * 100)))
-        : summary.totalWords === 0
-          ? 100
-          : 0;
+      locatedCount > 0
+        ? null
+        : recitedCount > 0
+          ? Math.max(0, Math.min(100, Math.round((credit / recitedCount) * 100)))
+          : summary.totalWords === 0
+            ? 100
+            : null;
 
     return {
       accuracyPercent,
+      locatedCount,
       masteredCount,
       selfCorrectedCount: resolvedSelfCorrected,
       skippedCount: resolvedSkipped,
@@ -227,18 +245,16 @@ function computeSummaryMetrics(
   const skipped = summary.skippedCount ?? 0;
   const selfCorrected = summary.selfCorrectedCount ?? 0;
   const peeks = Math.min(summary.peeksCount, recited);
-  const selfCorrectedPenalty = selfCorrected * (1 - selfCorrectedWeight);
-  const credit = Math.max(
-    0,
-    recited - errors - skipped - peeks * 0.5 - selfCorrectedPenalty,
-  );
   const accuracyPercent =
-    recited > 0
-      ? Math.max(0, Math.min(100, Math.round((credit / recited) * 100)))
-      : summary.accuracyPercent ?? (summary.totalWords === 0 ? 100 : 0);
+    summary.accuracyPercent !== undefined
+      ? summary.accuracyPercent
+      : summary.totalWords === 0
+        ? 100
+        : null;
 
   return {
     accuracyPercent,
+    locatedCount: 0,
     masteredCount: Math.max(0, recited - errors - skipped - peeks - selfCorrected),
     selfCorrectedCount: selfCorrected,
     skippedCount: skipped,
@@ -730,11 +746,19 @@ export function TasmeeReviewSidebar({
       <div className="shrink-0 space-y-2 border-b border-border px-3 py-3">
         <div className="flex items-end justify-between gap-2">
           <span className="text-3xl font-bold text-primary tabular-nums">
-            {toArabicNumbers(metrics.accuracyPercent)}٪
+            {metrics.accuracyPercent === null
+              ? "—"
+              : `${toArabicNumbers(metrics.accuracyPercent)}٪`}
           </span>
           <span className="text-xs text-muted-foreground">الدقة</span>
         </div>
-        <Progress value={metrics.accuracyPercent} aria-label="دقة الجلسة" />
+        {metrics.accuracyPercent !== null ? (
+          <Progress value={metrics.accuracyPercent} aria-label="دقة الجلسة" />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            لم تُحتسب الدقة؛ المواضع المتتبعة ليست حكماً على صحة التلاوة.
+          </p>
+        )}
         {summary.speakingRate?.hasReliableEstimate && (
           <p className="text-xs text-muted-foreground">
             السرعة: {PACE_LABELS_AR[summary.speakingRate.pace] ?? summary.speakingRate.pace} · متوسط الحركة{" "}
@@ -742,7 +766,13 @@ export function TasmeeReviewSidebar({
             <span dir="ltr">ms</span>
           </p>
         )}
-        <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
+        <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="text-xs text-muted-foreground">مواضع متتبعة</div>
+            <div className="mt-0.5 text-base font-bold text-muted-foreground tabular-nums">
+              {toArabicNumbers(metrics.locatedCount)}
+            </div>
+          </div>
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="text-xs text-muted-foreground">المتقنة غيباً</div>
             <div className="mt-0.5 text-base font-bold text-emerald-500 tabular-nums">
@@ -1084,6 +1114,7 @@ export function TasmeeReviewSidebar({
                         predictedUnits: primaryFlag?.predictedUnits,
                         isUncertain: primaryFlag?.isUncertain,
                         snrDb: primaryFlag?.snrDb,
+                        ruleDetails: primaryFlag?.ruleDetails,
                         fullStatus: wordObj.fullStatus,
                       });
                       const isPinned = selectedWord !== null;

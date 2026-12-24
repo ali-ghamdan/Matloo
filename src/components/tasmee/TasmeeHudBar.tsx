@@ -258,6 +258,7 @@ export function TasmeeHudBar({
                   predictedUnits: flag.predictedUnits,
                   isUncertain: flag.isUncertain,
                   snrDb: flag.snrDb,
+                  ruleDetails: flag.ruleDetails,
                 });
                 return (
                   <div

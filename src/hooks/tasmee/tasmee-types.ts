@@ -28,6 +28,13 @@ export interface TasmeeFlagItem {
   readonly expectedUnits?: readonly number[];
   readonly predictedUnits?: readonly number[];
   readonly eventType?: string;
+  readonly ruleDetails?: {
+    readonly referenceUnitIndex?: number;
+    readonly expectedCounts?: readonly number[];
+    readonly observedCount?: number;
+    readonly durationRatio?: number;
+    readonly heldProbability?: number;
+  };
   readonly expectedText?: string | null;
   readonly predictedText?: string | null;
   readonly siteConsonantOffset?: number;
@@ -105,7 +112,7 @@ export interface TasmeeSessionSummary {
   readonly peeksCount: number;
   readonly selfCorrectedCount?: number;
   readonly skippedCount?: number;
-  readonly accuracyPercent?: number;
+  readonly accuracyPercent?: number | null;
   readonly flags: readonly TasmeeFlagItem[];
   readonly ayahs: readonly TasmeeSummaryAyah[];
   readonly audioUrl?: string | null;
@@ -151,6 +158,8 @@ const RULE_LABELS_AR: Readonly<Record<string, string>> = {
   vowel_del: "حذف حركة",
   vowel_ins: "زيادة حركة",
   qalqalah: "قلقلة ناقصة (تجريبي)",
+  madd: "تفاوت في مقدار المد (تجريبي)",
+  gemination: "ملاحظة في الشدة (تجريبي)",
   word: "خطأ في الكلمة",
   pending: "تنبيه أثناء التلاوة",
   low_snr_uncertain: "صوت غير واضح — تأكد",

@@ -430,7 +430,7 @@ export function TasmeeSetupDialog({
         holdOnMistake: mode === "follow_along" ? false : holdOnMistake,
         detectTajweed: mode === "follow_along" ? true : detectTajweed,
         freeRecitation: scopeMode === "auto",
-        includeUnverifiedChecks: true,
+        includeUnverifiedChecks: mode === "follow_along" || detectTajweed,
         soundEnabled: true,
         autoHintOnSilence: mode === "strict_hide" ? autoHintOnSilence : false,
         exemptLetters,
@@ -820,9 +820,10 @@ export function TasmeeSetupDialog({
                     <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-[0.8125rem] leading-[1.5] text-amber-700 dark:text-amber-300">
                       <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
                       <p>
-                        حدود النموذج (TajweedFormer V4): فحص الشدّة (gem) معطّل
-                        حالياً لتجنّب الإنذارات الكاذبة، بينما تعمل فحوصات
-                        القلقلة والتفخيم والغنّة والتشكيل.
+                        حدود النموذج (TajweedFormer V4): تتبّع موضع التلاوة مباشر،
+                        أما أحكام النطق فتُقيّم بعد إنهاء التسميع فقط، وبعض الفحوص الحالية تجريبية
+                        وتحتاج إلى مراجعة معلّم. لا يوفّر المحرك تقييماً معايراً للتفخيم والغنّة،
+                        لذلك تبقيان ضمن قواعد التجويد في المصحف دون تنبيه آلي.
                       </p>
                     </div>
                   )}
@@ -883,7 +884,7 @@ export function TasmeeSetupDialog({
                           <span className="flex flex-col gap-0.5">
                             <span>تفعيل التجويد</span>
                             <span className="text-[0.75rem] text-muted-foreground">
-                              يفعّل رؤوس التجويد المعتمدة (القلقلة، التفخيم، الغنّة)
+                              يفعّل الفحوص الصوتية التجريبية (فروق الحروف والحركات والمدّ والقلقلة والشدة)؛ وتحتاج نتائجها إلى مراجعة معلّم ولا تُعد أحكاماً معتمدة. التفخيم والغنّة محفوظان ضمن قواعد التجويد في المصحف، لكن المحرك الحالي لا يوفّر تقييماً معايراً لهما.
                             </span>
                           </span>
                           <input
@@ -1043,7 +1044,7 @@ export function TasmeeSetupDialog({
                                     />
                                   )}
                                   <span className="text-muted-foreground tabular-nums">
-                                    {sess.accuracyPercent !== null
+                                    {sess.accuracyPercent != null
                                       ? `دقة ${toArabicNumbers(Math.round(sess.accuracyPercent))}٪ · `
                                       : ""}
                                     كلمات: {toArabicNumbers(sess.wordsRecited)} ·

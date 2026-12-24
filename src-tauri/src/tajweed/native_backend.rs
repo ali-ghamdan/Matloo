@@ -11,7 +11,7 @@ use tauri::Emitter;
 
 use super::*;
 
-const DEFAULT_HEADS: &str = "log_probs,inter1_log_probs,timing_log_probs,attr_tafkheem,attr_ghunna,attr_qalqalah,conf";
+const DEFAULT_HEADS: &str = "log_probs,inter1_log_probs,timing_log_probs,attr_qalqalah,gem";
 const MAX_RECORDING_MINUTES: usize = 20;
 const TARGET_SAMPLE_RATE: u32 = 16_000;
 const RNNOISE_SAMPLE_RATE: u32 = 48_000;

@@ -221,6 +221,25 @@ export function applyLispExemptionsToTokens(
   return out;
 }
 
+/**
+ * Measures consonant similarity solely to follow the reciter's position.
+ * This is not a pronunciation verdict and must never produce a feedback flag.
+ */
+export function measureWordPositionSimilarity(
+  heardIds: readonly number[],
+  expectedIds: readonly number[],
+  options: Pick<HafsEvaluationOptions, "exemptLetters" | "isAyahEnd" | "hasPauseAfter"> = {},
+): number {
+  const pauseAllowed = Boolean(options.isAyahEnd || options.hasPauseAfter);
+  const normExpected = normalizeHafsPauseTokens(expectedIds, pauseAllowed);
+  const normHeard = applyLispExemptionsToTokens(
+    normalizeHafsPauseTokens(heardIds, pauseAllowed),
+    normExpected,
+    resolveExemptConsonantIds(options.exemptLetters),
+  );
+  return consonantSimilarity(normHeard, normExpected);
+}
+
 export function classifyWordWithHafsRules(
   heardIds: readonly number[],
   expectedIds: readonly number[],

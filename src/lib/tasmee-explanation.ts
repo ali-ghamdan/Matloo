@@ -40,6 +40,8 @@ const TAJWEED_RULE_CLASSES = new Set([
   "cons_del",
   "face",
   "gem",
+  "madd",
+  "gemination",
   "tajweed",
 ]);
 
@@ -78,6 +80,12 @@ export interface TasmeeFlagExplanationInput {
   readonly isUncertain?: boolean;
   readonly snrDb?: number | null;
   readonly fullStatus?: string;
+  readonly ruleDetails?: {
+    readonly expectedCounts?: readonly number[];
+    readonly observedCount?: number;
+    readonly durationRatio?: number;
+    readonly heldProbability?: number;
+  };
 }
 
 export interface TasmeeFlagExplanation {
@@ -120,19 +128,34 @@ export function formatTasmeeFlagExplanation(
       ? diffExpectedHeardUnits(input.expectedUnits, input.predictedUnits ?? [])
       : [];
   const comparisonLine =
-    unitPairs.length > 0
-      ? unitPairs
-          .map((pair) => `المتوقع: ${pair.expected} · المسموع: ${pair.heard}`)
-          .join(" | ")
-      : expected.length > 0 && heard.length > 0
-        ? `توقعنا: ${expected} — سُمع: ${heard}`
-        : null;
+    input.ruleClass === "madd" || input.ruleClass === "gemination"
+      ? null
+      : unitPairs.length > 0
+        ? unitPairs
+            .map((pair) => `المتوقع: ${pair.expected} · المسموع: ${pair.heard}`)
+            .join(" | ")
+        : expected.length > 0 && heard.length > 0
+          ? `توقعنا: ${expected} — سُمع: ${heard}`
+          : null;
 
   let detailLine: string;
   if (input.ruleClass === "skipped" || input.fullStatus === "skipped") {
     detailLine = "تم تجاوز هذه الكلمة قبل إتمامها.";
   } else if (input.fullStatus === "peeked") {
     detailLine = "كُشفت الكلمة كتلميح أثناء التوقف.";
+  } else if (input.ruleClass === "madd") {
+    const observed = input.ruleDetails?.observedCount;
+    const expectedCounts = input.ruleDetails?.expectedCounts ?? [];
+    detailLine =
+      observed !== undefined && expectedCounts.length > 0
+        ? `المقدار المقاس: ${toArabicNumbers(observed)} حركات؛ والمقادير المرجعية المقبولة: ${expectedCounts.map((count) => toArabicNumbers(count)).join(" أو ")}. مؤشر تجريبي للمراجعة.`
+        : input.predictedText ?? "مؤشر تجريبي لمقدار المد، ويحتاج إلى مراجعة.";
+  } else if (input.ruleClass === "gemination") {
+    const probability = input.ruleDetails?.heldProbability;
+    detailLine =
+      probability !== undefined
+        ? `مؤشر استمرار الشدة: ${toArabicNumbers(Math.round(probability * 100))}٪. قراءة تجريبية للمراجعة وليست حكماً قطعياً.`
+        : input.predictedText ?? "مؤشر تجريبي على استمرار الشدة، ويحتاج إلى مراجعة.";
   } else if (category === "tashkeel") {
     detailLine = "تفاوت في الحركة أو مقدار المد.";
   } else if (category === "tajweed") {

@@ -26,6 +26,8 @@ describe("tasmee-explanation classifyTasmeeFlag", () => {
     assert.equal(classifyTasmeeFlag("qalqalah"), "tajweed");
     assert.equal(classifyTasmeeFlag("tafkheem"), "tajweed");
     assert.equal(classifyTasmeeFlag("ghunna"), "tajweed");
+    assert.equal(classifyTasmeeFlag("madd"), "tajweed");
+    assert.equal(classifyTasmeeFlag("gemination"), "tajweed");
     assert.equal(classifyTasmeeFlag(undefined), "tajweed");
   });
 });
@@ -107,5 +109,43 @@ describe("tasmee-explanation formatTasmeeFlagExplanation", () => {
     });
     assert.equal(out.category, "hifz");
     assert.equal(out.detailLine, "تم تجاوز هذه الكلمة قبل إتمامها.");
+  });
+});
+
+
+describe("experimental tajweed explanations", () => {
+  it("explains calibrated madd duration using reference counts", () => {
+    const out = formatTasmeeFlagExplanation({
+      ruleClass: "madd",
+      ruleDetails: {
+        expectedCounts: [2],
+        observedCount: 4,
+        durationRatio: 2.4,
+      },
+    });
+    assert.equal(out.category, "tajweed");
+    assert.match(out.detailLine, /المقدار المقاس: ٤ حركات/);
+    assert.match(out.detailLine, /المقادير المرجعية المقبولة: ٢/);
+    assert.equal(out.comparisonLine, null);
+  });
+
+  it("explains the measured gemination-head probability without a categorical ruling", () => {
+    const out = formatTasmeeFlagExplanation({
+      ruleClass: "gemination",
+      ruleDetails: { heldProbability: 0.713 },
+    });
+    assert.equal(out.category, "tajweed");
+    assert.match(out.detailLine, /مؤشر استمرار الشدة: ٧١٪/);
+    assert.match(out.detailLine, /ليست حكماً قطعياً/);
+    assert.equal(out.comparisonLine, null);
+  });
+
+  it("uses persisted measured text when structured details are unavailable", () => {
+    const out = formatTasmeeFlagExplanation({
+      ruleClass: "madd",
+      predictedText: "المقدار المقاس: ٤ حركات؛ المقبول: ٢",
+    });
+    assert.equal(out.comparisonLine, null);
+    assert.equal(out.detailLine, "المقدار المقاس: ٤ حركات؛ المقبول: ٢");
   });
 });

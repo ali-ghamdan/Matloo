@@ -6,10 +6,9 @@ import {
   type WordTimingSpan,
 } from "./tasmee-feedback.ts";
 import {
-  classifyWordWithHafsRules,
   getLiveThresholdsForSensitivity,
   isAyahEndWord,
-  resolveSnrUncertainty,
+  measureWordPositionSimilarity,
   type TasmeeSensitivityPreset,
 } from "./tasmee-hafs-rules.ts";
 import {
@@ -27,18 +26,13 @@ import {
 } from "./tasmee-state-machine.ts";
 import {
   SpeakingRateTracker,
-  evaluateRelativeDuration,
-  isLongVowelToken,
-  isShortVowelToken,
   type SpeakingRateSnapshot,
 } from "./tasmee-speaking-rate.ts";
-import type { WindowSnrSummary } from "./tasmee-vad.ts";
 
 export interface DefensiveTrackerOptions extends TasmeeStateMachineOptions {
   readonly sensitivity?: TasmeeSensitivityPreset;
   readonly detectTajweed?: boolean;
   readonly exemptLetters?: readonly string[];
-  readonly evaluateWindowSnr?: (startMs: number, endMs: number) => WindowSnrSummary;
   readonly holdOnMistake?: boolean;
   readonly maxAttempts?: number;
   readonly backtrackLookbackWords?: number;
@@ -51,11 +45,9 @@ export interface DefensiveTrackerOptions extends TasmeeStateMachineOptions {
 }
 
 export type DefensiveRecitationEventKind =
-  | "correct"
-  | "self_corrected"
-  | "warning"
-  | "wrong_retry"
-  | "wrong_skip"
+  | "position_matched"
+  | "alignment_wait"
+  | "position_advanced"
   | "lookahead_skip"
   | "backtrack_resync"
   | "peek";
@@ -95,8 +87,7 @@ export interface PeekNextAyahResult {
 interface WordMatchCandidate {
   readonly bestL: number;
   readonly candidate: number[];
-  readonly verdict: "correct" | "warning" | "wrong";
-  readonly ruleClass?: string;
+  /** Used only to locate a word in the decoded stream, never to judge it. */
   readonly consSim: number;
   readonly isReady: boolean;
 }
@@ -133,43 +124,6 @@ function isLongDistinctiveAyahStart(word: ReferenceWord): boolean {
   return consonantCount >= BACKTRACK_DISTINCTIVE_START_MIN_CONSONANTS;
 }
 
-function shouldPromoteTimingWarning(
-  heardIds: readonly number[],
-  expectedIds: readonly number[],
-  heardSpans: readonly { readonly firstMs: number; readonly lastMs: number }[],
-  ruleClass: string | undefined,
-  rate: SpeakingRateSnapshot,
-): boolean {
-  if (
-    !rate.hasReliableEstimate ||
-    (ruleClass !== "long_to_short" && ruleClass !== "short_to_long")
-  ) {
-    return false;
-  }
-
-  const expVowels = expectedIds.filter((id) => isShortVowelToken(id) || isLongVowelToken(id));
-  const heardVowelIndices: number[] = [];
-  for (let i = 0; i < heardIds.length && i < heardSpans.length; i += 1) {
-    if (isShortVowelToken(heardIds[i]) || isLongVowelToken(heardIds[i])) {
-      heardVowelIndices.push(i);
-    }
-  }
-  if (expVowels.length === 0 || expVowels.length !== heardVowelIndices.length) {
-    return false;
-  }
-
-  for (let v = 0; v < expVowels.length; v += 1) {
-    const span = heardSpans[heardVowelIndices[v]];
-    const durMs = span ? span.lastMs - span.firstMs : 0;
-    const kind = isLongVowelToken(expVowels[v]) ? "long_vowel" : "short_vowel";
-    const check = evaluateRelativeDuration(kind, durMs, rate);
-    if (!check.confident || !check.isValidForPace) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function findBestWordCandidate(
   tail: readonly number[],
   expected: ReferenceWord,
@@ -204,11 +158,12 @@ function findBestWordCandidate(
   const candidate = tail.slice(0, bestL);
   const boundaryAfterBest =
     hasBoundaryAfter[consumedOffset + bestL - 1] ?? false;
-  const { verdict, ruleClass, consSim } = classifyWordWithHafsRules(
+  const consSim = measureWordPositionSimilarity(
     candidate,
     expected.tokenIds,
     {
-      ...hafsOptions,
+      exemptLetters: hafsOptions.exemptLetters,
+      isAyahEnd: hafsOptions.isAyahEnd,
       hasPauseAfter: boundaryAfterBest,
     },
   );
@@ -221,8 +176,6 @@ function findBestWordCandidate(
   return {
     bestL,
     candidate,
-    verdict,
-    ruleClass,
     consSim,
     isReady,
   };
@@ -357,7 +310,6 @@ export class TasmeeDefensiveTracker {
   private readonly sensitivity: TasmeeSensitivityPreset;
   private readonly detectTajweed: boolean;
   private readonly exemptLetters: readonly string[];
-  private readonly evaluateWindowSnr?: (startMs: number, endMs: number) => WindowSnrSummary;
   private readonly holdOnMistake: boolean;
   private readonly maxAttempts: number;
   private readonly lookaheadWindowWords: number;
@@ -395,7 +347,6 @@ export class TasmeeDefensiveTracker {
     this.sensitivity = options.sensitivity ?? "strict";
     this.detectTajweed = options.detectTajweed ?? false;
     this.exemptLetters = options.exemptLetters ?? [];
-    this.evaluateWindowSnr = options.evaluateWindowSnr;
     this.holdOnMistake = options.holdOnMistake ?? true;
     this.maxAttempts = Math.max(1, options.maxAttempts ?? 3);
     this.lookaheadWindowWords = Math.max(
@@ -502,11 +453,17 @@ export class TasmeeDefensiveTracker {
         },
       );
 
-      if (match.verdict === "correct" && match.isReady) {
-        const hadAttempts = this.attemptsOnCurrentWord > 0;
+      const positionThreshold = getLiveThresholdsForSensitivity(
+        this.sensitivity,
+        this.detectTajweed,
+      ).consSimThreshold;
+      if (match.consSim >= positionThreshold && match.isReady) {
         this.speakingRateTracker.observeTokens(
           match.candidate,
-          tokenSpans.slice(this.consumedHeardCount, this.consumedHeardCount + match.bestL),
+          tokenSpans.slice(
+            this.consumedHeardCount,
+            this.consumedHeardCount + match.bestL,
+          ),
         );
         const timing = this.recordWordTiming(
           expected.wordKey,
@@ -514,14 +471,10 @@ export class TasmeeDefensiveTracker {
           this.consumedHeardCount,
           this.consumedHeardCount + match.bestL,
         );
-        const updated = this.stateMachine.markWord(expected.wordKey, "correct", {
+        this.stateMachine.markWord(expected.wordKey, "located", {
           startMs: timing?.startMs,
           endMs: timing?.endMs,
         });
-        const eventKind: DefensiveRecitationEventKind =
-          hadAttempts || updated?.status === "self_corrected"
-            ? "self_corrected"
-            : "correct";
         this.consumedHeardCount += match.bestL;
         this.attemptsOnCurrentWord = 0;
         this.stateMachine.setCursorWordIndex(cursor + 1);
@@ -529,60 +482,9 @@ export class TasmeeDefensiveTracker {
         this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
         this.lastEvent = {
           seq: ++this.eventSeq,
-          kind: eventKind,
+          kind: "position_matched",
           wordKey: expected.wordKey,
           attempt: 0,
-          startMs: timing?.startMs,
-          endMs: timing?.endMs,
-        };
-        continue;
-      }
-
-      if (match.verdict === "warning" && match.isReady) {
-        const matchedSpans = tokenSpans.slice(
-          this.consumedHeardCount,
-          this.consumedHeardCount + match.bestL,
-        );
-        this.speakingRateTracker.observeTokens(match.candidate, matchedSpans);
-        const promotedToCorrect = shouldPromoteTimingWarning(
-          match.candidate,
-          expected.tokenIds,
-          matchedSpans,
-          match.ruleClass,
-          this.speakingRateTracker.getSnapshot(),
-        );
-        const hadAttempts = this.attemptsOnCurrentWord > 0;
-        const timing = this.recordWordTiming(
-          expected.wordKey,
-          tokenSpans,
-          this.consumedHeardCount,
-          this.consumedHeardCount + match.bestL,
-        );
-        const updated = this.stateMachine.markWord(
-          expected.wordKey,
-          promotedToCorrect ? "correct" : "warning",
-          {
-            ruleClass: promotedToCorrect ? undefined : match.ruleClass,
-            startMs: timing?.startMs,
-            endMs: timing?.endMs,
-          },
-        );
-        const resolvedKind: DefensiveRecitationEventKind = promotedToCorrect
-          ? hadAttempts || updated?.status === "self_corrected"
-            ? "self_corrected"
-            : "correct"
-          : "warning";
-        this.consumedHeardCount += match.bestL;
-        this.attemptsOnCurrentWord = 0;
-        this.stateMachine.setCursorWordIndex(cursor + 1);
-        this.highWaterCursor = Math.max(this.highWaterCursor, cursor + 1);
-        this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
-        this.lastEvent = {
-          seq: ++this.eventSeq,
-          kind: resolvedKind,
-          wordKey: expected.wordKey,
-          attempt: 0,
-          ruleClass: promotedToCorrect ? undefined : match.ruleClass,
           startMs: timing?.startMs,
           endMs: timing?.endMs,
         };
@@ -692,58 +594,23 @@ export class TasmeeDefensiveTracker {
 
       const attemptLen =
         boundaryLen ?? Math.min(tail.length, Math.max(expectedLen, 3));
-      const attemptHeard = tail.slice(0, attemptLen);
       this.consumedHeardCount += attemptLen;
       this.attemptsOnCurrentWord = this.stateMachine.recordAttempt(
         expected.wordKey,
       );
 
+      // This is an alignment retry, not a detected pronunciation mistake.
+      // Keep the cursor here for a few further chunks when configured to do so.
       if (this.holdOnMistake && this.attemptsOnCurrentWord < this.maxAttempts) {
-        this.stateMachine.markWord(expected.wordKey, "error", {
-          ruleClass: "cons_sub",
-          heardTokenIds: attemptHeard,
-        });
         this.lastEvent = {
           seq: ++this.eventSeq,
-          kind: "wrong_retry",
+          kind: "alignment_wait",
           wordKey: expected.wordKey,
           attempt: this.attemptsOnCurrentWord,
-          ruleClass: "cons_sub",
-          heardTokenIds: attemptHeard,
         };
         continue;
       }
 
-      const timing = this.recordWordTiming(
-        expected.wordKey,
-        tokenSpans,
-        this.consumedHeardCount - attemptLen,
-        this.consumedHeardCount,
-      );
-      const snrCheck =
-        timing && this.evaluateWindowSnr
-          ? resolveSnrUncertainty(
-              this.evaluateWindowSnr(timing.startMs, timing.endMs),
-            )
-          : { isUncertain: false };
-
-      if (snrCheck.isUncertain) {
-        this.stateMachine.markWord(expected.wordKey, "warning", {
-          ruleClass: "low_snr_uncertain",
-          isUncertain: true,
-          snrDb: snrCheck.snrDb,
-          heardTokenIds: attemptHeard,
-          startMs: timing?.startMs,
-          endMs: timing?.endMs,
-        });
-      } else {
-        this.stateMachine.markWord(expected.wordKey, "error", {
-          ruleClass: "cons_sub",
-          heardTokenIds: attemptHeard,
-          startMs: timing?.startMs,
-          endMs: timing?.endMs,
-        });
-      }
       const finalAttempt = this.attemptsOnCurrentWord;
       this.attemptsOnCurrentWord = 0;
       this.stateMachine.setCursorWordIndex(cursor + 1);
@@ -751,13 +618,9 @@ export class TasmeeDefensiveTracker {
       this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
       this.lastEvent = {
         seq: ++this.eventSeq,
-        kind: snrCheck.isUncertain ? "warning" : "wrong_skip",
+        kind: "position_advanced",
         wordKey: expected.wordKey,
         attempt: finalAttempt,
-        ruleClass: snrCheck.isUncertain ? "low_snr_uncertain" : "cons_sub",
-        heardTokenIds: attemptHeard,
-        startMs: timing?.startMs,
-        endMs: timing?.endMs,
       };
     }
 
@@ -1495,9 +1358,7 @@ export class TasmeeDefensiveTracker {
           this.consumedHeardCount - mTarget.bestL,
           this.consumedHeardCount,
         );
-        const verdict = mTarget.verdict === "warning" ? "warning" : "correct";
-        this.stateMachine.markWord(targetWord.wordKey, verdict, {
-          ruleClass: mTarget.ruleClass,
+        this.stateMachine.markWord(targetWord.wordKey, "located", {
           startMs: timing?.startMs,
           endMs: timing?.endMs,
         });
@@ -1506,10 +1367,9 @@ export class TasmeeDefensiveTracker {
         this.stateMachine.setBacktracking(false);
         this.lastEvent = {
           seq: ++this.eventSeq,
-          kind: verdict,
+          kind: "position_matched",
           wordKey: targetWord.wordKey,
           attempt: 0,
-          ruleClass: mTarget.ruleClass,
           startMs: timing?.startMs,
           endMs: timing?.endMs,
         };
@@ -1596,12 +1456,9 @@ export class TasmeeDefensiveTracker {
         }
       }
 
-      const skippedWordKeys: string[] = [];
-      for (let s = cursor; s < targetIdx; s += 1) {
-        const skippedWord = this.slice.words[s];
-        this.stateMachine.markWord(skippedWord.wordKey, "skipped");
-        skippedWordKeys.push(skippedWord.wordKey);
-      }
+      const skippedWordKeys = this.slice.words
+        .slice(cursor, targetIdx)
+        .map((word) => word.wordKey);
 
       const timing = this.recordWordTiming(
         targetWord.wordKey,
@@ -1609,15 +1466,10 @@ export class TasmeeDefensiveTracker {
         this.consumedHeardCount,
         this.consumedHeardCount + mTarget.bestL,
       );
-      this.stateMachine.markWord(
-        targetWord.wordKey,
-        mTarget.verdict === "warning" ? "warning" : "correct",
-        {
-          ruleClass: mTarget.ruleClass,
-          startMs: timing?.startMs,
-          endMs: timing?.endMs,
-        },
-      );
+      this.stateMachine.markWord(targetWord.wordKey, "located", {
+        startMs: timing?.startMs,
+        endMs: timing?.endMs,
+      });
 
       this.consumedHeardCount += mTarget.bestL;
       this.attemptsOnCurrentWord = 0;

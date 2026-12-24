@@ -713,7 +713,7 @@ export function MushafPageCanvas({
       const statusMap =
         tasmeeOverlay.wordFullStatuses ?? tasmeeOverlay.wordStatuses;
       for (const [wordKey, wordStatus] of Object.entries(statusMap)) {
-        if (wordStatus === "hidden") {
+        if (wordStatus === "hidden" || wordStatus === "located") {
           continue;
         }
         const parts = wordKey.split(":").map(Number);

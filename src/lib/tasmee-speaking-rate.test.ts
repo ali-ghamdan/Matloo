@@ -119,8 +119,8 @@ describe("tasmee-speaking-rate", () => {
     assert.equal(classifyRecitationPace(80), "tadwir");
   });
 
-  it("promotes live long_to_short warnings to correct in TasmeeDefensiveTracker when duration fits Hadr pace", () => {
-    // 13-token word for w2 so consSim=1.0 and fullSim=12/13=0.923 >= 0.85
+  it("collects speaking-rate estimates without using token duration as a live verdict", () => {
+    // Use matching consonants to keep the cursor tracker aligned.
     const w1Tokens = [3, 31, 4, 32, 5, 33, 6, 31, 7]; // 4 short vowels
     const w2Tokens = [3, 31, 4, 32, 5, 34, 6, 31, 7, 32, 8, 31, 9]; // expected long vowel (34) at idx 5
     const words: ReferenceWord[] = [
@@ -157,8 +157,7 @@ describe("tasmee-speaking-rate", () => {
       sensitivity: "balanced",
     });
 
-    // Recite w1 in fast Hadr (45ms short vowels) + w2 where idx 5 is decoded as 31 (short)
-    // but held for 85ms (1.89x relative to 45ms harakah).
+    // Recite in fast Hadr; timing is retained for later analysis, not live judgement.
     const streamEntries: { id: number; durationMs: number }[] = [
       ...w1Tokens.map((id) => ({ id, durationMs: 45 })),
       { id: 1, durationMs: 20 },
@@ -171,10 +170,10 @@ describe("tasmee-speaking-rate", () => {
 
     const snap = tracker.pushChunk(mkTimedChunk(streamEntries));
     assert.equal(snap.speakingRate.pace, "hadr");
-    // Avg includes w2's own vowels (held 85ms short vowel observed pre-promotion): (9*45+85)/10 = 49.
+    // Average includes the observed 85ms vowel timing.
     assert.equal(snap.speakingRate.avgShortVowelMs, 49);
-    assert.equal(snap.wordStatuses["1:1:1"], "correct");
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
     assert.equal(snap.accuracy.warningCount, 0);
   });
 });

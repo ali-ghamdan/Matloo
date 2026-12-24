@@ -39,25 +39,23 @@ export type CalibrationPreset =
 
 export type WordReadoutPreset = "strict" | "general" | "beginner";
 
+// The calibrated engine requires these five whole-take heads. Do not request
+// unmeasured attribute heads as an alternative feedback path.
 export const CORE_TAJWEED_HEADS: readonly string[] = [
   "log_probs",
   "inter1_log_probs",
   "timing_log_probs",
-  "conf",
+  "attr_qalqalah",
+  "gem",
 ];
 
-export const ALL_TAJWEED_HEADS: readonly string[] = [
-  "log_probs",
-  "inter1_log_probs",
-  "timing_log_probs",
-  "attr_tafkheem",
-  "attr_ghunna",
-  "attr_qalqalah",
-  "conf",
-];
+// Both modes use the same documented inputs; optional checks are gated by
+// the loaded model calibration, not by adding unmeasured heads.
+export const ALL_TAJWEED_HEADS = CORE_TAJWEED_HEADS;
 
 export function resolveRequestedHeads(detectTajweed: boolean): readonly string[] {
-  return detectTajweed ? ALL_TAJWEED_HEADS : CORE_TAJWEED_HEADS;
+  void detectTajweed;
+  return CORE_TAJWEED_HEADS;
 }
 
 export type CalibrationStatus = "validated" | "experimental" | "unverified" | "off";
@@ -76,8 +74,16 @@ export interface SiteAlternative {
   readonly errorClass: SiteErrorClass;
 }
 
+export interface CalibratedFlagDetails {
+  readonly referenceUnitIndex?: number;
+  readonly expectedCounts?: readonly number[];
+  readonly observedCount?: number;
+  readonly durationRatio?: number;
+  readonly heldProbability?: number;
+}
+
 export interface CalibratedFlag {
-  readonly kind: "site" | "qalqalah" | "word";
+  readonly kind: "site" | "qalqalah" | "word" | "madd" | "gemination";
   readonly wordKey: string;
   readonly surah: number;
   readonly ayah: number;
@@ -95,6 +101,7 @@ export interface CalibratedFlag {
   readonly endMs?: number;
   readonly isUncertain?: boolean;
   readonly snrDb?: number;
+  readonly ruleDetails?: CalibratedFlagDetails;
 }
 
 export interface EvaluateTakeOptions {
@@ -110,6 +117,8 @@ export interface EvaluateTakeOptions {
   readonly snrWindows?: readonly WindowSnrSummary[];
   /** Optional live word timing spans used when `timing_log_probs` is unavailable. */
   readonly wordTimings?: Readonly<Record<string, WordTimingSpan>>;
+  /** Enable detailed engine traces for conformance tests and diagnostics only. */
+  readonly includeEngineTrace?: boolean;
 }
 
 export interface TakeHeadDiagnostics {
@@ -125,8 +134,60 @@ export interface WordPhonemeSpan {
   readonly endMs: number;
 }
 
+export interface SiteAlternativeTrace {
+  readonly alternative: readonly number[];
+  readonly llrLogProbs: number;
+  readonly llrInter1: number;
+  readonly fused: number;
+}
+
+export interface SiteFlagTrace {
+  readonly classes: readonly string[];
+  readonly siteClass: string | null;
+}
+
+export interface MaddTraceItem {
+  readonly i: number;
+  readonly maddClass: string;
+  readonly scoring: readonly number[];
+  readonly aaredAtStop: boolean;
+  readonly ratio: number | null;
+  readonly count: Readonly<Record<"strict" | "balanced", number | null>>;
+  readonly flagged: Readonly<Record<"strict" | "balanced", boolean>>;
+}
+
+export interface AttributeTraceItem {
+  readonly i: number;
+  readonly probability: number;
+  readonly flagged: Readonly<Record<"strict" | "balanced", boolean>>;
+}
+
+export interface TakeEngineTrace {
+  readonly path: readonly number[];
+  readonly pathWord: readonly number[];
+  readonly sites: readonly {
+    readonly i: number;
+    readonly window: readonly number[];
+    readonly word: number;
+    readonly classes: Readonly<Record<string, SiteAlternativeTrace>>;
+    readonly flagged: Readonly<Record<CalibrationPreset, SiteFlagTrace>>;
+  }[];
+  readonly spans: readonly {
+    readonly i: number;
+    readonly startFrame: number;
+    readonly endFrame: number;
+  }[];
+  readonly madd: {
+    readonly shortVowelMedianFrames: number | null;
+    readonly items: readonly MaddTraceItem[];
+  };
+  readonly qalqalah: readonly AttributeTraceItem[];
+  readonly gemination: readonly AttributeTraceItem[];
+}
+
 export interface TakeEvaluationResult {
   readonly headDiagnostics?: TakeHeadDiagnostics;
+  readonly engineTrace?: TakeEngineTrace;
   readonly evaluated: boolean;
   readonly preset: CalibrationPreset;
   readonly contextName: string;
@@ -144,7 +205,7 @@ export interface StreamTrackerOptions {
   readonly selfCorrectionLookback?: number;
 }
 
-export type LiveWordStatus = "correct" | "warning" | "error";
+export type LiveWordStatus = "located" | "peeked" | "correct" | "warning" | "error";
 
 export interface WordTimingSpan {
   readonly startMs: number;
@@ -153,7 +214,7 @@ export interface WordTimingSpan {
 
 export interface LiveRecitationEvent {
   readonly seq: number;
-  readonly kind: "correct" | "warning" | "wrong_retry" | "wrong_skip";
+  readonly kind: "position_matched" | "alignment_wait" | "position_advanced" | "lookahead_skip" | "backtrack_resync" | "peek";
   readonly wordKey: string;
   readonly attempt: number;
   readonly ruleClass?: string;
@@ -190,7 +251,6 @@ export interface StreamCursorSnapshot {
 
 /** Qalqalah letters in TajweedFormer's 38-token vocabulary (ids 3, 6, 9, 17, 22). */
 const QALQALAH_TOKEN_IDS = new Set<number>([3, 6, 9, 17, 22]);
-const EMPHATIC_CONSONANT_IDS = new Set<number>([8, 15, 16, 17, 18, 20, 22]);
 
 function isConsonant(id: number): boolean {
   return id >= TOKEN_CONSONANT_MIN && id <= TOKEN_CONSONANT_MAX;
@@ -368,46 +428,6 @@ function computeHeadMeanConfidence(confHead: TajweedHead | null): number | undef
   return Number.isFinite(mean) ? Math.min(1, Math.max(0, mean)) : undefined;
 }
 
-function meanFrameClassProbability(
-  head: TajweedHead,
-  startFrame: number,
-  endFrame: number,
-  classIndex: number,
-): number | null {
-  const from = Math.max(0, startFrame);
-  const to = Math.min(endFrame, head.frames - 1);
-  if (to < from || head.classes <= 0 || classIndex < 0 || classIndex >= head.classes) {
-    return null;
-  }
-  let sum = 0;
-  let count = 0;
-  for (let t = from; t <= to; t += 1) {
-    const row = t * head.classes;
-    let maxVal = -Infinity;
-    for (let c = 0; c < head.classes; c += 1) {
-      const v = head.values[row + c];
-      if (v !== undefined && v > maxVal) {
-        maxVal = v;
-      }
-    }
-    if (!Number.isFinite(maxVal)) {
-      continue;
-    }
-    let sumExp = 0;
-    for (let c = 0; c < head.classes; c += 1) {
-      const v = head.values[row + c];
-      sumExp += v === undefined ? 0 : Math.exp(v - maxVal);
-    }
-    const target = head.values[row + classIndex];
-    if (target === undefined || sumExp <= 0) {
-      continue;
-    }
-    sum += Math.exp(target - maxVal) / sumExp;
-    count += 1;
-  }
-  return count > 0 ? sum / count : null;
-}
-
 function resolveUnitRangeMs(
   timingSpans: readonly { startFrame: number; endFrame: number; length: number }[] | null,
   startUnitIndex: number,
@@ -492,6 +512,7 @@ export function evaluateTakeWithCalibration(
 ): TakeEvaluationResult {
   const preset: CalibrationPreset = options.preset ?? "strict";
   const wordPreset: WordReadoutPreset = options.wordPreset ?? "strict";
+  const includeEngineTrace = options.includeEngineTrace === true;
   const checkedCountByRule: Record<string, number> = {};
   const flaggedCountByRule: Record<string, number> = {};
 
@@ -542,6 +563,13 @@ export function evaluateTakeWithCalibration(
   const sitesBlock = asRecord(ctx.sites);
   const classOrder = calibration.classes;
   const flags: CalibratedFlag[] = [];
+  const siteTrace: NonNullable<TakeEngineTrace["sites"]>[number][] = [];
+  let currentMaddTrace: TakeEngineTrace["madd"] = {
+    shortVowelMedianFrames: null,
+    items: [],
+  };
+  const qalqalahTrace: AttributeTraceItem[] = [];
+  const geminationTrace: AttributeTraceItem[] = [];
   const timingHead = heads.get("timing_log_probs");
   const unitWordIndices = slice.units.map((u) => u.rangeWordIndex);
   const timingSpans = timingHead
@@ -552,6 +580,13 @@ export function evaluateTakeWithCalibration(
       )
     : null;
   const timingFrameMs = timingHead && timingHead.frameMs > 0 ? timingHead.frameMs : 20;
+  const vectorSpans = includeEngineTrace
+    ? (timingSpans ?? []).map((span, i) => ({
+        i,
+        startFrame: span.length > 0 ? span.startFrame : 0,
+        endFrame: span.length > 0 ? span.endFrame : 0,
+      }))
+    : [];
 
   const wordPhonemeSpans: Record<string, WordPhonemeSpan[]> = {};
   if (timingHead && timingSpans) {
@@ -640,7 +675,12 @@ export function evaluateTakeWithCalibration(
 
     const bestByClass = new Map<
       SiteErrorClass,
-      { fused: number; replacement: readonly number[] }
+      {
+        fused: number;
+        replacement: readonly number[];
+        llrA: number;
+        llrB: number;
+      }
     >();
 
     for (const alt of alternatives) {
@@ -658,8 +698,67 @@ export function evaluateTakeWithCalibration(
         bestByClass.set(alt.errorClass, {
           fused,
           replacement: alt.replacement,
+          llrA,
+          llrB,
         });
       }
+    }
+
+    if (includeEngineTrace) {
+      const siteClassesTrace: Record<string, SiteAlternativeTrace> = {};
+      for (const [cls, best] of bestByClass.entries()) {
+        siteClassesTrace[cls] = {
+          alternative: best.replacement,
+          llrLogProbs: best.llrA,
+          llrInter1: best.llrB,
+          fused: best.fused,
+        };
+      }
+      const siteFlaggedTrace = {} as Record<CalibrationPreset, SiteFlagTrace>;
+      for (const tracePreset of [
+        "strict",
+        "balanced",
+        "sensitive",
+        "very_sensitive",
+      ] as const) {
+        const eligible = [...bestByClass.entries()]
+          .filter(([cls, best]) => {
+            const status = asStatus(asRecord(sitesBlock?.[cls])?.status);
+            const threshold = calibration.threshold(options.contextName, cls, tracePreset);
+            return (
+              threshold !== null &&
+              shouldShowCheck(status, cls, optInSet) &&
+              best.fused > threshold
+            );
+          })
+          .sort((a, b) => {
+            const rankA = classOrder.indexOf(a[0]);
+            const rankB = classOrder.indexOf(b[0]);
+            return (
+              (rankA < 0 ? Number.MAX_SAFE_INTEGER : rankA) -
+              (rankB < 0 ? Number.MAX_SAFE_INTEGER : rankB)
+            );
+          });
+        const winner = eligible.reduce<[SiteErrorClass, number] | null>(
+          (best, entry) =>
+            !best || entry[1].fused > best[1]
+              ? [entry[0], entry[1].fused]
+              : best,
+          null,
+        );
+        siteFlaggedTrace[tracePreset] = {
+          classes: eligible.map(([cls]) => cls),
+          siteClass: winner?.[0] ?? null,
+        };
+      }
+      siteTrace.push({
+        i,
+        window: windowUnits,
+        word: unit.rangeWordIndex,
+        classes: siteClassesTrace,
+        flagged: siteFlaggedTrace,
+      });
+
     }
 
     let winningFlag: CalibratedFlag | null = null;
@@ -761,8 +860,7 @@ export function evaluateTakeWithCalibration(
   if (
     qalqalahCfg &&
     timingHead &&
-    qalqalahHead &&
-    shouldShowCheck(qalqalahStatus, "qalqalah", optInSet)
+    qalqalahHead
   ) {
     const presetTau = asRecord(qalqalahCfg.preset_tau);
     const tau = asNumber(presetTau?.[preset]) ?? asNumber(qalqalahCfg.tau);
@@ -772,7 +870,9 @@ export function evaluateTakeWithCalibration(
 
       for (let i = 0; i < slice.units.length; i += 1) {
         const unit = slice.units[i];
-        if (!QALQALAH_TOKEN_IDS.has(unit.tokenId)) {
+        if (
+          !(unit.isQalqalahSite ?? QALQALAH_TOKEN_IDS.has(unit.tokenId))
+        ) {
           continue;
         }
         const followedByVowel =
@@ -804,8 +904,32 @@ export function evaluateTakeWithCalibration(
         }
 
         const pBurst = sumBurst / countBurst;
-        incrementCounter(checkedCountByRule, "qalqalah");
-        if (pBurst < tau) {
+        const qalqalahEnabled = shouldShowCheck(
+          qalqalahStatus,
+          "qalqalah",
+          optInSet,
+        );
+        if (includeEngineTrace) {
+          const qalqalahFlags = {} as Record<"strict" | "balanced", boolean>;
+          for (const tracePreset of ["strict", "balanced"] as const) {
+            const thresholds = asRecord(qalqalahCfg.preset_tau);
+            const traceTau =
+              asNumber(thresholds?.[tracePreset]) ?? asNumber(qalqalahCfg.tau);
+            qalqalahFlags[tracePreset] =
+              traceTau !== null &&
+              qalqalahEnabled &&
+              pBurst < traceTau;
+          }
+          qalqalahTrace.push({
+            i,
+            probability: pBurst,
+            flagged: qalqalahFlags,
+          });
+        }
+        if (qalqalahEnabled) {
+          incrementCounter(checkedCountByRule, "qalqalah");
+        }
+        if (qalqalahEnabled && pBurst < tau) {
           incrementCounter(flaggedCountByRule, "qalqalah");
           const timeSpan = {
             startMs: span.startFrame * timingFrameMs,
@@ -839,123 +963,236 @@ export function evaluateTakeWithCalibration(
     }
   }
 
-  // Conservative opt-in advisory checks (no validated thresholds in V4
-  // calibration; never emit "red", status stays "experimental").
-  const tafkheemHead = heads.get("attr_tafkheem");
-  if (
-    optInSet.has("tafkheem") &&
-    tafkheemHead &&
-    tafkheemHead.classes >= 3 &&
-    timingSpans
-  ) {
+  // Steps 11 and 13: calibrated lengthening and gemination checks.
+  const maddCfg = asRecord(ctx.madd);
+  const maddStatus = asStatus(maddCfg?.status);
+  const maddItems: MaddTraceItem[] = [];
+  if (maddCfg && timingHead && timingSpans) {
+    const shortVowelLengths = slice.units.flatMap((unit, i) => {
+      const span = timingSpans[i];
+      return isShortVowel(unit.tokenId) && span?.length
+        ? [span.length]
+        : [];
+    });
+    const sortedShortVowelLengths = shortVowelLengths.toSorted((a, b) => a - b);
+    const medianIndex = Math.floor(sortedShortVowelLengths.length / 2);
+    const shortVowelMedianFrames =
+      sortedShortVowelLengths.length === 0
+        ? null
+        : sortedShortVowelLengths.length % 2 === 1
+          ? sortedShortVowelLengths[medianIndex]
+          : (sortedShortVowelLengths[medianIndex - 1] +
+              sortedShortVowelLengths[medianIndex]) /
+            2;
+    const minShortVowels = asNumber(maddCfg.min_short_vowels) ?? 3;
+    const cuts = asRecord(maddCfg.cuts);
+    const presetCuts = asRecord(maddCfg.preset_cuts);
+
     for (let i = 0; i < slice.units.length; i += 1) {
       const unit = slice.units[i];
-      if (!EMPHATIC_CONSONANT_IDS.has(unit.tokenId)) {
-        continue;
-      }
+      if (!unit.madd || !isLongVowel(unit.tokenId)) continue;
       const span = timingSpans[i];
-      if (!span || span.length === 0) {
-        continue;
+      const canRead =
+        shortVowelLengths.length >= minShortVowels &&
+        shortVowelMedianFrames !== null &&
+        shortVowelMedianFrames > 0 &&
+        Boolean(span && span.length > 0);
+      const ratio = canRead ? span!.length / shortVowelMedianFrames! : null;
+      const maddClass = unit.madd.maddClass;
+      const scoring = unit.madd.scoring;
+      const presetCount = {} as Record<"strict" | "balanced", number | null>;
+      const presetFlagged = {} as Record<"strict" | "balanced", boolean>;
+      for (const tracePreset of ["strict", "balanced"] as const) {
+        const selectedPreset = asRecord(asRecord(presetCuts?.[tracePreset])?.[maddClass]);
+        const fallbackCuts = asRecord(cuts?.[maddClass]);
+        const cut24 =
+          asNumber(selectedPreset?.["2|4"]) ??
+          asNumber(fallbackCuts?.["2|4"]);
+        const rawCut46 =
+          asNumber(selectedPreset?.["4|6"]) ??
+          asNumber(fallbackCuts?.["4|6"]);
+        const cut46 =
+          cut24 !== null && rawCut46 !== null && rawCut46 <= cut24
+            ? cut24
+            : rawCut46;
+        const count =
+          ratio === null || cut24 === null || cut46 === null
+            ? null
+            : ratio < cut24
+              ? 2
+              : ratio < cut46
+                ? 4
+                : 6;
+        presetCount[tracePreset] = count;
+        const lazimCuts = asRecord(cuts?.lazim);
+        const lazimAllowed = maddClass !== "lazim" || asStatus(lazimCuts?.status) !== "off";
+        presetFlagged[tracePreset] =
+          count !== null &&
+          !scoring.includes(count) &&
+          lazimAllowed &&
+          shouldShowCheck(maddStatus, "madd", optInSet);
       }
-      const meanPTarqeeq = meanFrameClassProbability(
-        tafkheemHead,
-        span.startFrame,
-        span.endFrame,
-        0,
+      const aaredAtStop = unit.madd.aaredAtStop ?? false;
+      if (includeEngineTrace) {
+        maddItems.push({
+          i,
+          maddClass,
+          scoring,
+          aaredAtStop,
+          ratio,
+          count: presetCount,
+          flagged: presetFlagged,
+        });
+      }
+
+      const enabled = shouldShowCheck(maddStatus, "madd", optInSet);
+      // The published madd calibration contains strict/balanced cuts only.
+      // For app sensitivity presets without a Madd calibration, use balanced.
+      const selectedPreset = preset === "strict" ? "strict" : "balanced";
+      const observedCount = presetCount[selectedPreset];
+      const selectedFlagged = presetFlagged[selectedPreset];
+      const selectedPresetCuts = asRecord(
+        asRecord(presetCuts?.[selectedPreset])?.[maddClass],
       );
-      if (meanPTarqeeq === null) {
-        continue;
+      const fallbackCuts = asRecord(cuts?.[maddClass]);
+      const cut24 =
+        asNumber(selectedPresetCuts?.["2|4"]) ??
+        asNumber(fallbackCuts?.["2|4"]);
+      const rawCut46 =
+        asNumber(selectedPresetCuts?.["4|6"]) ??
+        asNumber(fallbackCuts?.["4|6"]);
+      const cut46 =
+        cut24 !== null && rawCut46 !== null && rawCut46 <= cut24
+          ? cut24
+          : rawCut46;
+      const threshold =
+        observedCount === 2 ? cut24 : observedCount === 4 || observedCount === 6
+          ? cut46
+          : null;
+      if (enabled && ratio !== null) {
+        incrementCounter(checkedCountByRule, "madd");
       }
-      incrementCounter(checkedCountByRule, "tafkheem");
-      if (meanPTarqeeq >= 0.85) {
-        incrementCounter(flaggedCountByRule, "tafkheem");
+      if (
+        enabled &&
+        selectedFlagged &&
+        ratio !== null &&
+        observedCount !== null &&
+        threshold !== null &&
+        span &&
+        span.length > 0
+      ) {
+        incrementCounter(flaggedCountByRule, "madd");
         const word = slice.words[unit.rangeWordIndex];
         const timeSpan = {
           startMs: span.startFrame * timingFrameMs,
-          endMs: (span.endFrame + 1) * timingFrameMs,
+          endMs: span.endFrame * timingFrameMs,
         };
-        const snrCheck = evaluateSnrWindowMap(options.snrWindows, timeSpan);
         flags.push({
-          kind: "site",
+          kind: "madd",
           wordKey: word.wordKey,
           surah: unit.surah,
           ayah: unit.ayah,
           wordNumber: unit.ayahWordNumber,
           rangeWordIndex: unit.rangeWordIndex,
-          ruleClass: "tafkheem",
-          status: "experimental",
-          score: meanPTarqeeq,
-          threshold: 0.85,
+          ruleClass: "madd",
+          status: maddStatus,
+          score: ratio,
+          threshold,
           severity: "amber",
           expectedUnits: [unit.tokenId],
-          predictedUnits: [],
-          siteConsonantOffset: computeConsonantOffsetInWord(word, i),
+          predictedUnits: [unit.tokenId],
           startMs: timeSpan.startMs,
           endMs: timeSpan.endMs,
-          isUncertain: snrCheck.isUncertain || undefined,
-          snrDb: snrCheck.snrDb,
+          ruleDetails: {
+            referenceUnitIndex: i,
+            expectedCounts: scoring,
+            observedCount,
+            durationRatio: ratio,
+          },
+        });
+      }
+    }
+    const median =
+      shortVowelLengths.length >= minShortVowels ? shortVowelMedianFrames : null;
+    const maddTrace = { shortVowelMedianFrames: median, items: maddItems };
+    currentMaddTrace = maddTrace;
+  }
+
+  const geminationCfg = asRecord(ctx.gemination);
+  const geminationStatus = asStatus(geminationCfg?.status);
+  const gemHead = heads.get("gem");
+  if (geminationCfg && gemHead && timingSpans) {
+    for (let i = 0; i < slice.units.length; i += 1) {
+      const unit = slice.units[i];
+      if (!unit.isGeminate) continue;
+      const span = timingSpans[i];
+      if (!span || span.length === 0) continue;
+      let sumHeld = 0;
+      for (let frame = span.startFrame; frame < span.endFrame; frame += 1) {
+        sumHeld += gemHead.values[frame * gemHead.classes + 1] ?? 0;
+      }
+      const probability = sumHeld / span.length;
+      const flagged = {} as Record<"strict" | "balanced", boolean>;
+      const presetTau = asRecord(geminationCfg.preset_tau);
+      for (const tracePreset of ["strict", "balanced"] as const) {
+        const tau =
+          asNumber(presetTau?.[tracePreset]) ?? asNumber(geminationCfg.tau);
+        flagged[tracePreset] =
+          tau !== null &&
+          shouldShowCheck(geminationStatus, "gemination", optInSet) &&
+          probability < tau;
+      }
+      if (includeEngineTrace) {
+        geminationTrace.push({ i, probability, flagged });
+      }
+
+      const enabled = shouldShowCheck(
+        geminationStatus,
+        "gemination",
+        optInSet,
+      );
+      const selectedPreset = preset === "strict" ? "strict" : "balanced";
+      const selectedFlagged = flagged[selectedPreset];
+      const tau =
+        asNumber(presetTau?.[selectedPreset]) ??
+        asNumber(geminationCfg.tau);
+      if (enabled) {
+        incrementCounter(checkedCountByRule, "gemination");
+      }
+      if (enabled && selectedFlagged && tau !== null) {
+        incrementCounter(flaggedCountByRule, "gemination");
+        const word = slice.words[unit.rangeWordIndex];
+        const timeSpan = {
+          startMs: span.startFrame * timingFrameMs,
+          endMs: span.endFrame * timingFrameMs,
+        };
+        flags.push({
+          kind: "gemination",
+          wordKey: word.wordKey,
+          surah: unit.surah,
+          ayah: unit.ayah,
+          wordNumber: unit.ayahWordNumber,
+          rangeWordIndex: unit.rangeWordIndex,
+          ruleClass: "gemination",
+          status: geminationStatus,
+          score: probability,
+          threshold: tau,
+          severity: "amber",
+          expectedUnits: [unit.tokenId],
+          predictedUnits: [unit.tokenId],
+          startMs: timeSpan.startMs,
+          endMs: timeSpan.endMs,
+          ruleDetails: {
+            referenceUnitIndex: i,
+            heldProbability: probability,
+          },
         });
       }
     }
   }
 
-  const ghunnaHead = heads.get("attr_ghunna");
-  if (
-    optInSet.has("ghunna") &&
-    ghunnaHead &&
-    ghunnaHead.classes >= 5 &&
-    timingSpans
-  ) {
-    for (let i = 0; i < slice.units.length; i += 1) {
-      const unit = slice.units[i];
-      if (unit.tokenId !== TOKEN_IKHFA_NASAL) {
-        continue;
-      }
-      const span = timingSpans[i];
-      if (!span || span.length === 0) {
-        continue;
-      }
-      const meanPNoGhunna = meanFrameClassProbability(
-        ghunnaHead,
-        span.startFrame,
-        span.endFrame,
-        0,
-      );
-      if (meanPNoGhunna === null) {
-        continue;
-      }
-      incrementCounter(checkedCountByRule, "ghunna");
-      if (meanPNoGhunna >= 0.85) {
-        incrementCounter(flaggedCountByRule, "ghunna");
-        const word = slice.words[unit.rangeWordIndex];
-        const timeSpan = {
-          startMs: span.startFrame * timingFrameMs,
-          endMs: (span.endFrame + 1) * timingFrameMs,
-        };
-        const snrCheck = evaluateSnrWindowMap(options.snrWindows, timeSpan);
-        flags.push({
-          kind: "site",
-          wordKey: word.wordKey,
-          surah: unit.surah,
-          ayah: unit.ayah,
-          wordNumber: unit.ayahWordNumber,
-          rangeWordIndex: unit.rangeWordIndex,
-          ruleClass: "ghunna",
-          status: "experimental",
-          score: meanPNoGhunna,
-          threshold: 0.85,
-          severity: "amber",
-          expectedUnits: [unit.tokenId],
-          predictedUnits: [],
-          siteConsonantOffset: computeConsonantOffsetInWord(word, i),
-          startMs: timeSpan.startMs,
-          endMs: timeSpan.endMs,
-          isUncertain: snrCheck.isUncertain || undefined,
-          snrDb: snrCheck.snrDb,
-        });
-      }
-    }
-  }
+  // No custom tafkheem or ghunna scores: neither is part of the measured
+  // calibration engine. Only calibrated classes may create feedback flags.
 
   const wordBlock = asRecord(ctx.word);
   if (wordBlock) {
@@ -1027,6 +1264,19 @@ export function evaluateTakeWithCalibration(
     evaluated: true,
     preset,
     contextName: options.contextName,
+    ...(includeEngineTrace
+      ? {
+          engineTrace: {
+            path: refSeq,
+            pathWord: unitWordIndices,
+            sites: siteTrace,
+            spans: vectorSpans,
+            madd: currentMaddTrace,
+            qalqalah: qalqalahTrace,
+            gemination: geminationTrace,
+          },
+        }
+      : {}),
     flags,
     checkedCountByRule,
     flaggedCountByRule,
@@ -1141,6 +1391,10 @@ export function tokenSimilarity(a: readonly number[], b: readonly number[]): num
   return 1 - prev[n] / Math.max(m, n);
 }
 
+/**
+ * Compares a token window for the post-take Hafs feedback filter.
+ * Do not call this from a streaming tracker: live recognition is position-only.
+ */
 export function classifyWordPronunciation(
   heardIds: readonly number[],
   expectedIds: readonly number[],
@@ -1251,7 +1505,7 @@ export function extractStreamPhonemes(chunk: TajweedChunk): {
 }
 
 /**
- * Real-time 3-state word tracker (`correct`, `warning`, `wrong` with 3-attempt hold).
+ * Legacy position tracker. Decoded tokens may locate words but never judge them.
  */
 export class TasmeeStreamTracker {
   private readonly slice: TasmeeReferenceSlice;
@@ -1340,10 +1594,8 @@ export class TasmeeStreamTracker {
       }
 
       const candidate = tail.slice(0, bestL);
-      const { verdict, ruleClass } = classifyWordPronunciation(
-        candidate,
-        expected.tokenIds,
-      );
+      const positionSimilarity = consonantSimilarity(candidate, expected.tokenIds);
+      const isPositionMatch = positionSimilarity >= 0.75;
       const boundaryAfterBest =
         hasBoundaryAfter[this.consumedHeardCount + bestL - 1] ?? false;
       const fullExact =
@@ -1355,10 +1607,7 @@ export class TasmeeStreamTracker {
         chunk.decoded.isFinal ||
         fullExact;
 
-      if (verdict === "correct" && isReady) {
-        if (this.attemptsOnCurrentWord > 0) {
-          this.selfCorrected.add(expected.wordKey);
-        }
+      if (isPositionMatch && isReady) {
         const timing = this.recordWordTiming(
           expected.wordKey,
           tokenSpans,
@@ -1366,42 +1615,15 @@ export class TasmeeStreamTracker {
           this.consumedHeardCount + bestL,
         );
         this.revealed.add(expected.wordKey);
-        this.wordStatuses[expected.wordKey] = "correct";
+        this.wordStatuses[expected.wordKey] = "located";
         this.consumedHeardCount += bestL;
         this.attemptsOnCurrentWord = 0;
         this.cursor += 1;
         this.lastEvent = {
           seq: ++this.eventSeq,
-          kind: "correct",
+          kind: "position_matched",
           wordKey: expected.wordKey,
           attempt: 0,
-          startMs: timing?.startMs,
-          endMs: timing?.endMs,
-        };
-        continue;
-      }
-
-      if (verdict === "warning" && isReady) {
-        if (this.attemptsOnCurrentWord > 0) {
-          this.selfCorrected.add(expected.wordKey);
-        }
-        const timing = this.recordWordTiming(
-          expected.wordKey,
-          tokenSpans,
-          this.consumedHeardCount,
-          this.consumedHeardCount + bestL,
-        );
-        this.revealed.add(expected.wordKey);
-        this.wordStatuses[expected.wordKey] = "warning";
-        this.consumedHeardCount += bestL;
-        this.attemptsOnCurrentWord = 0;
-        this.cursor += 1;
-        this.lastEvent = {
-          seq: ++this.eventSeq,
-          kind: "warning",
-          wordKey: expected.wordKey,
-          attempt: 0,
-          ruleClass,
           startMs: timing?.startMs,
           endMs: timing?.endMs,
         };
@@ -1452,41 +1674,28 @@ export class TasmeeStreamTracker {
 
       const attemptLen =
         boundaryLen ?? Math.min(tail.length, Math.max(expectedLen, 3));
-      const attemptHeard = tail.slice(0, attemptLen);
       this.consumedHeardCount += attemptLen;
       this.attemptsOnCurrentWord += 1;
 
       if (this.attemptsOnCurrentWord < 3) {
         this.lastEvent = {
           seq: ++this.eventSeq,
-          kind: "wrong_retry",
+          kind: "alignment_wait",
           wordKey: expected.wordKey,
           attempt: this.attemptsOnCurrentWord,
-          ruleClass: "cons_sub",
         };
         continue;
       }
 
-      // 3rd failed attempt: reveal in red, record error, and advance
-      const timing = this.recordWordTiming(
-        expected.wordKey,
-        tokenSpans,
-        this.consumedHeardCount - attemptLen,
-        this.consumedHeardCount,
-      );
-      this.revealed.add(expected.wordKey);
-      this.wordStatuses[expected.wordKey] = "error";
+      // The stream could not be aligned confidently. Advance position without
+      // recording a pronunciation error or emitting any feedback flag.
       this.attemptsOnCurrentWord = 0;
       this.cursor += 1;
       this.lastEvent = {
         seq: ++this.eventSeq,
-        kind: "wrong_skip",
+        kind: "position_advanced",
         wordKey: expected.wordKey,
         attempt: 3,
-        ruleClass: "cons_sub",
-        heardTokenIds: attemptHeard,
-        startMs: timing?.startMs,
-        endMs: timing?.endMs,
       };
     }
 

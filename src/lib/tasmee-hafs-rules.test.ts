@@ -137,26 +137,18 @@ describe("tasmee-hafs-rules", () => {
     assert.equal(filtered.length, 0);
   });
 
-  it("downgrades failed words to uncertain warning when window SNR is low", () => {
+  it("does not convert low-SNR live chunks into pronunciation warnings", () => {
     const slice = buildOneWordSlice([3, 31, 4]);
     const tracker = new TasmeeDefensiveTracker(slice, {
       holdOnMistake: false,
-      evaluateWindowSnr: (startMs, endMs) => ({
-        startMs,
-        endMs,
-        sampleCount: 4,
-        speechFrameRatio: 0.75,
-        meanSnrDb: 3.2,
-        minSnrDb: 2.1,
-        uncertain: true,
-      }),
     });
 
     const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1]));
-    assert.equal(snap.wordStatuses["2:2:1"], "warning");
-    assert.equal(snap.words[0].isUncertain, true);
-    assert.equal(snap.words[0].ruleClass, "low_snr_uncertain");
+    assert.equal(snap.wordStatuses["2:2:1"], "hidden");
+    assert.equal(snap.words[0].isUncertain, undefined);
+    assert.equal(snap.words[0].ruleClass, undefined);
     assert.equal(snap.accuracy.errorCount, 0);
-    assert.equal(snap.accuracy.uncertainCount, 1);
+    assert.equal(snap.accuracy.uncertainCount, 0);
+    assert.equal(snap.lastEvent?.kind, "position_advanced");
   });
 });

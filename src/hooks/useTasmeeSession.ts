@@ -86,7 +86,6 @@ import {
   buildTasmeeFlagItem,
   bytesToBase64Async,
   evaluateTakeOffThread,
-  evaluateWindowSnrFromGate,
   nativeEndedNoticeAr,
   persistCalibratedFlag,
   tasmeeEventTypeForFlag,
@@ -240,15 +239,8 @@ export function useTasmeeSession(
           continue;
         }
         revealedWordKeys.push(rec.wordKey);
-        if (rec.status === "self_corrected") {
-          selfCorrectedWordKeys.push(rec.wordKey);
-        }
         liveStatuses[rec.wordKey] =
-          rec.status === "error"
-            ? "error"
-            : rec.status === "warning" || rec.status === "skipped"
-              ? "warning"
-              : "correct";
+          rec.status === "peeked" ? "peeked" : "located";
       }
       const ev = snap.lastEvent;
       return {
@@ -266,14 +258,7 @@ export function useTasmeeSession(
         lastEvent: ev
           ? {
               seq: ev.seq,
-              kind:
-                ev.kind === "warning" || ev.kind === "lookahead_skip"
-                  ? "warning"
-                  : ev.kind === "wrong_retry"
-                    ? "wrong_retry"
-                    : ev.kind === "wrong_skip"
-                      ? "wrong_skip"
-                      : "correct",
+              kind: ev.kind,
               wordKey: ev.wordKey,
               attempt: ev.attempt,
               ruleClass: ev.ruleClass,
@@ -361,8 +346,6 @@ export function useTasmeeSession(
             autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
             freeRecitation: config.freeRecitation,
             accuracyWeights: getAccuracyWeightsForMode(config.mode),
-            evaluateWindowSnr: (startMs, endMs) =>
-              evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
           });
           defensiveTrackerRef.current = tracker;
           stateMachineRef.current = tracker.getStateMachine();
@@ -540,8 +523,6 @@ export function useTasmeeSession(
               autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
               freeRecitation: false,
               accuracyWeights: getAccuracyWeightsForMode(config.mode),
-              evaluateWindowSnr: (startMs, endMs) =>
-                evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
             });
             nextTracker.beginTake(
               sessionStartedAtRef.current > 0
@@ -578,104 +559,9 @@ export function useTasmeeSession(
             snap.lastEvent &&
             snap.lastEvent.seq > lastHandledEventSeqRef.current
           ) {
-            const ev = snap.lastEvent;
-            lastHandledEventSeqRef.current = ev.seq;
-
-            if (soundEnabledRef.current) {
-              if (ev.kind === "warning") {
-                playTasmeeWarningTone();
-              } else if (
-                ev.kind === "wrong_retry" ||
-                ev.kind === "wrong_skip"
-              ) {
-                playTasmeeErrorBuzz();
-              }
-            }
-
-            if (ev.kind === "warning" || ev.kind === "wrong_skip") {
-              const parts = ev.wordKey.split(":").map(Number);
-              if (parts.length === 3) {
-                const liveFlag: TasmeeFlagItem = {
-                  eventId: null,
-                  wordKey: ev.wordKey,
-                  surah: parts[0],
-                  ayah: parts[1],
-                  wordNumber: parts[2],
-                  ruleClass: ev.ruleClass ?? "word",
-                  severity: ev.kind === "wrong_skip" ? "red" : "amber",
-                  status: "experimental",
-                  score: 1,
-                  threshold: 0,
-                  predictedUnits: ev.heardTokenIds,
-                  eventType: ev.kind,
-                  expectedText:
-                    uthmanicWordsRef.current.get(ev.wordKey) ?? null,
-                  predictedText:
-                    ev.heardTokenIds && ev.heardTokenIds.length > 0
-                      ? phonemeIdsToArabic(ev.heardTokenIds) || null
-                      : null,
-                  isUncertain: isLowSnrRef.current || undefined,
-                  snrDb: lastSnrDbRef.current ?? undefined,
-                };
-                setFlags((prev) => {
-                  const merged = new Map(
-                    prev.map((x) => [`${x.wordKey}::${x.ruleClass}`, x]),
-                  );
-                  merged.set(
-                    `${liveFlag.wordKey}::${liveFlag.ruleClass}`,
-                    liveFlag,
-                  );
-                  const next = Array.from(merged.values());
-                  flagsRef.current = next;
-                  return next;
-                });
-              }
-            }
-
-            if (ev.kind === "lookahead_skip" && ev.skippedWordKeys) {
-              const skippedFlags: TasmeeFlagItem[] = [];
-              for (const skippedKey of ev.skippedWordKeys) {
-                const parts = skippedKey.split(":").map(Number);
-                if (parts.length !== 3) {
-                  continue;
-                }
-                const skippedWord = currentSlice.words.find(
-                  (w) => w.wordKey === skippedKey,
-                );
-                skippedFlags.push({
-                  eventId: null,
-                  wordKey: skippedKey,
-                  surah: parts[0],
-                  ayah: parts[1],
-                  wordNumber: parts[2],
-                  ruleClass: "skipped",
-                  severity: "amber",
-                  status: "experimental",
-                  score: 1,
-                  threshold: 0,
-                  expectedUnits: skippedWord?.tokenIds,
-                  eventType: "lookahead_skip",
-                  expectedText:
-                    uthmanicWordsRef.current.get(skippedKey) ?? null,
-                  predictedText: null,
-                  isUncertain: isLowSnrRef.current || undefined,
-                  snrDb: lastSnrDbRef.current ?? undefined,
-                });
-              }
-              if (skippedFlags.length > 0) {
-                setFlags((prev) => {
-                  const merged = new Map(
-                    prev.map((x) => [`${x.wordKey}::${x.ruleClass}`, x]),
-                  );
-                  for (const item of skippedFlags) {
-                    merged.set(`${item.wordKey}::${item.ruleClass}`, item);
-                  }
-                  const next = Array.from(merged.values());
-                  flagsRef.current = next;
-                  return next;
-                });
-              }
-            }
+            // Streaming recognition is used only for position and timing.
+            // Pronunciation feedback is calculated once, after finish().
+            lastHandledEventSeqRef.current = snap.lastEvent.seq;
           }
 
           const formattedLine = formatLastHeardLine(
@@ -735,7 +621,7 @@ export function useTasmeeSession(
             optInChecks.push(...ALL_SITE_ERROR_CLASSES);
           }
           if (config.detectTajweed) {
-            optInChecks.push("qalqalah", "tafkheem", "ghunna");
+            optInChecks.push("qalqalah", "madd", "gemination", "tafkheem", "ghunna");
           }
 
           const snrWindows = vadGateRef.current?.exportSnrWindows();
@@ -790,11 +676,24 @@ export function useTasmeeSession(
               eventType: tasmeeEventTypeForFlag(f),
               expectedText: uthmanicWordsRef.current.get(f.wordKey) ?? null,
               predictedText:
-                f.predictedUnits.length > 0
-                  ? phonemeIdsToArabic(f.predictedUnits) || null
-                  : null,
+                f.ruleClass === "madd" && f.ruleDetails?.observedCount !== undefined
+                  ? `المقدار المقاس: ${f.ruleDetails.observedCount} حركات؛ المقبول: ${(f.ruleDetails.expectedCounts ?? []).join(" أو ")}`
+                  : f.ruleClass === "gemination" && f.ruleDetails?.heldProbability !== undefined
+                    ? `مؤشر استمرار الشدة: ${Math.round(f.ruleDetails.heldProbability * 100)}٪`
+                    : f.predictedUnits.length > 0
+                      ? phonemeIdsToArabic(f.predictedUnits) || null
+                      : null,
             }),
           );
+
+          // Audio cues follow only the completed, calibration-backed take result.
+          if (soundEnabledRef.current && newFlags.length > 0) {
+            if (newFlags.some((flag) => flag.severity === "red")) {
+              playTasmeeErrorBuzz();
+            } else {
+              playTasmeeWarningTone();
+            }
+          }
 
           if (newFlags.length > 0) {
             setFlags((prev) => {
@@ -819,9 +718,13 @@ export function useTasmeeSession(
                     expectedText:
                       uthmanicWordsRef.current.get(f.wordKey) ?? null,
                     predictedText:
-                      f.predictedUnits.length > 0
-                        ? phonemeIdsToArabic(f.predictedUnits) || null
-                        : null,
+                      f.ruleClass === "madd" && f.ruleDetails?.observedCount !== undefined
+                        ? `المقدار المقاس: ${f.ruleDetails.observedCount} حركات؛ المقبول: ${(f.ruleDetails.expectedCounts ?? []).join(" أو ")}`
+                        : f.ruleClass === "gemination" && f.ruleDetails?.heldProbability !== undefined
+                          ? `مؤشر استمرار الشدة: ${Math.round(f.ruleDetails.heldProbability * 100)}٪`
+                          : f.predictedUnits.length > 0
+                            ? phonemeIdsToArabic(f.predictedUnits) || null
+                            : null,
                   }),
                 ),
               ).then((persistedFlags) => {
@@ -917,8 +820,6 @@ export function useTasmeeSession(
               autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
               freeRecitation: false,
               accuracyWeights: getAccuracyWeightsForMode(config.mode),
-              evaluateWindowSnr: (startMs, endMs) =>
-                evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
               preRevealedWordKeys:
                 nextPreRevealed.size > 0 ? nextPreRevealed : undefined,
             });
@@ -1133,8 +1034,6 @@ export function useTasmeeSession(
           autoPeekOnSilenceMs: config.autoHintOnSilence ? 5000 : 0,
           freeRecitation: effectiveFreeRecitation,
           accuracyWeights: getAccuracyWeightsForMode(config.mode),
-          evaluateWindowSnr: (startMs, endMs) =>
-            evaluateWindowSnrFromGate(vadGateRef.current, startMs, endMs),
           preRevealedWordKeys:
             preRevealedWordKeys.size > 0 ? preRevealedWordKeys : undefined,
         });
@@ -1491,7 +1390,7 @@ export function useTasmeeSession(
         peeksCount: peeksCountRef.current,
         selfCorrectedCount: accuracySummary?.selfCorrectedCount ?? 0,
         skippedCount: accuracySummary?.skippedCount ?? 0,
-        accuracyPercent: accuracySummary?.accuracyPercent ?? 100,
+        accuracyPercent: accuracySummary?.accuracyPercent ?? null,
         flags: enrichedFlags,
         ayahs: allAyahs,
         audioUrl: recordedAudio?.blobUrl ?? null,

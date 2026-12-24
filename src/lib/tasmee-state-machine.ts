@@ -12,6 +12,7 @@ export type SessionLifecycleState =
 
 export type WordStatus =
   | "hidden"
+  | "located"
   | "correct"
   | "self_corrected"
   | "peeked"
@@ -68,7 +69,7 @@ export function getAccuracyWeightsForMode(mode?: string): AccuracyWeights {
 }
 
 export interface AccuracySummary {
-  readonly accuracyPercent: number;
+  readonly accuracyPercent: number | null;
   readonly totalWords: number;
   readonly evaluatedWords: number;
   readonly correctCount: number;
@@ -78,6 +79,7 @@ export interface AccuracySummary {
   readonly warningCount: number;
   readonly errorCount: number;
   readonly hiddenCount: number;
+  readonly locatedCount: number;
   readonly uncertainCount: number;
 }
 
@@ -139,6 +141,7 @@ export function computeFairAccuracy(
   let warningCount = 0;
   let errorCount = 0;
   let hiddenCount = 0;
+  let locatedCount = 0;
   let uncertainCount = 0;
   let weightedSum = 0;
   let evaluatedWords = 0;
@@ -151,6 +154,9 @@ export function computeFairAccuracy(
     switch (rec.status) {
       case "hidden":
         hiddenCount += 1;
+        break;
+      case "located":
+        locatedCount += 1;
         break;
       case "correct":
         correctCount += 1;
@@ -169,13 +175,9 @@ export function computeFairAccuracy(
         break;
       case "peeked":
         peekedCount += 1;
-        evaluatedWords += 1;
-        weightedSum += weights.peeked;
         break;
       case "skipped":
         skippedCount += 1;
-        evaluatedWords += 1;
-        weightedSum += weights.skipped;
         break;
       case "error":
         errorCount += 1;
@@ -185,9 +187,9 @@ export function computeFairAccuracy(
     }
   }
 
-  const rawPercent =
-    evaluatedWords > 0 ? (weightedSum / evaluatedWords) * 100 : 100;
-  const accuracyPercent = Math.round(Math.min(100, Math.max(0, rawPercent)));
+  const rawPercent = evaluatedWords > 0 ? (weightedSum / evaluatedWords) * 100 : null;
+  const accuracyPercent =
+    rawPercent === null ? null : Math.round(Math.min(100, Math.max(0, rawPercent)));
 
   return {
     accuracyPercent,
@@ -200,6 +202,7 @@ export function computeFairAccuracy(
     warningCount,
     errorCount,
     hiddenCount,
+    locatedCount,
     uncertainCount,
   };
 }
@@ -232,7 +235,7 @@ export class TasmeeStateMachine {
     this.records = slice.words.map((word, index) => {
       indexMap.set(word.wordKey, index);
       const initialStatus: WordStatus =
-        preRevealed && preRevealed.has(word.wordKey) ? "correct" : "hidden";
+        preRevealed && preRevealed.has(word.wordKey) ? "located" : "hidden";
       return {
         wordKey: word.wordKey,
         surah: word.surah,
@@ -356,7 +359,7 @@ export class TasmeeStateMachine {
       expectedTokenIds: word.tokenIds,
       status:
         preRevealedWordKeys && preRevealedWordKeys.has(word.wordKey)
-          ? "correct"
+          ? "located"
           : "hidden",
       attempts: 0,
       hadPriorError: false,

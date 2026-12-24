@@ -77,7 +77,9 @@ export function evaluateWindowSnrFromGate(
 }
 
 export function tasmeeEventTypeForFlag(flag: CalibratedFlag): TasmeeEventType {
-  return flag.kind === "qalqalah"
+  return flag.kind === "qalqalah" ||
+    flag.kind === "madd" ||
+    flag.kind === "gemination"
     ? "tajweed"
     : flag.ruleClass === "vowel_sub" ||
         flag.ruleClass === "vowel_del" ||
@@ -155,6 +157,7 @@ export function buildTasmeeFlagItem(
     expectedUnits: flag.expectedUnits,
     predictedUnits: flag.predictedUnits,
     eventType: extras?.eventType,
+    ruleDetails: flag.ruleDetails,
     expectedText: extras?.expectedText ?? null,
     predictedText: extras?.predictedText ?? null,
     siteConsonantOffset: flag.siteConsonantOffset,
@@ -222,11 +225,15 @@ export function buildSummaryAyahs(
       status: fullStatus
         ? fullStatus === "hidden"
           ? "unrecited"
-          : fullStatus === "error"
-            ? "error"
-            : fullStatus === "warning"
-              ? "warning"
-              : "correct"
+          : fullStatus === "located"
+            ? "located"
+            : fullStatus === "peeked"
+              ? "peeked"
+              : fullStatus === "error"
+                ? "error"
+                : fullStatus === "warning"
+                  ? "warning"
+                  : "correct"
         : (wordStatuses[word.wordKey] ?? "unrecited"),
       fullStatus,
       startMs: timing?.startMs,

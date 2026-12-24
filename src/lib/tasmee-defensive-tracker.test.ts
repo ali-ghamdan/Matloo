@@ -147,11 +147,11 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(snap.isBacktracking, false);
     assert.equal(snap.cursorWordIndex, 4);
-    assert.equal(snap.wordStatuses["1:1:4"], "correct");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
   });
 
-  it("performs lookahead smart skip when a word is accidentally omitted", () => {
+  it("uses lookahead to resynchronize position without marking omitted words as errors", () => {
     const slice = buildSlice([
       [3, 31, 4], // w1
       [5, 32, 6], // w2 (skipped)
@@ -165,13 +165,13 @@ describe("tasmee-defensive-tracker", () => {
       mkChunk([3, 31, 4, 1, 7, 33, 8, 1, 9, 31, 10, 1]),
     );
     assert.equal(snap.cursorWordIndex, 4);
-    assert.equal(snap.wordStatuses["1:1:1"], "correct");
-    assert.equal(snap.wordStatuses["1:1:2"], "skipped");
-    assert.equal(snap.wordStatuses["1:1:3"], "correct");
-    assert.equal(snap.wordStatuses["1:1:4"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
+    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
   });
 
-  it("advances immediately on first mistake when holdOnMistake is false", () => {
+  it("advances position neutrally when alignment cannot be established", () => {
     const slice = buildSlice([
       [3, 31, 4],
       [5, 32, 6],
@@ -182,12 +182,12 @@ describe("tasmee-defensive-tracker", () => {
 
     const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1, 5, 32, 6, 1]));
     assert.equal(snap.cursorWordIndex, 2);
-    assert.equal(snap.wordStatuses["1:1:1"], "error");
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
     assert.equal(snap.attemptsOnCurrentWord, 0);
   });
 
-  it("holds up to 3 attempts and marks self_corrected on recovery when holdOnMistake is true", () => {
+  it("holds position alignment attempts without turning them into pronunciation errors", () => {
     const slice = buildSlice([[3, 31, 4]]);
     const tracker = new TasmeeDefensiveTracker(slice, {
       holdOnMistake: true,
@@ -197,11 +197,11 @@ describe("tasmee-defensive-tracker", () => {
     let snap = tracker.pushChunk(mkChunk([20, 32, 21, 1]));
     assert.equal(snap.cursorWordIndex, 0);
     assert.equal(snap.attemptsOnCurrentWord, 1);
-    assert.equal(snap.lastEvent?.kind, "wrong_retry");
+    assert.equal(snap.lastEvent?.kind, "alignment_wait");
 
     snap = tracker.pushChunk(mkChunk([20, 32, 21, 1, 3, 31, 4, 1]));
     assert.equal(snap.cursorWordIndex, 1);
-    assert.equal(snap.wordStatuses["1:1:1"], "self_corrected");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
   });
 
   it("supports silence auto-nudge/auto-peek and peeks next ayah first word correctly", () => {
@@ -236,7 +236,7 @@ describe("tasmee-defensive-tracker", () => {
 
     let snap = tracker.pushChunk(mkChunk([3, 31, 4, 32, 5, 33, 1]));
     assert.equal(snap.cursorWordIndex, 1);
-    assert.equal(snap.wordStatuses["1:1:1"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
 
     // Partial replay of word 1 (still arriving): must wait, never error.
     snap = tracker.pushChunk(mkChunk([3, 31, 4, 32, 5, 33, 1, 3, 31], false));
@@ -249,9 +249,9 @@ describe("tasmee-defensive-tracker", () => {
       mkChunk([3, 31, 4, 32, 5, 33, 1, 3, 31, 4, 32, 5, 33, 1, 5, 32, 6, 1, 7, 33, 8, 1]),
     );
     assert.equal(snap.cursorWordIndex, 3);
-    assert.equal(snap.wordStatuses["1:1:1"], "correct");
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
-    assert.equal(snap.wordStatuses["1:1:3"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.attemptsOnCurrentWord, 0);
   });
@@ -304,7 +304,7 @@ describe("tasmee-defensive-tracker", () => {
       mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 6, 31, 1, 5, 33, 1, 6, 31, 1, 7, 32, 1]),
     );
     assert.equal(snap.cursorWordIndex, 5);
-    assert.equal(snap.wordStatuses["1:2:3"], "correct");
+    assert.equal(snap.wordStatuses["1:2:3"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
   });
 
@@ -360,8 +360,8 @@ describe("tasmee-defensive-tracker", () => {
       mkChunk([11, 32, 12, 1, 13, 33, 14, 1]),
     );
     assert.equal(snap.cursorWordIndex, 6);
-    assert.equal(snap.wordStatuses["1:3:1"], "correct");
-    assert.equal(snap.wordStatuses["1:3:2"], "correct");
+    assert.equal(snap.wordStatuses["1:3:1"], "located");
+    assert.equal(snap.wordStatuses["1:3:2"], "located");
     assert.equal(snap.wordStatuses["1:1:1"], "hidden");
     assert.equal(snap.wordStatuses["1:2:1"], "hidden");
     assert.equal(snap.accuracy.errorCount, 0);
@@ -418,7 +418,7 @@ describe("tasmee-defensive-tracker", () => {
     });
     let freeSnap = freeTracker.pushChunk(mkChunk([5, 33, 1]));
     assert.equal(freeSnap.cursorWordIndex, 3);
-    assert.equal(freeSnap.wordStatuses["1:2:1"], "correct");
+    assert.equal(freeSnap.wordStatuses["1:2:1"], "located");
     assert.equal(freeSnap.wordStatuses["1:1:1"], "hidden");
 
     freeSnap = freeTracker.pushChunk(mkChunk([5, 33, 1, 3, 31, 1], false));
@@ -474,15 +474,15 @@ describe("tasmee-defensive-tracker", () => {
     let snap = tracker.pushChunk(mkChunk([7, 33, 8, 1, 9, 31, 10, 1]));
     assert.equal(snap.cursorWordIndex, 4);
     assert.equal(snap.isComplete, false);
-    assert.equal(snap.wordStatuses["1:2:2"], "correct");
+    assert.equal(snap.wordStatuses["1:2:2"], "located");
 
     // Switch verses: recite ayah 1 — tracker re-locks and continues.
     snap = tracker.pushChunk(
       mkChunk([7, 33, 8, 1, 9, 31, 10, 1, 3, 31, 4, 1, 5, 32, 6, 1]),
     );
     assert.equal(snap.isComplete, false);
-    assert.equal(snap.wordStatuses["1:1:1"], "correct");
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
   });
 
@@ -522,11 +522,11 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(snap.cursorWordIndex, 6);
     assert.equal(snap.isBacktracking, false);
-    assert.equal(snap.wordStatuses["1:1:6"], "correct");
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
-    assert.equal(snap.wordStatuses["1:1:3"], "correct");
-    assert.equal(snap.wordStatuses["1:1:4"], "correct");
-    assert.equal(snap.wordStatuses["1:1:5"], "correct");
+    assert.equal(snap.wordStatuses["1:1:6"], "located");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
+    assert.equal(snap.wordStatuses["1:1:5"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.skippedCount, 0);
   });
@@ -563,11 +563,11 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(snap.cursorWordIndex, 3);
     assert.equal(snap.isBacktracking, true);
-    assert.equal(snap.lastEvent?.kind, "correct");
+    assert.equal(snap.lastEvent?.kind, "position_matched");
     assert.equal(snap.lastEvent?.wordKey, "1:1:3");
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
-    assert.equal(snap.wordStatuses["1:1:3"], "correct");
-    assert.equal(snap.wordStatuses["1:1:4"], "correct");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.skippedCount, 0);
   });
@@ -613,9 +613,9 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.accuracy.skippedCount, 0);
     assert.equal(snap.attemptsOnCurrentWord, 0);
     assert.equal(snap.isBacktracking, false);
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
-    assert.equal(snap.wordStatuses["1:1:3"], "correct");
-    assert.equal(snap.wordStatuses["1:1:5"], "correct");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.wordStatuses["1:1:5"], "located");
   });
 
   it("consumes fluent repeat of previous ayah final word before continuing into next ayah", () => {
@@ -636,9 +636,9 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.attemptsOnCurrentWord, 0);
     assert.equal(snap.isBacktracking, false);
     assert.notEqual(snap.lastEvent?.kind, "backtrack_resync");
-    assert.equal(snap.wordStatuses["1:1:2"], "correct");
-    assert.equal(snap.wordStatuses["1:2:1"], "correct");
-    assert.equal(snap.wordStatuses["1:2:2"], "correct");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
+    assert.equal(snap.wordStatuses["1:2:1"], "located");
+    assert.equal(snap.wordStatuses["1:2:2"], "located");
   });
 
   it("consumes fluent repeat of last two words before continuing", () => {
@@ -668,8 +668,8 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.accuracy.skippedCount, 0);
     assert.equal(snap.attemptsOnCurrentWord, 0);
     assert.equal(snap.isBacktracking, false);
-    assert.equal(snap.wordStatuses["1:1:4"], "correct");
-    assert.equal(snap.wordStatuses["1:1:5"], "correct");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
+    assert.equal(snap.wordStatuses["1:1:5"], "located");
   });
 
   it("recovers cursor forward after repeating earlier words", () => {
@@ -709,9 +709,9 @@ describe("tasmee-defensive-tracker", () => {
     );
 
     assert.equal(snap.cursorWordIndex, 7);
-    assert.equal(snap.wordStatuses["1:1:5"], "correct");
-    assert.equal(snap.wordStatuses["1:1:6"], "correct");
-    assert.equal(snap.wordStatuses["1:1:7"], "correct");
+    assert.equal(snap.wordStatuses["1:1:5"], "located");
+    assert.equal(snap.wordStatuses["1:1:6"], "located");
+    assert.equal(snap.wordStatuses["1:1:7"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.skippedCount, 0);
     assert.equal(snap.attemptsOnCurrentWord, 0);
@@ -756,7 +756,7 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(snap2.isBacktracking, true);
     assert.equal(snap2.cursorWordIndex, 5);
-    assert.equal(snap2.lastEvent?.kind, "correct");
+    assert.equal(snap2.lastEvent?.kind, "position_matched");
     assert.equal(snap2.lastEvent?.wordKey, "1:1:5");
   });
 
@@ -803,9 +803,9 @@ describe("tasmee-defensive-tracker", () => {
       mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 11, 32, 12, 1], true),
     );
     assert.equal(snap.cursorWordIndex, 9);
-    assert.equal(snap.wordStatuses["1:3:1"], "correct");
-    assert.equal(snap.wordStatuses["1:3:2"], "correct");
-    assert.equal(snap.wordStatuses["1:3:3"], "correct");
+    assert.equal(snap.wordStatuses["1:3:1"], "located");
+    assert.equal(snap.wordStatuses["1:3:2"], "located");
+    assert.equal(snap.wordStatuses["1:3:3"], "located");
     assert.equal(snap.wordStatuses["1:1:1"], "hidden");
     assert.equal(snap.wordStatuses["1:2:1"], "hidden");
     assert.equal(snap.accuracy.errorCount, 0);
@@ -854,8 +854,8 @@ describe("tasmee-defensive-tracker", () => {
       mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 13, 33, 14, 1], true),
     );
     assert.equal(snap.cursorWordIndex, 8);
-    assert.equal(snap.wordStatuses["1:2:1"], "correct");
-    assert.equal(snap.wordStatuses["1:2:4"], "correct");
+    assert.equal(snap.wordStatuses["1:2:1"], "located");
+    assert.equal(snap.wordStatuses["1:2:4"], "located");
     assert.equal(snap.wordStatuses["1:1:1"], "hidden");
     assert.equal(snap.accuracy.errorCount, 0);
   });
@@ -940,15 +940,15 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.words.length, 5);
     assert.equal(snap.wordStatuses["1:1:4"], "hidden");
     assert.equal(snap.wordStatuses["1:1:5"], "hidden");
-    assert.equal(snap.wordStatuses["1:1:1"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
 
     snap = tracker.pushChunk(
       mkChunk([3, 31, 4, 1, 5, 32, 6, 1, 7, 33, 8, 1, 9, 31, 10, 1, 11, 32, 12, 1]),
     );
     assert.equal(snap.cursorWordIndex, 5);
-    assert.equal(snap.wordStatuses["1:1:3"], "correct");
-    assert.equal(snap.wordStatuses["1:1:4"], "correct");
-    assert.equal(snap.wordStatuses["1:1:5"], "correct");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
+    assert.equal(snap.wordStatuses["1:1:5"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
   });
 });

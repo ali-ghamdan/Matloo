@@ -157,12 +157,12 @@ describe("tasmee-integration", () => {
     );
     assert.equal(trackerSnap.isBacktracking, false);
     assert.equal(trackerSnap.cursorWordIndex, 4);
-    assert.equal(trackerSnap.wordStatuses["1:1:4"], "correct");
+    assert.equal(trackerSnap.wordStatuses["1:1:4"], "located");
     assert.equal(trackerSnap.accuracy.errorCount, 0);
-    assert.equal(tracker.getStateMachine().getWordRecord("1:1:2")?.status, "correct");
+    assert.equal(tracker.getStateMachine().getWordRecord("1:1:2")?.status, "located");
   });
 
-  it("lookahead smart skip marks the omitted word skipped without cascading errors", () => {
+  it("lookahead resynchronizes position without judging the omitted word", () => {
     const tracker = new TasmeeDefensiveTracker(
       singleAyahSlice([
         [3, 31, 4],
@@ -177,19 +177,19 @@ describe("tasmee-integration", () => {
     );
 
     assert.equal(snap.cursorWordIndex, 4);
-    assert.equal(snap.wordStatuses["1:1:1"], "correct");
-    assert.equal(snap.wordStatuses["1:1:2"], "skipped");
-    assert.equal(snap.wordStatuses["1:1:3"], "correct");
-    assert.equal(snap.wordStatuses["1:1:4"], "correct");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
+    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
-    assert.equal(snap.accuracy.skippedCount, 1);
+    assert.equal(snap.accuracy.skippedCount, 0);
     assert.equal(
       tracker.getStateMachine().getWordRecord("1:1:2")?.status,
-      "skipped",
+      "hidden",
     );
   });
 
-  it("holdOnMistake retries to self_corrected, then 3 wrong attempts force error advance", () => {
+  it("holds uncertain alignment briefly, then advances without creating pronunciation errors", () => {
     const tracker = new TasmeeDefensiveTracker(
       singleAyahSlice([
         [3, 31, 4],
@@ -202,37 +202,37 @@ describe("tasmee-integration", () => {
     let snap = tracker.pushChunk(mkChunk(wrong));
     assert.equal(snap.cursorWordIndex, 0);
     assert.equal(snap.attemptsOnCurrentWord, 1);
-    assert.equal(snap.lastEvent?.kind, "wrong_retry");
+    assert.equal(snap.lastEvent?.kind, "alignment_wait");
 
     snap = tracker.pushChunk(mkChunk([...wrong, 3, 31, 4, 1]));
     assert.equal(snap.cursorWordIndex, 1);
-    assert.equal(snap.wordStatuses["1:1:1"], "self_corrected");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
     assert.equal(snap.attemptsOnCurrentWord, 0);
 
     const streamAfterWord1 = [...wrong, 3, 31, 4, 1];
     snap = tracker.pushChunk(mkChunk([...streamAfterWord1, ...wrong]));
     assert.equal(snap.cursorWordIndex, 1);
     assert.equal(snap.attemptsOnCurrentWord, 1);
-    assert.equal(snap.lastEvent?.kind, "wrong_retry");
+    assert.equal(snap.lastEvent?.kind, "alignment_wait");
 
     snap = tracker.pushChunk(
       mkChunk([...streamAfterWord1, ...wrong, ...wrong]),
     );
     assert.equal(snap.cursorWordIndex, 1);
     assert.equal(snap.attemptsOnCurrentWord, 2);
-    assert.equal(snap.lastEvent?.kind, "wrong_retry");
+    assert.equal(snap.lastEvent?.kind, "alignment_wait");
 
     snap = tracker.pushChunk(
       mkChunk([...streamAfterWord1, ...wrong, ...wrong, ...wrong]),
     );
     assert.equal(snap.cursorWordIndex, 2);
-    assert.equal(snap.wordStatuses["1:1:2"], "error");
-    assert.equal(snap.lastEvent?.kind, "wrong_skip");
-    assert.equal(snap.accuracy.errorCount, 1);
-    assert.equal(snap.accuracy.selfCorrectedCount, 1);
+    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.lastEvent?.kind, "position_advanced");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.accuracy.selfCorrectedCount, 0);
   });
 
-  it("peekNextAyahFirstWord targets next ayah, peek earns 0.5 credit, dismissMistake recalculates", () => {
+  it("peekNextAyahFirstWord is a navigation aid and does not affect accuracy", () => {
     const tracker = new TasmeeDefensiveTracker(
       buildSlice([
         { surah: 1, ayah: 1, tokenIds: [3, 31, 4] },
@@ -257,8 +257,8 @@ describe("tasmee-integration", () => {
     const before = computeFairAccuracy(sm.getSnapshot().words);
     assert.equal(before.peekedCount, 1);
     assert.equal(before.errorCount, 1);
-    assert.equal(before.evaluatedWords, 3);
-    // Weighted: 1.0 (correct) + 0.0 (error) + 0.5 (peeked) = 1.5 / 3 = 50%
+    assert.equal(before.evaluatedWords, 2);
+    // Only explicit judgements count: 1.0 (correct) + 0.0 (error) = 1 / 2
     assert.equal(before.accuracyPercent, 50);
 
     sm.dismissMistake("1:1:2");
@@ -267,12 +267,12 @@ describe("tasmee-integration", () => {
     const after = computeFairAccuracy(sm.getSnapshot().words);
     assert.equal(after.errorCount, 0);
     assert.equal(after.correctCount, 2);
-    // Weighted: 1.0 + 1.0 + 0.5 = 2.5 / 3 = 83%
-    assert.equal(after.accuracyPercent, 83);
+    // Peeked navigation state is excluded: 1.0 + 1.0 = 2 / 2
+    assert.equal(after.accuracyPercent, 100);
     assert.ok(after.accuracyPercent > before.accuracyPercent);
   });
 
-  it("Hafs lisp exemption filters flags and low-SNR downgrades red errors to uncertain warning", () => {
+  it("Hafs lisp exemption filters post-take flags while low-SNR live chunks remain unjudged", () => {
     const slice = buildSlice([{ surah: 2, ayah: 2, tokenIds: [11, 31, 3] }]);
     const makeFlag = (
       ruleClass: string,
@@ -335,8 +335,7 @@ describe("tasmee-integration", () => {
     assert.equal(uncertain.isUncertain, true);
     assert.equal(uncertain.snrDb, 3.2);
 
-    // End-to-end downgrade: defensive tracker converts the failed word to a
-    // low-SNR uncertain warning instead of a red error.
+    // Streaming position tracking does not turn low-SNR chunks into judgements.
     const vad = new TasmeeVadGate({ calibrationMs: 100 });
     for (let i = 0; i < 5; i += 1) {
       vad.processFrame(makeToneFrame(320, 0.08, 180));
@@ -348,19 +347,15 @@ describe("tasmee-integration", () => {
     }
     const tracker = new TasmeeDefensiveTracker(
       buildSlice([{ surah: 2, ayah: 2, tokenIds: [3, 31, 4] }]),
-      {
-        holdOnMistake: false,
-        evaluateWindowSnr: (startMs, endMs) =>
-          vad.evaluateWindowSnr(startMs, endMs),
-      },
+      { holdOnMistake: false },
     );
     const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1]));
-    assert.equal(snap.wordStatuses["2:2:1"], "warning");
+    assert.equal(snap.wordStatuses["2:2:1"], "hidden");
     const record = snap.words[0];
-    assert.equal(record?.isUncertain, true);
-    assert.equal(record?.ruleClass, "low_snr_uncertain");
+    assert.equal(record?.isUncertain, undefined);
+    assert.equal(record?.ruleClass, undefined);
     assert.equal(snap.accuracy.errorCount, 0);
-    assert.equal(snap.accuracy.uncertainCount, 1);
-    assert.equal(snap.lastEvent?.kind, "warning");
+    assert.equal(snap.accuracy.uncertainCount, 0);
+    assert.equal(snap.lastEvent?.kind, "position_advanced");
   });
 });

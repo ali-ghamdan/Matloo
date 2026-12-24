@@ -1,4 +1,8 @@
-import type { TajweedReference } from "@quran-lab/tajweedformer";
+import type {
+  TajweedReference,
+  TajweedReferenceUnitFlags,
+  TajweedReferenceWord,
+} from "@quran-lab/tajweedformer";
 import { SURAHS } from "../data/quran-metadata.ts";
 
 function isTauriEnv(): boolean {
@@ -41,6 +45,15 @@ export interface ReferenceUnit {
   readonly ayah: number;
   /** True when the next unit belongs to a different word or this is the final unit. */
   readonly isWordEnd: boolean;
+  /** Reference-pack attributes; present when loaded from SDK 4.1+. */
+  readonly tajweedFlags?: TajweedReferenceUnitFlags;
+  readonly isGeminate?: boolean;
+  readonly isQalqalahSite?: boolean;
+  readonly madd?: {
+    readonly maddClass: string;
+    readonly scoring: readonly number[];
+    readonly aaredAtStop?: boolean;
+  };
 }
 
 export interface ReferenceWord {
@@ -202,7 +215,10 @@ export async function loadTasmeeReferenceSlice(
   const allWords: ReferenceWord[] = [];
 
   for (const { surah, ayah } of ayahs) {
-    const payload = await reference.units(surah, ayah);
+    const [payload, tajweedWords] = await Promise.all([
+      reference.units(surah, ayah),
+      reference.words(surah, ayah),
+    ]);
     const { units, words } = buildAyahReferenceEntries(
       surah,
       ayah,
@@ -211,7 +227,37 @@ export async function loadTasmeeReferenceSlice(
       allWords.length,
       allUnits.length,
     );
-    allUnits.push(...units);
+    const referenceWordByIndex = new Map<number, TajweedReferenceWord>(
+      tajweedWords.map((word) => [word.index, word]),
+    );
+    const unitOffsetByWord = new Map<number, number>();
+    const enrichedUnits = units.map((unit) => {
+      const localWordIndex = unit.ayahWordNumber - 1;
+      const referenceWord = referenceWordByIndex.get(localWordIndex);
+      const offset = unitOffsetByWord.get(localWordIndex) ?? 0;
+      unitOffsetByWord.set(localWordIndex, offset + 1);
+      const flags = referenceWord?.flags[offset];
+      const madd = referenceWord?.madd.find((entry) => entry.unit === offset);
+      return {
+        ...unit,
+        ...(flags
+          ? {
+              tajweedFlags: flags,
+              isGeminate: flags.geminate,
+              isQalqalahSite: flags.qalqalahSite,
+            }
+          : {}),
+        ...(madd
+          ? {
+              madd: {
+                maddClass: madd.maddClass,
+                scoring: madd.accepted,
+              },
+            }
+          : {}),
+      };
+    });
+    allUnits.push(...enrichedUnits);
     allWords.push(...words);
   }
 

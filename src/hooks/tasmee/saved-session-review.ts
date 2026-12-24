@@ -43,7 +43,7 @@ export async function loadSavedTasmeeSessionSummary(
     peeksCount: review.session.peeksCount,
     selfCorrectedCount: review.session.selfCorrectedCount,
     skippedCount: review.session.skippedCount,
-    accuracyPercent: review.session.accuracyPercent ?? undefined,
+    accuracyPercent: review.session.accuracyPercent,
     flags: [],
     ayahs: [],
   };

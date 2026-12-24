@@ -570,7 +570,7 @@ test("tokenIndexToCharRange maps token indices to code-point ranges in the QPC w
   assert.equal(tokenIndexToCharRange("", tokens, 0), null);
 });
 
-test("TasmeeStreamTracker 3-state feedback: correct, warning, and 3-attempt wrong hold/skip", () => {
+test("TasmeeStreamTracker follows position without emitting pronunciation judgements", () => {
   const { units, words } = buildAyahReferenceEntries(
     1,
     1,
@@ -622,36 +622,36 @@ test("TasmeeStreamTracker 3-state feedback: correct, warning, and 3-attempt wron
   // Case 1: Correct word 1
   let snap = tracker.pushChunk(mkTokenChunk(true, [3, 31]));
   assert.equal(snap.cursorWordIndex, 1);
-  assert.equal(snap.wordStatuses["1:1:1"], "correct");
-  assert.equal(snap.lastEvent?.kind, "correct");
+  assert.equal(snap.wordStatuses["1:1:1"], "located");
+  assert.equal(snap.lastEvent?.kind, "position_matched");
 
   // Case 2: Warning on word 2 (consonant 5 matches, long vowel 34 -> short vowel 31)
   snap = tracker.pushChunk(mkTokenChunk(true, [3, 31, 5, 31, 1]));
   assert.equal(snap.cursorWordIndex, 2);
-  assert.equal(snap.wordStatuses["1:1:2"], "warning");
-  assert.equal(snap.lastEvent?.kind, "warning");
+  assert.equal(snap.wordStatuses["1:1:2"], "located");
+  assert.equal(snap.lastEvent?.kind, "position_matched");
 
   // Case 3: Wrong word 3 — 2 failed attempts stay stuck on cursor 2
   snap = tracker.pushChunk(mkTokenChunk(true, [3, 31, 5, 31, 1, 20, 32, 1]));
   assert.equal(snap.cursorWordIndex, 2);
   assert.equal(snap.attemptsOnCurrentWord, 1);
-  assert.equal(snap.lastEvent?.kind, "wrong_retry");
+  assert.equal(snap.lastEvent?.kind, "alignment_wait");
 
   snap = tracker.pushChunk(
     mkTokenChunk(true, [3, 31, 5, 31, 1, 20, 32, 1, 21, 33, 1]),
   );
   assert.equal(snap.cursorWordIndex, 2);
   assert.equal(snap.attemptsOnCurrentWord, 2);
-  assert.equal(snap.lastEvent?.kind, "wrong_retry");
+  assert.equal(snap.lastEvent?.kind, "alignment_wait");
 
-  // 3rd failed attempt reveals in error and advances cursor to word 4
+  // After three alignment attempts, the cursor advances without a judgement
   snap = tracker.pushChunk(
     mkTokenChunk(true, [3, 31, 5, 31, 1, 20, 32, 1, 21, 33, 1, 22, 31, 1]),
   );
   assert.equal(snap.cursorWordIndex, 3);
   assert.equal(snap.attemptsOnCurrentWord, 0);
-  assert.equal(snap.wordStatuses["1:1:3"], "error");
-  assert.equal(snap.lastEvent?.kind, "wrong_skip");
+  assert.equal(snap.wordStatuses["1:1:3"], undefined);
+  assert.equal(snap.lastEvent?.kind, "position_advanced");
 });
 
 function buildTestSlice(wordTokenLists: number[][]): TasmeeReferenceSlice {
@@ -754,7 +754,7 @@ test("TasmeeStreamTracker resets attemptsOnCurrentWord to 0 per word after retry
   );
   assert.equal(snap.cursorWordIndex, 1);
   assert.equal(snap.attemptsOnCurrentWord, 0);
-  assert.equal(snap.wordStatuses["1:1:1"], "correct");
+  assert.equal(snap.wordStatuses["1:1:1"], "located");
 
   // Word 2 gets its own full 3 attempts
   snap = tracker.pushChunk(
@@ -798,8 +798,8 @@ test("TasmeeStreamTracker ignores repeated previous word without penalty", () =>
   );
   assert.equal(snap.cursorWordIndex, 2);
   assert.equal(snap.attemptsOnCurrentWord, 0);
-  assert.equal(snap.wordStatuses["1:1:1"], "correct");
-  assert.equal(snap.wordStatuses["1:1:2"], "correct");
+  assert.equal(snap.wordStatuses["1:1:1"], "located");
+  assert.equal(snap.wordStatuses["1:1:2"], "located");
 });
 
 test("highlightUthmanicWordLetters highlights differing grapheme cluster without detaching diacritics", () => {
@@ -1123,39 +1123,21 @@ test("evaluateTakeWithCalibration falls back to options.wordTimings for SNR tagg
   assert.equal(evaluateSnrWindowMap([noisyWindow], undefined).isUncertain, false);
 });
 
-test("resolveRequestedHeads selects core heads by default and all V4 heads with detectTajweed", () => {
-  assert.deepEqual(resolveRequestedHeads(false), [
+test("resolveRequestedHeads requests the documented calibrated-engine heads", () => {
+  const expected = [
     "log_probs",
     "inter1_log_probs",
     "timing_log_probs",
-    "conf",
-  ]);
-  assert.equal(resolveRequestedHeads(false), CORE_TAJWEED_HEADS);
-
-  const all = resolveRequestedHeads(true);
-  assert.equal(all, ALL_TAJWEED_HEADS);
-  assert.equal(all.length, 7);
-  assert.deepEqual([...all], [
-    "log_probs",
-    "inter1_log_probs",
-    "timing_log_probs",
-    "attr_tafkheem",
-    "attr_ghunna",
     "attr_qalqalah",
-    "conf",
-  ]);
-  for (const head of [
-    "id_log_probs",
-    "inter4_log_probs",
-    "attr_face",
-    "boundary",
     "gem",
-  ]) {
-    assert.ok(!all.includes(head), `unexpected pruned head ${head}`);
-  }
+  ];
+  assert.deepEqual([...resolveRequestedHeads(false)], expected);
+  assert.deepEqual([...resolveRequestedHeads(true)], expected);
+  assert.equal(resolveRequestedHeads(false), CORE_TAJWEED_HEADS);
+  assert.equal(resolveRequestedHeads(true), ALL_TAJWEED_HEADS);
 });
 
-test("evaluateTakeWithCalibration reports head diagnostics and opt-in tafkheem/ghunna advisory flags", () => {
+test("evaluateTakeWithCalibration never turns uncalibrated tafkheem/ghunna heads into feedback", () => {
   const classes = 38;
   const frames = 12;
   const { units, words } = buildAyahReferenceEntries(
@@ -1300,19 +1282,8 @@ test("evaluateTakeWithCalibration reports head diagnostics and opt-in tafkheem/g
     }
   }
 
-  const tafkheemFlags = optedIn.flags.filter((f) => f.ruleClass === "tafkheem");
-  assert.equal(tafkheemFlags.length, 1);
-  assert.equal(tafkheemFlags[0].wordKey, "1:1:1");
-  assert.equal(tafkheemFlags[0].severity, "amber");
-  assert.equal(tafkheemFlags[0].status, "experimental");
-  assert.ok((tafkheemFlags[0].score ?? 0) >= 0.85);
-
-  const ghunnaFlags = optedIn.flags.filter((f) => f.ruleClass === "ghunna");
-  assert.equal(ghunnaFlags.length, 1);
-  assert.equal(ghunnaFlags[0].wordKey, "1:1:2");
-  assert.equal(ghunnaFlags[0].severity, "amber");
-  assert.equal(ghunnaFlags[0].status, "experimental");
-  assert.ok((ghunnaFlags[0].score ?? 0) >= 0.85);
+  assert.equal(optedIn.flags.some((f) => f.ruleClass === "tafkheem"), false);
+  assert.equal(optedIn.flags.some((f) => f.ruleClass === "ghunna"), false);
 
   const notOptedIn = evaluateTakeWithCalibration(heads, calibration, slice, {
     contextName: "c16_l64",

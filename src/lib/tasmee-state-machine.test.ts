@@ -100,7 +100,7 @@ describe("tasmee-state-machine", () => {
     assert.equal(sm.getLifecycle(), "idle");
   });
 
-  it("models all 7 WordStatus states and promotes error->correct to self_corrected", () => {
+  it("models WordStatus states and promotes error->correct to self_corrected", () => {
     const sm = new TasmeeStateMachine(makeSlice());
     assert.equal(sm.getWordRecord("1:1:1")?.status, "hidden");
 
@@ -131,8 +131,8 @@ describe("tasmee-state-machine", () => {
     assert.equal(snap.accuracy.uncertainCount, 1);
     assert.equal(snap.accuracy.hiddenCount, 0);
 
-    // Weights: 1.0 + 1.0 + 0.5 + 0 + 0.75 + 0 = 3.25 / 6 = 54.17% -> 54%
-    assert.equal(snap.accuracy.accuracyPercent, 54);
+    // Only explicit evaluation states count: 1.0 + 1.0 + 0.75 + 0 = 2.75 / 4 -> 69%
+    assert.equal(snap.accuracy.accuracyPercent, 69);
   });
 
   it("recalculates accuracy when dismissing a mistake and does not double-penalize", () => {
@@ -161,9 +161,19 @@ describe("tasmee-state-machine", () => {
     assert.equal(sm.getNextAyahFirstWord(5), null);
   });
 
-  it("computes fair accuracy returning 100 when no words are evaluated yet", () => {
+  it("does not derive an accuracy score from location-only progress", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+    sm.markWord("1:1:1", "located");
+    sm.markWord("1:1:2", "located");
+    const summary = sm.getAccuracySummary();
+    assert.equal(summary.accuracyPercent, null);
+    assert.equal(summary.locatedCount, 2);
+    assert.equal(summary.evaluatedWords, 0);
+  });
+
+  it("returns no accuracy score when there are no evaluated words", () => {
     const summary = computeFairAccuracy([]);
-    assert.equal(summary.accuracyPercent, 100);
+    assert.equal(summary.accuracyPercent, null);
     assert.equal(summary.evaluatedWords, 0);
   });
 
