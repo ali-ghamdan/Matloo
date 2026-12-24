@@ -14,6 +14,7 @@ import {
   Minimize2Icon,
   MinusIcon,
   MonitorIcon,
+  MoreVerticalIcon,
   MoonIcon,
   PaletteIcon,
   PanelRightIcon,
@@ -551,7 +552,7 @@ export function Titlebar({
                   onClick={onOpenTajweedSettings}
                   disabled={isTajweedDisabled}
                   aria-label="إدارة أحكام التجويد"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
                 />
               }
             >
@@ -573,7 +574,7 @@ export function Titlebar({
                   aria-label="التظليل الموضوعي للآيات"
                   aria-pressed={isSegmentsEnabled}
                   className={cn(
-                    "h-7 gap-1 px-2 text-xs font-medium text-muted-foreground hover:text-foreground",
+                    "hidden h-7 gap-1 px-2 text-xs font-medium text-muted-foreground hover:text-foreground lg:inline-flex",
                     isSegmentsEnabled &&
                       "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary",
                   )}
@@ -693,7 +694,7 @@ export function Titlebar({
                     ? "حول متلو — يتوفر تحديث جديد"
                     : "حول متلو"
                 }
-                className="relative text-muted-foreground hover:text-foreground"
+                className="relative hidden text-muted-foreground hover:text-foreground lg:inline-flex"
               />
             }
           >
@@ -711,6 +712,87 @@ export function Titlebar({
               : "حول متلو"}
           </TooltipContent>
         </Tooltip>
+
+        <div className="lg:hidden">
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={
+                    hasAvailableUpdate
+                      ? "المزيد — يتوفر تحديث جديد"
+                      : "المزيد"
+                  }
+                  className="relative text-muted-foreground hover:text-foreground"
+                />
+              }
+            >
+              <MoreVerticalIcon aria-hidden="true" className="size-4" />
+              {hasAvailableUpdate && (
+                <span
+                  aria-hidden="true"
+                  className="absolute end-1.5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                />
+              )}
+            </PopoverTrigger>
+            <PopoverContent
+              dir="rtl"
+              align="end"
+              side="bottom"
+              className="flex w-56 flex-col gap-1 p-1.5"
+            >
+              {onOpenTajweedSettings && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onOpenTajweedSettings}
+                  disabled={isTajweedDisabled}
+                  className="h-8 w-full justify-start gap-2 px-2 text-xs"
+                >
+                  <Settings2Icon aria-hidden="true" className="size-3.5" />
+                  <span>إدارة أحكام التجويد</span>
+                </Button>
+              )}
+              {onToggleSegments && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onToggleSegments}
+                  aria-pressed={isSegmentsEnabled}
+                  className={cn(
+                    "h-8 w-full justify-start gap-2 px-2 text-xs",
+                    isSegmentsEnabled && "bg-primary/20 text-primary",
+                  )}
+                >
+                  <LayersIcon aria-hidden="true" className="size-3.5" />
+                  <span>التظليل الموضوعي</span>
+                  <span className="ms-auto text-[0.6875rem] text-muted-foreground">
+                    {isSegmentsEnabled ? "مفعّل" : "متوقف"}
+                  </span>
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onOpenAbout}
+                className="relative h-8 w-full justify-start gap-2 px-2 text-xs"
+              >
+                <InfoIcon aria-hidden="true" className="size-3.5" />
+                <span>
+                  {hasAvailableUpdate
+                    ? "حول متلو (يتوفر تحديث)"
+                    : "حول متلو"}
+                </span>
+              </Button>
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
     </header>
   );
