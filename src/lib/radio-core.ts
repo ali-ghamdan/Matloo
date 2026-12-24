@@ -8,6 +8,58 @@ export interface RadioCandidate {
   readonly segment: ResolvedAyahSegment;
 }
 
+/** Bounded playback history for the Radio MediaSession previous action. */
+export class RadioPlaybackHistory {
+  private entries: RadioCandidate[] = [];
+  private cursor = -1;
+  private readonly maxEntries: number;
+
+  constructor(maxEntries = 30) {
+    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+      throw new RangeError("maxEntries must be a positive integer");
+    }
+    this.maxEntries = maxEntries;
+  }
+
+  push(candidate: RadioCandidate): void {
+    this.entries = this.entries.slice(0, this.cursor + 1);
+    this.entries.push(candidate);
+    if (this.entries.length > this.maxEntries) {
+      const overflow = this.entries.length - this.maxEntries;
+      this.entries.splice(0, overflow);
+    }
+    this.cursor = this.entries.length - 1;
+  }
+
+  select(candidate: RadioCandidate): void {
+    const key = getRadioCandidateKey(candidate);
+    for (let index = this.entries.length - 1; index >= 0; index -= 1) {
+      if (getRadioCandidateKey(this.entries[index]!) === key) {
+        this.cursor = index;
+        return;
+      }
+    }
+    this.push(candidate);
+  }
+
+  getPrevious(): RadioCandidate | null {
+    return this.cursor > 0 ? (this.entries[this.cursor - 1] ?? null) : null;
+  }
+
+  reset(): void {
+    this.entries = [];
+    this.cursor = -1;
+  }
+
+  get length(): number {
+    return this.entries.length;
+  }
+}
+
+function getRadioCandidateKey(candidate: RadioCandidate): string {
+  return `${candidate.recitation.code}:${candidate.surah}:${candidate.segment.segmentIndex}:${candidate.segment.start}:${candidate.segment.end}`;
+}
+
 export interface SegmentTimingBounds {
   readonly startMs: number;
   readonly endMs: number;

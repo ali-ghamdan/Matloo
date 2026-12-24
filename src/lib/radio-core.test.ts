@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   formatRadioMprisTitle,
+  RadioPlaybackHistory,
   pickOfflineRadioCandidate,
   pickOnlineRadioCandidate,
   resolveSegmentTimingBounds,
   stripArabicDiacritics,
 } from "./radio-core.ts";
+import type { RadioCandidate } from "./radio-core.ts";
 import type { RecitationItem } from "./mp3quran.ts";
 import type { ResolvedAyahSegment } from "./quran-segments-core.ts";
 
@@ -111,4 +113,44 @@ test("resolveSegmentTimingBounds computes [startMs, endMs] across segment ayahs"
   );
   assert.deepEqual(bounds, { startMs: 4500, endMs: 14000 });
   assert.equal(resolveSegmentTimingBounds([], 1, 2), null);
+});
+
+test("RadioPlaybackHistory moves backward, branches on a new segment, and stays bounded", () => {
+  const recitation = makeRecitation("history");
+  const first: RadioCandidate = {
+    recitation,
+    surah: 1,
+    segment: makeSegment(1, 1, 4),
+  };
+  const second: RadioCandidate = {
+    recitation,
+    surah: 1,
+    segment: { ...makeSegment(1, 5, 8), segmentIndex: 1 },
+  };
+  const third: RadioCandidate = {
+    recitation,
+    surah: 2,
+    segment: { ...makeSegment(2, 1, 5), segmentIndex: 2 },
+  };
+  const fourth: RadioCandidate = {
+    recitation,
+    surah: 2,
+    segment: { ...makeSegment(2, 6, 10), segmentIndex: 3 },
+  };
+
+  const history = new RadioPlaybackHistory(3);
+  history.push(first);
+  assert.equal(history.getPrevious(), null);
+  history.push(second);
+  history.push(third);
+  assert.equal(history.getPrevious(), second);
+  history.select(second);
+  assert.equal(history.getPrevious(), first);
+  history.push(fourth);
+  assert.equal(history.length, 3);
+  assert.equal(history.getPrevious(), second);
+  history.reset();
+  assert.equal(history.length, 0);
+  assert.equal(history.getPrevious(), null);
+  assert.throws(() => new RadioPlaybackHistory(0), RangeError);
 });

@@ -15,34 +15,22 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 
-data class MediaMetadataState(
-  val title: String = "",
-  val artist: String = "",
-  val album: String = "",
-  val durationMs: Long = 0L,
-) {
-  fun toSystemMetadata(): MediaMetadata {
-    val builder = MediaMetadata.Builder()
-      .putString(MediaMetadata.METADATA_KEY_TITLE, title.ifBlank { "متلو — متلو" })
-      .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-      .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
-    if (durationMs > 0L) {
-      builder.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
-    }
-    return builder.build()
+private fun MediaMetadataState.toSystemMetadata(): MediaMetadata {
+  val builder = MediaMetadata.Builder()
+    .putString(MediaMetadata.METADATA_KEY_TITLE, title.ifBlank { "متلو — متلو" })
+    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+    .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+  coverUrl?.takeIf { it.isNotBlank() }?.let { uri ->
+    builder
+      .putString(MediaMetadata.METADATA_KEY_ART_URI, uri)
+      .putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, uri)
   }
-}
-
-object MediaPlaybackState {
-  @Volatile var isPlaying: Boolean = false
-  @Volatile var metadata: MediaMetadataState = MediaMetadataState()
-  @Volatile var positionMs: Long = 0L
-  @Volatile var listener: ((String) -> Unit)? = null
-
-  fun dispatch(action: String) {
-    listener?.invoke(action)
+  if (durationMs > 0L) {
+    builder.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
   }
+  return builder.build()
 }
 
 class MediaPlaybackService : Service() {
@@ -67,11 +55,21 @@ class MediaPlaybackService : Service() {
     session = MediaSession(this, "Matloo")
     session.setCallback(
       object : MediaSession.Callback() {
-        override fun onPlay() = MediaPlaybackState.dispatch("play")
-        override fun onPause() = MediaPlaybackState.dispatch("pause")
-        override fun onStop() = MediaPlaybackState.dispatch("stop")
-        override fun onSkipToNext() = MediaPlaybackState.dispatch("next")
-        override fun onSkipToPrevious() = MediaPlaybackState.dispatch("previous")
+        override fun onPlay() {
+          dispatchMediaControlAction("play")
+        }
+        override fun onPause() {
+          dispatchMediaControlAction("pause")
+        }
+        override fun onStop() {
+          dispatchMediaControlAction("stop")
+        }
+        override fun onSkipToNext() {
+          dispatchMediaControlAction("next")
+        }
+        override fun onSkipToPrevious() {
+          dispatchMediaControlAction("previous")
+        }
       },
       Handler(Looper.getMainLooper()),
     )
@@ -86,7 +84,7 @@ class MediaPlaybackService : Service() {
       )
       ACTION_CONTROL -> {
         val action = intent.getStringExtra(EXTRA_ACTION) ?: return START_STICKY
-        MediaPlaybackState.dispatch(action)
+        dispatchMediaControlAction(action)
       }
     }
     return START_STICKY
@@ -104,23 +102,29 @@ class MediaPlaybackService : Service() {
     super.onDestroy()
   }
 
+  private fun dispatchMediaControlAction(action: String) {
+    if (!MediaPlaybackState.dispatch(action)) {
+      Log.w("MatlooMediaSession", "Could not dispatch media action: $action")
+    }
+  }
+
   private fun handleState(state: String, positionMs: Long) {
     MediaPlaybackState.positionMs = positionMs
     val metadata = MediaPlaybackState.metadata
-    when (state) {
-      "playing" -> {
+    when (MediaPlaybackStatus.fromWire(state) ?: MediaPlaybackStatus.Stopped) {
+      MediaPlaybackStatus.Playing -> {
         MediaPlaybackState.isPlaying = true
         session.setMetadata(metadata.toSystemMetadata())
         session.setPlaybackState(playbackState(PlaybackState.STATE_PLAYING, positionMs))
         startForegroundCompat(buildNotification("playing"))
       }
-      "paused" -> {
+      MediaPlaybackStatus.Paused -> {
         MediaPlaybackState.isPlaying = false
         session.setMetadata(metadata.toSystemMetadata())
         session.setPlaybackState(playbackState(PlaybackState.STATE_PAUSED, positionMs))
         startForegroundCompat(buildNotification("paused"))
       }
-      else -> stopPlayback()
+      MediaPlaybackStatus.Stopped -> stopPlayback()
     }
   }
 

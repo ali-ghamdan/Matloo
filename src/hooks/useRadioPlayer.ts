@@ -40,12 +40,18 @@ import {
   type TimingLevel,
 } from "@/lib/mp3quran";
 import { supportsNativeAudioStream } from "@/lib/platform";
+import {
+  MEDIA_CONTROL_EVENT,
+  dispatchMediaControlAction,
+  shouldHandleMediaControlAction,
+} from "@/lib/media-controls";
 import { mapHafsAyahToRiwayah } from "@/lib/qiraat-map";
 import { getAyahTexts } from "@/lib/quran-search";
 import { getSurahSegments } from "@/lib/quran-segments";
 import type { ResolvedAyahSegment } from "@/lib/quran-segments-core";
 import {
   formatRadioMprisTitle,
+  RadioPlaybackHistory,
   pickOfflineRadioCandidate,
   pickOnlineRadioCandidate,
   resolveSegmentTimingBounds,
@@ -183,6 +189,8 @@ export function useRadioPlayer(options: {
   const lastAyahSeenRef = useRef<number>(0);
   const lastJumpedDisplayRef = useRef<string>("");
   const advancingRef = useRef<boolean>(false);
+  const historyRef = useRef(new RadioPlaybackHistory());
+  const positionMsRef = useRef(0);
 
   useEffect(() => {
     statusRef.current = status;
@@ -208,6 +216,8 @@ export function useRadioPlayer(options: {
   const stopInternal = useCallback((clearErr = false) => {
     sessionGenRef.current += 1;
     advancingRef.current = false;
+    historyRef.current.reset();
+    positionMsRef.current = 0;
     isStreamModeRef.current = false;
     endMsRef.current = 0;
     trackRef.current = null;
@@ -219,7 +229,9 @@ export function useRadioPlayer(options: {
       void audioStreamStop().catch(() => {});
     }
     if (isTauri()) {
-      void audioUpdateMediaPlayback("stopped", null).catch(() => {});
+      void audioUpdateMediaPlayback("stopped", null).catch((error: unknown) => {
+        console.error("Failed to stop native radio media session", error);
+      });
     }
 
     const audio = audioRef.current;
@@ -234,6 +246,7 @@ export function useRadioPlayer(options: {
       navigator.mediaSession.metadata = null;
     }
 
+    statusRef.current = "off";
     setStatus("off");
     setCurrentRecitation(null);
     setCurrentSegment(null);
@@ -255,11 +268,14 @@ export function useRadioPlayer(options: {
     [stopInternal],
   );
 
-  const playNextRandomSegmentRef = useRef<() => Promise<void>>(async () => {});
+  const playNextRandomSegmentRef = useRef<
+    (requestedCandidate?: RadioCandidate) => Promise<void>
+  >(async () => {});
 
-  const playNextRandomSegment = useCallback(async () => {
+  const playNextRandomSegment = useCallback(async (requestedCandidate?: RadioCandidate) => {
     const gen = ++sessionGenRef.current;
     advancingRef.current = false;
+    statusRef.current = "loading";
     setStatus("loading");
     setErrorMessage(null);
     setActiveMatch(null);
@@ -275,7 +291,7 @@ export function useRadioPlayer(options: {
     try {
       const isOnline =
         typeof navigator === "undefined" ? true : navigator.onLine;
-      let candidate: RadioCandidate | null = null;
+      let candidate: RadioCandidate | null = requestedCandidate ?? null;
       let localUrl: string | null = null;
 
       const pickFromOffline = async (): Promise<{
@@ -325,7 +341,7 @@ export function useRadioPlayer(options: {
         return { picked, url: resolved };
       };
 
-      if (isOnline) {
+      if (!candidate && isOnline) {
         try {
           const cachedList = await audioListRecitations();
           if (sessionGenRef.current !== gen) return;
@@ -393,6 +409,7 @@ export function useRadioPlayer(options: {
       if (!bounds) {
         throw new Error("تعذر تحديد نطاق التوقيت لهذا المقطع.");
       }
+      positionMsRef.current = bounds.startMs;
 
       let chosenLevel: TimingLevel = "ayah";
       let detailEntries: SurahTimingsTrack["detailEntries"] = ayahTimings;
@@ -485,7 +502,9 @@ export function useRadioPlayer(options: {
           album: "إذاعة متلو ٢٤/٧",
           coverUrl: rec.reciterImageUrl,
           durationMs: segmentDurationMs,
-        }).catch(() => {});
+        }).catch((error: unknown) => {
+          console.error("Failed to update native radio media metadata", error);
+        });
       }
 
       if (localUrl !== null || !supportsNativeAudioStream()) {
@@ -503,6 +522,7 @@ export function useRadioPlayer(options: {
         if (sessionGenRef.current !== gen) return;
         await audio.play();
         if (sessionGenRef.current !== gen) return;
+        statusRef.current = "playing";
         setStatus("playing");
       } else {
         const streamUrl = buildOnlineStreamMp3Url(rec, surah);
@@ -516,6 +536,7 @@ export function useRadioPlayer(options: {
           durationMs: bounds.endMs,
         });
       }
+      historyRef.current.select(candidate);
     } catch (err) {
       if (sessionGenRef.current !== gen) return;
       failToOff(
@@ -527,6 +548,13 @@ export function useRadioPlayer(options: {
   useEffect(() => {
     playNextRandomSegmentRef.current = playNextRandomSegment;
   }, [playNextRandomSegment]);
+
+  const playPreviousRandomSegment = useCallback(() => {
+    const previous = historyRef.current.getPrevious();
+    if (previous) {
+      void playNextRandomSegmentRef.current(previous);
+    }
+  }, []);
 
   const toggle = useCallback(() => {
     if (statusRef.current === "loading") {
@@ -547,6 +575,7 @@ export function useRadioPlayer(options: {
     } else {
       audioRef.current?.pause();
     }
+    statusRef.current = "paused";
     setStatus("paused");
   }, []);
 
@@ -555,6 +584,7 @@ export function useRadioPlayer(options: {
     if (isStreamModeRef.current) {
       try {
         await audioStreamResume();
+        statusRef.current = "playing";
         setStatus("playing");
       } catch (err) {
         failToOff(
@@ -570,6 +600,7 @@ export function useRadioPlayer(options: {
     }
     try {
       await audio.play();
+      statusRef.current = "playing";
       setStatus("playing");
     } catch (err) {
       failToOff(
@@ -584,6 +615,7 @@ export function useRadioPlayer(options: {
 
   const processPositionMs = useCallback((timeMs: number) => {
     if (statusRef.current !== "playing") return;
+    positionMsRef.current = timeMs;
     const endMs = endMsRef.current;
     if (endMs > 0 && timeMs >= endMs) {
       if (!advancingRef.current) {
@@ -680,6 +712,7 @@ export function useRadioPlayer(options: {
       if (!isStreamModeRef.current || statusRef.current === "off") return;
       switch (event.payload.state) {
         case "playing":
+          statusRef.current = "playing";
           setStatus("playing");
           break;
         case "ended":
@@ -701,35 +734,37 @@ export function useRadioPlayer(options: {
       })
       .catch(() => {});
 
-    // MPRIS controls: only play / pause / toggle / stop (ignore next / previous).
-    listen<{ action: string }>("audio-media-control", (event) => {
-      if (statusRef.current === "off") return;
-      switch (event.payload.action) {
-        case "play":
-          void resume();
-          break;
-        case "pause":
-          pause();
-          break;
-        case "toggle":
+    listen<{ action: string }>(MEDIA_CONTROL_EVENT, (event) => {
+      const currentStatus = statusRef.current;
+      if (!shouldHandleMediaControlAction(currentStatus, event.payload.action)) {
+        return;
+      }
+      if (currentStatus === "loading") {
+        stop();
+        return;
+      }
+      dispatchMediaControlAction(event.payload.action, {
+        play: () => void resume(),
+        pause,
+        toggle: () => {
           if (statusRef.current === "playing") {
             pause();
           } else if (statusRef.current === "paused") {
             void resume();
           }
-          break;
-        case "stop":
-          stop();
-          break;
-        default:
-          break;
-      }
+        },
+        stop,
+        next: () => void playNextRandomSegmentRef.current(),
+        previous: playPreviousRandomSegment,
+      });
     })
       .then((fn) => {
         if (disposed) fn();
         else unlistenMedia = fn;
       })
-      .catch(() => {});
+      .catch((error: unknown) => {
+        console.error("Failed to register native radio media controls", error);
+      });
 
     return () => {
       disposed = true;
@@ -737,17 +772,19 @@ export function useRadioPlayer(options: {
       unlistenState?.();
       unlistenMedia?.();
     };
-  }, [failToOff, pause, processPositionMs, resume, stop]);
+  }, [failToOff, pause, playPreviousRandomSegment, processPositionMs, resume, stop]);
 
   useEffect(() => {
-    if (!isTauri() || status === "off") return;
+    if (!isTauri() || status === "off" || status === "loading") return;
     const state =
       status === "playing"
         ? "playing"
         : status === "paused"
           ? "paused"
           : "stopped";
-    void audioUpdateMediaPlayback(state, null).catch(() => {});
+    void audioUpdateMediaPlayback(state, positionMsRef.current).catch((error: unknown) => {
+      console.error("Failed to update native radio playback state", error);
+    });
   }, [status]);
 
   useEffect(() => {

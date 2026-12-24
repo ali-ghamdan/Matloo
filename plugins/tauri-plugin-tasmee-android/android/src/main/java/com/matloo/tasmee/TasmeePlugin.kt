@@ -117,13 +117,22 @@ class ImageExportArgs {
 class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
   private val engine = TasmeeEngine(activity.applicationContext)
   private val scope = CoroutineScope(Dispatchers.IO)
+  private val mediaControlListener: (String) -> Unit = { action ->
+    val payload = JSObject()
+    payload.put("action", action)
+    trigger("audio-media-control", payload)
+  }
 
   init {
-    MediaPlaybackState.listener = { action ->
-      val payload = JSObject()
-      payload.put("action", action)
-      trigger("audio-media-control", payload)
+    MediaPlaybackState.listener = mediaControlListener
+  }
+
+  @Deprecated("Tauri's Plugin API exposes this legacy lifecycle callback")
+  override fun onDestroy() {
+    if (MediaPlaybackState.listener === mediaControlListener) {
+      MediaPlaybackState.listener = null
     }
+    super.onDestroy()
   }
 
   @Command
@@ -274,6 +283,7 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
           title = args.title ?: "",
           artist = args.artist ?: "",
           album = args.album ?: "",
+          coverUrl = args.coverUrl,
           durationMs = args.durationMs ?: 0L,
         ),
       )

@@ -7,6 +7,7 @@ mod audio_stream;
 mod commands;
 mod db;
 mod error;
+mod media_controls_contract;
 #[cfg(desktop)]
 mod media_controls;
 #[cfg(mobile)]
@@ -114,7 +115,7 @@ pub fn run() {
             #[cfg(mobile)]
             {
                 let media_state = app.state::<media_controls::MediaControlsState>();
-                media_controls::register_app_handle(&media_state, app.handle().clone());
+                media_controls::register_app_handle(&media_state, app.handle().clone())?;
                 if let Some(cfg) = app.config().app.windows.first() {
                     tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?.build()?;
                 }
@@ -183,7 +184,7 @@ pub fn run() {
                     }
 
                     let media_state = app.state::<media_controls::MediaControlsState>();
-                    media_controls::register_app_handle(&media_state, app.handle().clone());
+                    media_controls::register_app_handle(&media_state, app.handle().clone())?;
                 }
             }
 

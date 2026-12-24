@@ -1540,8 +1540,12 @@ function App() {
             isDownloadingSurah: audioPlayer.isDownloadingSurah,
             hasOfflineDownloadTarget: audioPlayer.offlineDownloadTarget !== null,
             onDownloadCurrentSurah: () => void audioPlayer.downloadCurrentSurah(),
-            onStartPlayback: (nextRange) =>
-              void audioPlayer.startPlayback(nextRange),
+            onStartPlayback: (nextRange) => {
+              if (radioPlayer.isActive) {
+                radioPlayer.stop();
+              }
+              void audioPlayer.startPlayback(nextRange);
+            },
             onPause: audioPlayer.pause,
             onResume: () => void audioPlayer.resume(),
             onStop: audioPlayer.stop,
@@ -1687,7 +1691,7 @@ function App() {
             }
             onStartOrApply={(nextRange) => {
               if (radioPlayer.isActive) {
-                radioPlayer.toggle();
+                radioPlayer.stop();
               }
               void audioPlayer.startPlayback(nextRange);
             }}
