@@ -4,6 +4,7 @@ import type {
   TajweedReferenceWord,
 } from "@quran-lab/tajweedformer";
 import { SURAHS } from "../data/quran-metadata.ts";
+import { nativeTajweedReferenceAyahPrefixes } from "./ipc.ts";
 
 function isTauriEnv(): boolean {
   return (
@@ -290,7 +291,6 @@ export function loadAllAyahStartPrefixes(
       const prefixes: AyahStartPrefix[] = [];
       if (isTauriEnv()) {
         try {
-          const { nativeTajweedReferenceAyahPrefixes } = await import("./ipc.ts");
           const records = await nativeTajweedReferenceAyahPrefixes();
           for (const rec of records) {
             const { words } = buildAyahReferenceEntries(

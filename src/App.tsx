@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { XIcon } from "lucide-react";
 import type { InstalledMushafOption } from "@/components/chrome/Titlebar";
@@ -6,8 +6,6 @@ import { AppTopChrome } from "@/components/app/AppTopChrome";
 import { AppBottomHuds } from "@/components/app/AppBottomHuds";
 import { NowPlayingPill } from "@/components/audio/NowPlayingPill";
 import { MobileAudioSheet } from "@/components/audio/MobileAudioSheet";
-import { ReciterPickerDialog } from "@/components/audio/ReciterPickerDialog";
-import { CopyAsImageDialog } from "@/components/mushaf/CopyAsImageDialog";
 import { MobileMushafView } from "@/components/mushaf/MobileMushafView";
 import { MobileVerseSheet } from "@/components/mushaf/MobileVerseSheet";
 import { MobileBookmarksDialog } from "@/components/sidebar/MobileBookmarksDialog";
@@ -20,25 +18,17 @@ import {
 import { MushafSpreadView } from "@/components/mushaf/MushafSpreadView";
 import { SegmentsLegendBar } from "@/components/mushaf/SegmentsLegendBar";
 import { TajweedSettingsDialog } from "@/components/mushaf/TajweedSettingsDialog";
-import {
-  QiraatInspectorDialog,
-  type QiraatInspectorAyahTarget,
-} from "@/components/mushaf/QiraatInspectorDialog";
+import type { QiraatInspectorAyahTarget } from "@/components/mushaf/QiraatInspectorDialog";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import {
   FloatingSidebar,
   type SidebarTab,
 } from "@/components/sidebar/FloatingSidebar";
-import { ResourcesDialog, type ResourceTab } from "@/components/resources/ResourcesDialog";
-import { TafsirDialog, type TafsirAyahTarget } from "@/components/tafsir/TafsirDialog";
-import { AboutDialog } from "@/components/updater/AboutDialog";
-import { BackupRestoreDialog } from "@/components/settings/BackupRestoreDialog";
+import type { ResourceTab } from "@/components/resources/ResourcesDialog";
+import type { TafsirAyahTarget } from "@/components/tafsir/TafsirDialog";
 import { TasmeeHudBar } from "@/components/tasmee/TasmeeHudBar";
 import { MobileTasmeeBar } from "@/components/tasmee/MobileTasmeeBar";
 import { MobileTasmeeStartSheet } from "@/components/tasmee/MobileTasmeeStartSheet";
-import { TasmeeModelDialog } from "@/components/tasmee/TasmeeModelDialog";
-import { TasmeeSetupDialog } from "@/components/tasmee/TasmeeSetupDialog";
-import { TasmeeReviewSidebar } from "@/components/tasmee/TasmeeReviewSidebar";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -108,6 +98,58 @@ import {
   EMPTY_REVEALED_WORD_SET,
   writeTextToClipboard,
 } from "@/lib/app-shell";
+
+
+const ReciterPickerDialog = lazy(() =>
+  import("@/components/audio/ReciterPickerDialog").then((m) => ({
+    default: m.ReciterPickerDialog,
+  })),
+);
+const CopyAsImageDialog = lazy(() =>
+  import("@/components/mushaf/CopyAsImageDialog").then((m) => ({
+    default: m.CopyAsImageDialog,
+  })),
+);
+const QiraatInspectorDialog = lazy(() =>
+  import("@/components/mushaf/QiraatInspectorDialog").then((m) => ({
+    default: m.QiraatInspectorDialog,
+  })),
+);
+const ResourcesDialog = lazy(() =>
+  import("@/components/resources/ResourcesDialog").then((m) => ({
+    default: m.ResourcesDialog,
+  })),
+);
+const TafsirDialog = lazy(() =>
+  import("@/components/tafsir/TafsirDialog").then((m) => ({
+    default: m.TafsirDialog,
+  })),
+);
+const AboutDialog = lazy(() =>
+  import("@/components/updater/AboutDialog").then((m) => ({
+    default: m.AboutDialog,
+  })),
+);
+const BackupRestoreDialog = lazy(() =>
+  import("@/components/settings/BackupRestoreDialog").then((m) => ({
+    default: m.BackupRestoreDialog,
+  })),
+);
+const TasmeeModelDialog = lazy(() =>
+  import("@/components/tasmee/TasmeeModelDialog").then((m) => ({
+    default: m.TasmeeModelDialog,
+  })),
+);
+const TasmeeSetupDialog = lazy(() =>
+  import("@/components/tasmee/TasmeeSetupDialog").then((m) => ({
+    default: m.TasmeeSetupDialog,
+  })),
+);
+const TasmeeReviewSidebar = lazy(() =>
+  import("@/components/tasmee/TasmeeReviewSidebar").then((m) => ({
+    default: m.TasmeeReviewSidebar,
+  })),
+);
 
 function App() {
   const isAndroid = isAndroidRuntime();
@@ -1278,6 +1320,8 @@ function App() {
             />
           )}
 
+          {isTafsirOpen && (
+          <Suspense fallback={null}>
           <TafsirDialog
             open={isTafsirOpen}
             activeMushafId={activeMushafId}
@@ -1287,7 +1331,11 @@ function App() {
             onSelectAyahs={setTafsirTargetAyahs}
             onJumpToAyah={handleJumpToAyah}
           />
+          </Suspense>
+        )}
 
+          {isQiraatInspectorOpen && (
+          <Suspense fallback={null}>
           <QiraatInspectorDialog
             open={isQiraatInspectorOpen}
             activeMushafId={activeMushafId}
@@ -1298,6 +1346,8 @@ function App() {
             targetAyahs={qiraatInspectorTargetAyahs}
             onOpenChange={setIsQiraatInspectorOpen}
           />
+          </Suspense>
+        )}
 
           {!isHydrated ? (
             <div
@@ -1475,6 +1525,8 @@ function App() {
           )}
           </div>
 
+          {tasmee.summary !== null && (
+          <Suspense fallback={null}>
           <TasmeeReviewSidebar
             summary={tasmee.summary}
             width={reviewSidebarWidth}
@@ -1486,6 +1538,8 @@ function App() {
             onActivePlaybackPosition={handleActivePlaybackPosition}
             onRetestMistakes={(payload) => void tasmee.startFocusedRetest(payload)}
           />
+          </Suspense>
+        )}
         </main>
 
         <AppBottomHuds
@@ -1561,7 +1615,9 @@ function App() {
           }}
         />
 
-        <TasmeeSetupDialog
+        {isTasmeeSetupOpen && (
+          <Suspense fallback={null}>
+          <TasmeeSetupDialog
           open={isTasmeeSetupOpen}
           initialTab={tasmeeSetupInitialTab}
           isSpreadMode={mode === "spread"}
@@ -1580,6 +1636,8 @@ function App() {
           onOpenSessionReview={(id) => void tasmee.openSavedSessionReview(id)}
           onDeleteAllSessions={tasmee.clearAllSavedSessions}
         />
+          </Suspense>
+        )}
 
         {isAndroid && (
           <MobileTasmeeStartSheet
@@ -1647,7 +1705,9 @@ function App() {
           />
         )}
 
-        <TasmeeModelDialog
+        {isTasmeeModelOpen && (
+          <Suspense fallback={null}>
+          <TasmeeModelDialog
           open={isTasmeeModelOpen}
           status={tasmee.modelStatus}
           progress={tasmee.downloadProgress}
@@ -1657,13 +1717,19 @@ function App() {
           onDownload={() => void tasmee.downloadModel()}
           onRemoveModels={() => void tasmee.clearCachedModel()}
         />
+          </Suspense>
+        )}
 
-        <CopyAsImageDialog
+        {imageExportAyahs !== null && (
+          <Suspense fallback={null}>
+          <CopyAsImageDialog
           ayahs={imageExportAyahs}
           activeMushafId={activeMushafId}
           mushafDisabledTajweedFamilies={disabledTajweedFamilies}
           onClose={() => setImageExportAyahs(null)}
         />
+          </Suspense>
+        )}
 
         {isAndroid && (
           <MobileAudioSheet
@@ -1698,7 +1764,9 @@ function App() {
           />
         )}
 
-        <ReciterPickerDialog
+        {isReciterPickerOpen && (
+          <Suspense fallback={null}>
+          <ReciterPickerDialog
           currentSurah={activePageSurah}
           open={isReciterPickerOpen}
           recitations={audioPlayer.recitations}
@@ -1725,6 +1793,8 @@ function App() {
             setIsResourcesOpen(true);
           }}
         />
+          </Suspense>
+        )}
 
         <AlertDialog
           open={mutualExclusionPrompt !== null}
@@ -1758,7 +1828,9 @@ function App() {
           </AlertDialogContent>
         </AlertDialog>
 
-        <ResourcesDialog
+        {isResourcesOpen && (
+          <Suspense fallback={null}>
+          <ResourcesDialog
           open={isResourcesOpen}
           initialTab={resourcesInitialTab}
           currentSurah={activePageSurah}
@@ -1776,8 +1848,12 @@ function App() {
           onRemoveTasmeeModel={() => void tasmee.clearCachedModel()}
           onCheckTasmeeModel={() => void tasmee.checkModelStatus()}
         />
+          </Suspense>
+        )}
 
-        <AboutDialog
+        {isAboutOpen && (
+          <Suspense fallback={null}>
+          <AboutDialog
           open={isAboutOpen}
           currentVersion={updater.currentVersion}
           updateState={updater.state}
@@ -1790,11 +1866,17 @@ function App() {
             setIsBackupDialogOpen(true);
           }}
         />
+          </Suspense>
+        )}
 
-        <BackupRestoreDialog
+        {isBackupDialogOpen && (
+          <Suspense fallback={null}>
+          <BackupRestoreDialog
           open={isBackupDialogOpen}
           onOpenChange={setIsBackupDialogOpen}
         />
+          </Suspense>
+        )}
 
         <TajweedSettingsDialog
           open={isTajweedSettingsOpen}
