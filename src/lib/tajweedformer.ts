@@ -296,6 +296,7 @@ export function getTajweedModel(): Promise<TajweedModel> {
           context?: string;
           heads?: readonly string[];
         }) => {
+          lastNativeAudioWav = null;
           const queue: TajweedChunk[] = [];
           let resolver: ((res: IteratorResult<TajweedChunk>) => void) | null =
             null;
@@ -320,26 +321,26 @@ export function getTajweedModel(): Promise<TajweedModel> {
             }
           };
 
-          unlistenChunk = await listen<TajweedChunk>("tasmee:chunk", (ev) => {
-            if (resolver) {
-              const r = resolver;
-              resolver = null;
-              r({ value: ev.payload, done: false });
-            } else {
-              queue.push(ev.payload);
-            }
-          });
-          unlistenEnded = await listen<NativeTasmeeSessionEndedPayload>(
-            "tasmee:session-ended",
-            () => {
-              closeQueue();
-            },
-          );
-
-          const headsArg = options?.heads?.length
-            ? options.heads.join(",")
-            : null;
           try {
+            unlistenChunk = await listen<TajweedChunk>("tasmee:chunk", (ev) => {
+              if (resolver) {
+                const r = resolver;
+                resolver = null;
+                r({ value: ev.payload, done: false });
+              } else {
+                queue.push(ev.payload);
+              }
+            });
+            unlistenEnded = await listen<NativeTasmeeSessionEndedPayload>(
+              "tasmee:session-ended",
+              () => {
+                closeQueue();
+              },
+            );
+
+            const headsArg = options?.heads?.length
+              ? options.heads.join(",")
+              : null;
             await nativeTajweedStartSession(options?.context ?? null, headsArg);
           } catch (error) {
             closeQueue();
@@ -373,27 +374,30 @@ export function getTajweedModel(): Promise<TajweedModel> {
           const session = {
             chunks,
             finish: async (): Promise<TajweedHeads> => {
-              const res = await nativeTajweedFinishSession();
-              closeQueue();
-              lastNativeAudioWav = res.audioWavBase64
-                ? decodeBase64ToBytes(res.audioWavBase64)
-                : null;
-              const headMap: Record<string, unknown> = {};
-              for (const [name, payload] of Object.entries(res.heads)) {
-                headMap[name] = {
-                  name,
-                  frames: payload.frames,
-                  classes: payload.classes,
-                  frameMs: payload.frameMs,
-                  values: decodeBase64ToFloat32Array(payload.dataBase64),
-                };
+              try {
+                const res = await nativeTajweedFinishSession();
+                lastNativeAudioWav = res.audioWavBase64
+                  ? decodeBase64ToBytes(res.audioWavBase64)
+                  : null;
+                const headMap: Record<string, unknown> = {};
+                for (const [name, payload] of Object.entries(res.heads)) {
+                  headMap[name] = {
+                    name,
+                    frames: payload.frames,
+                    classes: payload.classes,
+                    frameMs: payload.frameMs,
+                    values: decodeBase64ToFloat32Array(payload.dataBase64),
+                  };
+                }
+                return {
+                  get(name: string) {
+                    return headMap[name] as never;
+                  },
+                  names: Object.keys(headMap),
+                } as unknown as TajweedHeads;
+              } finally {
+                closeQueue();
               }
-              return {
-                get(name: string) {
-                  return headMap[name] as never;
-                },
-                names: Object.keys(headMap),
-              } as unknown as TajweedHeads;
             },
             cancel: async () => {
               try {

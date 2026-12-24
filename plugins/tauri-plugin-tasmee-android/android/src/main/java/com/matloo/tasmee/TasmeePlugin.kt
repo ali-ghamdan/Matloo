@@ -17,6 +17,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -127,11 +128,14 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
     MediaPlaybackState.listener = mediaControlListener
   }
 
-  @Deprecated("Tauri's Plugin API exposes this legacy lifecycle callback")
+  @Deprecated("Tauri exposes only the legacy no-argument plugin teardown callback in this version")
+  @Suppress("DEPRECATION")
   override fun onDestroy() {
     if (MediaPlaybackState.listener === mediaControlListener) {
       MediaPlaybackState.listener = null
     }
+    engine.close()
+    scope.cancel()
     super.onDestroy()
   }
 

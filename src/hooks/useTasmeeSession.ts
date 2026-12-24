@@ -8,6 +8,7 @@ import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { SURAHS } from "@/data/quran-metadata";
 import {
   cancelTasmeeSession,
+  nativeTajweedCancelSession,
   createTasmeeSession,
   dismissTasmeeMistake,
   finishTasmeeSession,
@@ -27,6 +28,7 @@ import {
   type TajweedUserError,
 } from "@/lib/tajweedformer";
 import { isMicActivityStalled } from "@/lib/tasmee-mic-activity";
+import { isNativeSessionFailure } from "@/lib/tasmee-session-recovery";
 import {
   ALL_SITE_ERROR_CLASSES,
   extractStreamPhonemes,
@@ -329,6 +331,9 @@ export function useTasmeeSession(
 
       try {
         const model = await getTajweedModel();
+        if (abortTakeRef.current) {
+          return;
+        }
         const contextName = model.defaultContext;
         setCalibrationSummary(
           inspectCalibrationContext(model.calibration, contextName),
@@ -385,6 +390,9 @@ export function useTasmeeSession(
               );
             }
           });
+        }
+        if (abortTakeRef.current) {
+          return;
         }
         const take = await model.listen({
           context: contextName,
@@ -605,6 +613,16 @@ export function useTasmeeSession(
         const heads = await finishPromise;
         finishPromiseRef.current = null;
         sdkSessionRef.current = null;
+        const ended = nativeEndedRef.current as NativeTasmeeSessionEndedPayload | null;
+        if (isNativeSessionFailure(ended)) {
+          throw new Error(JSON.stringify({
+            code: ended?.code ?? "session_error",
+            message: ended?.message ?? "Native recitation session ended with an error",
+            fix: ended?.fix ?? null,
+            docs: ended?.docs ?? null,
+            needs: ended?.needs ?? null,
+          }));
+        }
         setIsListening(false);
         setSpeechDetected(false);
 
@@ -861,10 +879,7 @@ export function useTasmeeSession(
         setIsProcessing(false);
         setProcessingStage(null);
         if (!abortTakeRef.current) {
-          if (
-            (nativeEndedRef.current as NativeTasmeeSessionEndedPayload | null)
-              ?.reason !== "error"
-          ) {
+          if (!isNativeSessionFailure(nativeEndedRef.current)) {
             setSessionError(mapTajweedErrorToArabic(error));
           }
           setIsPaused(true);
@@ -1230,11 +1245,17 @@ export function useTasmeeSession(
     }
 
     abortTakeRef.current = true;
-    isStartingRef.current = false;
-    sdkSessionRef.current = null;
     if (activeTake) {
+      sdkSessionRef.current = null;
       await activeTake.cancel().catch(() => {});
+    } else if (isStartingRef.current && isTauri() && await isNativeTajweedBackend()) {
+      await nativeTajweedCancelSession().catch(() => {});
     }
+    const pendingLifecycle = takeLifecyclePromiseRef.current;
+    if (pendingLifecycle) {
+      await pendingLifecycle;
+    }
+    sdkSessionRef.current = null;
     setIsStarting(false);
     setIsListening(false);
     setSpeechDetected(false);
@@ -1283,11 +1304,17 @@ export function useTasmeeSession(
         }
       } else {
         abortTakeRef.current = true;
-        isStartingRef.current = false;
-        sdkSessionRef.current = null;
         if (activeTake) {
+          sdkSessionRef.current = null;
           await activeTake.cancel().catch(() => {});
+        } else if (isStartingRef.current && isTauri() && await isNativeTajweedBackend()) {
+          await nativeTajweedCancelSession().catch(() => {});
         }
+        const pendingLifecycle = takeLifecyclePromiseRef.current;
+        if (pendingLifecycle) {
+          await pendingLifecycle;
+        }
+        sdkSessionRef.current = null;
       }
 
       const nativeWav = isTauri() ? consumeLastNativeAudioWav() : null;
@@ -1478,11 +1505,17 @@ export function useTasmeeSession(
     transitionLifecycle("cancelled");
 
     const activeTake = sdkSessionRef.current;
-    sdkSessionRef.current = null;
-    isStartingRef.current = false;
     if (activeTake) {
+      sdkSessionRef.current = null;
       await activeTake.cancel().catch(() => {});
+    } else if (isStartingRef.current && isTauri() && await isNativeTajweedBackend()) {
+      await nativeTajweedCancelSession().catch(() => {});
     }
+    const pendingLifecycle = takeLifecyclePromiseRef.current;
+    if (pendingLifecycle) {
+      await pendingLifecycle;
+    }
+    sdkSessionRef.current = null;
 
     try {
       const discarded = await (recorderRef.current?.stop() ??

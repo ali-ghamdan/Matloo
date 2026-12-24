@@ -19,6 +19,7 @@ import android.media.audiofx.NoiseSuppressor
 import kotlinx.coroutines.isActive
 import app.tauri.Logger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -106,6 +107,10 @@ class TasmeeEngine(context: Context) {
   @Volatile private var chunkJob: Job? = null
   @Volatile private var eventsJob: Job? = null
   @Volatile private var captureJob: Job? = null
+  @Volatile private var activeCaptureCleanup: CaptureCleanup? = null
+  private val sessionStartGate = SessionStartGate()
+  private var finishInProgress = false
+  private var cancelDuringFinish = false
   private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private fun ensureClient(params: ClientParams): TajweedClient {
@@ -224,150 +229,274 @@ class TasmeeEngine(context: Context) {
   ) {
     val opened = model ?: throw EngineError("model_missing", "Model is not open")
     synchronized(this) {
-      if (activeSession != null) {
-        throw EngineError("session_open", "A Tasmee session is already open")
+      if (activeSession != null || !sessionStartGate.tryBegin()) {
+        throw EngineError("session_open", "A Tasmee session is already open or starting")
       }
     }
-    val headList = headsCsv
-      ?.split(',')
-      ?.map { it.trim() }
-      ?.filter { it.isNotEmpty() }
-      ?.takeIf { it.isNotEmpty() }
-    val options = TajweedSessionOptions(
-      context = contextName?.takeIf { it.isNotBlank() },
-      heads = headList,
-      endOnSilenceMs = END_ON_SILENCE_MS,
-    )
-    val take = opened.session(options)
-    val record = try {
-      openRecorder(CAPTURE_SAMPLE_RATE)
+
+    var take: TajweedSession? = null
+    var cleanup: CaptureCleanup? = null
+    try {
+      val headList = headsCsv
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.takeIf { it.isNotEmpty() }
+      val options = TajweedSessionOptions(
+        context = contextName?.takeIf { it.isNotBlank() },
+        heads = headList,
+        endOnSilenceMs = END_ON_SILENCE_MS,
+      )
+      val currentTake = opened.session(options)
+      take = currentTake
+      val record = openRecorder(CAPTURE_SAMPLE_RATE)
+      val noiseSuppressor = try {
+        NoiseSuppressor.create(record.audioSessionId)
+      } catch (_: Throwable) {
+        null
+      }
+      val captureCleanup = CaptureCleanup(
+        stopRecorder = {
+          if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+            record.stop()
+          }
+        },
+        releaseRecorder = { record.release() },
+        releaseEffect = { noiseSuppressor?.release() },
+      )
+      cleanup = captureCleanup
+      noiseSuppressor?.enabled = true
+
+      val accepted = synchronized(this) {
+        if (sessionStartGate.complete()) {
+          false
+        } else {
+          activeSession = currentTake
+          finishedSession = null
+          sessionError = null
+          cancelDuringFinish = false
+          activeCaptureCleanup = captureCleanup
+
+          chunkJob = sessionScope.launch {
+            try {
+              currentTake.chunks.collect { chunk -> onChunk(chunkToJson(chunk)) }
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Throwable) {
+              sessionError = e
+              Logger.error("tasmee session chunks failed: ${e.message}")
+              runCatching { onEvent(failureEventToJson(e)) }
+            }
+          }
+          eventsJob = sessionScope.launch {
+            try {
+              currentTake.events.collect { event ->
+                if (event is TajweedEvent.Ended) {
+                  if (event.reason == TajweedEvent.Ended.Reason.ERROR) {
+                    sessionError = event.error
+                      ?: EngineError("session_error", "TajweedFormer ended the take with an error")
+                    Logger.error("tasmee session ended with error: ${event.error?.code}")
+                  }
+                  onEvent(endedEventToJson(event))
+                }
+              }
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Throwable) {
+              sessionError = e
+              Logger.error("tasmee session events failed: ${e.message}")
+              runCatching { onEvent(failureEventToJson(e)) }
+            }
+          }
+          captureJob = sessionScope.launch {
+            val buffer = ShortArray(CAPTURE_FRAME_SAMPLES)
+            try {
+              record.startRecording()
+              if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw EngineError("microphone_unavailable", "Microphone did not start recording")
+              }
+              while (isActive) {
+                val read = record.read(buffer, 0, buffer.size)
+                if (read <= 0) {
+                  if (read < 0 && isActive) {
+                    throw EngineError("microphone_unavailable", "Microphone read failed ($read)")
+                  }
+                  continue
+                }
+                if (!isActive) break
+                val samples = FloatArray(read) { index -> buffer[index] / 32768f }
+                currentTake.push(samples)
+              }
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Throwable) {
+              if (isActive) {
+                sessionError = e
+                Logger.error("tasmee capture failed: ${e.message}")
+                runCatching { onEvent(failureEventToJson(e)) }
+              }
+            } finally {
+              captureCleanup.release()
+              synchronized(this@TasmeeEngine) {
+                if (activeCaptureCleanup === captureCleanup) {
+                  activeCaptureCleanup = null
+                }
+              }
+            }
+          }
+          true
+        }
+      }
+      if (!accepted) {
+        throw EngineError("session_cancelled", "Tasmee session startup was cancelled")
+      }
     } catch (e: Throwable) {
-      take.cancel()
+      synchronized(this) { sessionStartGate.abort() }
+      val currentTake = take
+      val isPublished = synchronized(this) { currentTake != null && activeSession === currentTake }
+      if (!isPublished) {
+        cleanup?.release()
+        runCatching { currentTake?.cancel() }
+      }
       throw e
-    }
-    val noiseSuppressor = try {
-      NoiseSuppressor.create(record.audioSessionId)
-    } catch (_: Throwable) {
-      null
-    }
-    noiseSuppressor?.enabled = true
-    synchronized(this) {
-      activeSession = take
-      finishedSession = null
-      sessionError = null
-    }
-    chunkJob = sessionScope.launch {
-      try {
-        take.chunks.collect { chunk -> onChunk(chunkToJson(chunk)) }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Throwable) {
-        sessionError = e
-        Logger.error("tasmee session chunks failed: ${e.message}")
-        onEvent(failureEventToJson(e))
-      }
-    }
-    eventsJob = sessionScope.launch {
-      try {
-        take.events.collect { event ->
-          if (event is TajweedEvent.Ended) {
-            if (event.reason == TajweedEvent.Ended.Reason.ERROR) {
-              event.error?.let { sessionError = it }
-              Logger.error("tasmee session ended with error: ${event.error?.code}")
-            }
-            onEvent(endedEventToJson(event))
-          }
-        }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Throwable) {
-        Logger.error("tasmee session events failed: ${e.message}")
-        onEvent(failureEventToJson(e))
-      }
-    }
-    captureJob = sessionScope.launch {
-      val buffer = ShortArray(CAPTURE_FRAME_SAMPLES)
-      try {
-        record.startRecording()
-        if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-          throw EngineError("microphone_unavailable", "Microphone did not start recording")
-        }
-        while (isActive) {
-          val read = record.read(buffer, 0, buffer.size)
-          if (read <= 0) {
-            if (read < 0) {
-              throw EngineError("microphone_unavailable", "Microphone read failed ($read)")
-            }
-            continue
-          }
-          val samples = FloatArray(read) { index -> buffer[index] / 32768f }
-          take.push(samples)
-        }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Throwable) {
-        sessionError = e
-        Logger.error("tasmee capture failed: ${e.message}")
-        onEvent(failureEventToJson(e))
-      } finally {
-        try {
-          record.stop()
-        } catch (_: Throwable) {
-        }
-        record.release()
-        noiseSuppressor?.release()
-      }
     }
   }
 
   suspend fun finishSession(params: ClientParams): FinishData {
-    val take = synchronized(this) { activeSession }
-      ?: throw EngineError("session_closed", "No active session")
-    val capture = captureJob
-    captureJob = null
-    capture?.cancel()
-    withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { capture?.join() }
-    val heads = take.finish()
-    withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { chunkJob?.join() }
-    withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) { eventsJob?.join() }
-    chunkJob?.cancel()
-    eventsJob?.cancel()
-    chunkJob = null
-    eventsJob = null
+    val take: TajweedSession
+    val capture: Job?
+    val chunks: Job?
+    val events: Job?
+    val cleanup: CaptureCleanup?
     synchronized(this) {
-      activeSession = null
-      finishedSession = take
+      if (finishInProgress) {
+        throw EngineError("session_closing", "The Tasmee session is already finishing")
+      }
+      take = activeSession
+        ?: throw EngineError("session_closed", "No active session")
+      finishInProgress = true
+      cancelDuringFinish = false
+      capture = captureJob
+      chunks = chunkJob
+      events = eventsJob
+      cleanup = activeCaptureCleanup
+      captureJob = null
+      chunkJob = null
+      eventsJob = null
+      activeCaptureCleanup = null
     }
-    val serialized = LinkedHashMap<String, HeadData>()
-    for (name in heads.names) {
-      val head = heads[name] ?: continue
-      val buffer = ByteBuffer.allocate(head.values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-      buffer.asFloatBuffer().put(head.values)
-      serialized[name] = HeadData(
-        frames = head.frames,
-        classes = head.classes,
-        frameMs = head.frameMs,
-        dataBase64 = Base64.getEncoder().encodeToString(buffer.array()),
-      )
+
+    var keepFinishedTake = false
+    try {
+      capture?.cancel()
+      cleanup?.stop()
+      val captureJoined = withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) {
+        capture?.join()
+        true
+      } ?: false
+      cleanup?.release()
+      if (!captureJoined) {
+        throw EngineError("capture_shutdown_timeout", "Microphone capture did not stop in time")
+      }
+
+      val heads = take.finish()
+      val chunksJoined = withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) {
+        chunks?.join()
+        true
+      } ?: false
+      val eventsJoined = withTimeoutOrNull(FINISH_JOIN_TIMEOUT_MS) {
+        events?.join()
+        true
+      } ?: false
+      if (!chunksJoined || !eventsJoined) {
+        throw EngineError("session_collector_timeout", "Tasmee event streams did not close in time")
+      }
+
+      val serialized = LinkedHashMap<String, HeadData>()
+      for (name in heads.names) {
+        val head = heads[name] ?: continue
+        val buffer = ByteBuffer.allocate(head.values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.asFloatBuffer().put(head.values)
+        serialized[name] = HeadData(
+          frames = head.frames,
+          classes = head.classes,
+          frameMs = head.frameMs,
+          dataBase64 = Base64.getEncoder().encodeToString(buffer.array()),
+        )
+      }
+      val completionError = synchronized(this) {
+        when {
+          sessionError != null -> sessionError
+          cancelDuringFinish -> EngineError(
+            "session_cancelled",
+            "Tasmee session was cancelled while finishing",
+          )
+          else -> {
+            activeSession = null
+            finishedSession = take
+            sessionError = null
+            keepFinishedTake = true
+            null
+          }
+        }
+      }
+      if (completionError != null) {
+        throw completionError
+      }
+
+      // The SDK exposes no take audio, so no WAV is fabricated.
+      return FinishData(serialized, null)
+    } catch (e: Throwable) {
+      runCatching { take.cancel() }
+      throw e
+    } finally {
+      chunks?.cancel()
+      events?.cancel()
+      cleanup?.release()
+      synchronized(this) {
+        if (activeSession === take) activeSession = null
+        if (!keepFinishedTake && finishedSession === take) finishedSession = null
+        if (!keepFinishedTake) sessionError = null
+        finishInProgress = false
+        cancelDuringFinish = false
+        if (activeCaptureCleanup === cleanup) activeCaptureCleanup = null
+      }
     }
-    // The SDK exposes no take audio, so no WAV is fabricated.
-    return FinishData(serialized, null)
   }
 
   fun cancelSession() {
-    val take = synchronized(this) {
-      val current = activeSession ?: finishedSession
+    var take: TajweedSession? = null
+    var capture: Job? = null
+    var chunks: Job? = null
+    var events: Job? = null
+    var cleanup: CaptureCleanup? = null
+    synchronized(this) {
+      if (sessionStartGate.requestCancel()) {
+        return
+      }
+      if (finishInProgress) {
+        cancelDuringFinish = true
+        return
+      }
+      take = activeSession ?: finishedSession
       activeSession = null
       finishedSession = null
-      current
+      sessionError = null
+      capture = captureJob
+      chunks = chunkJob
+      events = eventsJob
+      cleanup = activeCaptureCleanup
+      captureJob = null
+      chunkJob = null
+      eventsJob = null
+      activeCaptureCleanup = null
     }
-    captureJob?.cancel()
-    captureJob = null
-    chunkJob?.cancel()
-    eventsJob?.cancel()
-    chunkJob = null
-    eventsJob = null
-    take?.cancel()
+    capture?.cancel()
+    cleanup?.stop()
+    cleanup?.release()
+    chunks?.cancel()
+    events?.cancel()
+    runCatching { take?.cancel() }
   }
 
   fun reportRecited(
@@ -396,6 +525,13 @@ class TasmeeEngine(context: Context) {
     model?.close()
     model = null
     ensureClient(params).removeModels()
+  }
+
+  fun close() {
+    cancelSession()
+    sessionScope.cancel()
+    runCatching { model?.close() }
+    model = null
   }
 
   suspend fun diagnose(params: ClientParams): String {
