@@ -1,16 +1,28 @@
 import { useEffect, useState } from "react";
 import {
   CheckIcon,
+  EyeIcon,
   Loader2Icon,
   PauseIcon,
   PlayIcon,
+  SkipBackIcon,
   Trash2Icon,
+  Volume2Icon,
+  VolumeXIcon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { getRuleLabelAr, type TasmeeFlagItem } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { TajweedUserError } from "@/lib/tajweedformer";
 import { cn } from "@/lib/utils";
+
+function formatElapsed(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mm = Math.floor(totalSec / 60);
+  const ss = totalSec % 60;
+  return `${toArabicNumbers(mm)}:${toArabicNumbers(String(ss).padStart(2, "0"))}`;
+}
 
 export interface MobileTasmeeBarProps {
   chromeVisible: boolean;
@@ -22,15 +34,24 @@ export interface MobileTasmeeBarProps {
   isPaused: boolean;
   speechDetected: boolean;
   micStalled?: boolean;
+  activeDurationMs?: number;
+  soundEnabled?: boolean;
+  heardText?: string | null;
   wordsRecited: number;
   totalWords: number;
   mistakesCount: number;
+  inspectedFlags?: readonly TasmeeFlagItem[];
   pauseReason?: string | null;
   error: TajweedUserError | null;
   onPause: () => void;
   onResume: () => void;
   onStopAndSave: () => void;
   onCancel: () => void;
+  onPeekWord?: () => void;
+  onPeekNextAyah?: () => void;
+  onToggleSound?: () => void;
+  onDismissFlag?: (wordKey: string, ruleClass: string) => void;
+  onCloseFlagInspector?: () => void;
   onDismissError: () => void;
 }
 
@@ -44,15 +65,24 @@ export function MobileTasmeeBar({
   isPaused,
   speechDetected,
   micStalled = false,
+  activeDurationMs = 0,
+  soundEnabled = true,
+  heardText = null,
   wordsRecited,
   totalWords,
   mistakesCount,
+  inspectedFlags = [],
   pauseReason = null,
   error,
   onPause,
   onResume,
   onStopAndSave,
   onCancel,
+  onPeekWord,
+  onPeekNextAyah,
+  onToggleSound,
+  onDismissFlag,
+  onCloseFlagInspector,
   onDismissError,
 }: MobileTasmeeBarProps) {
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -137,6 +167,67 @@ export function MobileTasmeeBar({
             لا يصل صوت من الميكروفون منذ عدة ثوانٍ. تحقق من الإذن أو أعد تشغيل التسميع.
           </div>
         )}
+        {inspectedFlags.length > 0 && (
+          <div className="flex flex-col gap-1 rounded-lg border border-border/70 bg-secondary/20 px-2 py-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.6875rem] tabular-nums text-muted-foreground">
+                آية {toArabicNumbers(inspectedFlags[0].ayah)} · كلمة{" "}
+                {toArabicNumbers(inspectedFlags[0].wordNumber)}
+              </span>
+              {onCloseFlagInspector && (
+                <button
+                  type="button"
+                  onClick={onCloseFlagInspector}
+                  aria-label="إغلاق تفاصيل التنبيه"
+                  className="shrink-0 p-1 text-muted-foreground hover:text-foreground"
+                >
+                  <XIcon aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {inspectedFlags.map((flag) => (
+                <span
+                  key={`${flag.wordKey}::${flag.ruleClass}`}
+                  className="flex items-center gap-1 rounded-md border border-border/60 bg-card px-2 py-0.5 text-[0.6875rem]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      flag.severity === "red"
+                        ? "bg-destructive"
+                        : "bg-bookmark-multi",
+                    )}
+                  />
+                  <span className="max-w-32 truncate">
+                    {getRuleLabelAr(flag.ruleClass)}
+                  </span>
+                  {onDismissFlag && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDismissFlag(flag.wordKey, flag.ruleClass)
+                      }
+                      aria-label="تجاهل الملاحظة"
+                      className="shrink-0 p-0.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <XIcon aria-hidden="true" className="size-3" />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {heardText && heardText.trim().length > 0 && (
+          <p
+            dir="rtl"
+            className="truncate text-xs text-muted-foreground"
+          >
+            {heardText}
+          </p>
+        )}
 
         <div className="flex items-center gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -170,6 +261,9 @@ export function MobileTasmeeBar({
                   : "تسميع حر"}
                 {mistakesCount > 0
                   ? ` • ${toArabicNumbers(mistakesCount)} ملاحظات`
+                  : ""}
+                {activeDurationMs > 0
+                  ? ` • ${formatElapsed(activeDurationMs)}`
                   : ""}
               </span>
             </div>
@@ -235,6 +329,55 @@ export function MobileTasmeeBar({
             </Button>
           </div>
         </div>
+
+        {(onPeekWord || onPeekNextAyah || onToggleSound) && (
+          <div className="flex items-center gap-1.5">
+            {onPeekWord && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isStarting || isProcessing}
+                onClick={onPeekWord}
+                aria-label="كشف الكلمة"
+                className="h-8 gap-1 px-2 text-[0.6875rem]"
+              >
+                <EyeIcon aria-hidden="true" className="size-3.5" />
+                <span>كشف الكلمة</span>
+              </Button>
+            )}
+            {onPeekNextAyah && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isStarting || isProcessing}
+                onClick={onPeekNextAyah}
+                aria-label="كشف بداية الآية التالية"
+                className="h-8 gap-1 px-2 text-[0.6875rem]"
+              >
+                <SkipBackIcon aria-hidden="true" className="size-3.5" />
+                <span>الآية التالية</span>
+              </Button>
+            )}
+            {onToggleSound && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onToggleSound}
+                aria-label={soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
+                className="size-9 rounded-full text-muted-foreground hover:text-foreground"
+              >
+                {soundEnabled ? (
+                  <Volume2Icon aria-hidden="true" className="size-4" />
+                ) : (
+                  <VolumeXIcon aria-hidden="true" className="size-4" />
+                )}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

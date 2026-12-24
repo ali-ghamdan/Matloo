@@ -1543,15 +1543,24 @@ function App() {
               isPaused={tasmee.isPaused}
               speechDetected={tasmee.speechDetected}
               micStalled={tasmee.micStalled}
+              activeDurationMs={tasmee.activeDurationMs}
+              soundEnabled={tasmee.activeConfig?.soundEnabled ?? true}
+              heardText={tasmee.heardText}
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
               mistakesCount={tasmee.flags.length}
+              inspectedFlags={tasmee.inspectedFlags}
               pauseReason={tasmee.pauseReason}
               error={tasmee.sessionError}
               onPause={() => void tasmee.pauseSession()}
               onResume={() => void tasmee.resumeSession()}
               onStopAndSave={() => void tasmee.stopSession()}
               onCancel={() => void tasmee.cancelSession()}
+              onPeekWord={tasmee.peekNextWord}
+              onPeekNextAyah={tasmee.peekNextAyahFirstWord}
+              onToggleSound={tasmee.toggleSoundEnabled}
+              onDismissFlag={(key, ruleClass) => void tasmee.dismissFlag(key, ruleClass)}
+              onCloseFlagInspector={() => tasmee.setInspectedFlagKey(null)}
               onDismissError={tasmee.clearSessionError}
             />
           ) : tasmee.isActive ? (
