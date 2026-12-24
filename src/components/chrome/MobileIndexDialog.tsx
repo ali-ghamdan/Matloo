@@ -118,7 +118,7 @@ export function MobileIndexDialog({
                       : "تصفية الأرباع والأحزاب..."
                   }
                   aria-label="تصفية الفهرس"
-                  className="h-10 bg-background/80 ps-9 pe-8 text-sm"
+                  className="h-10 bg-background/80 ps-9 pe-8 text-base sm:text-sm"
                 />
                 {filterQuery.length > 0 && (
                   <Button

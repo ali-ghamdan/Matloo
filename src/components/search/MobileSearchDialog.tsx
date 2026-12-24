@@ -76,7 +76,7 @@ export function MobileSearchDialog({
               onChange={(event) => onQueryChange(event.target.value)}
               placeholder="ابحث في الآيات أو الأحزاب..."
               aria-label="ابحث في الآيات أو الأحزاب"
-              className="h-11 bg-background/80 ps-9 pe-9 text-sm"
+              className="h-11 bg-background/80 ps-9 pe-9 text-base sm:text-sm"
             />
             {query.length > 0 && (
               <Button

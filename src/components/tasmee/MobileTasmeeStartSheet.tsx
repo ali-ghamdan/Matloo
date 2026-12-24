@@ -7,12 +7,14 @@ import { Label } from "@/components/ui/label";
 import { SURAHS } from "@/data/quran-metadata";
 import type { TasmeeStartConfig } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { getRiwayahSurahAyahCount } from "@/lib/qiraat-map";
 import { getFirstAyahOnPage } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
 export interface MobileTasmeeStartSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  activeMushafId?: string;
   currentPage: number;
   isModelReady: boolean;
   onOpenModelDialog: () => void;
@@ -21,6 +23,14 @@ export interface MobileTasmeeStartSheetProps {
 }
 
 type StartMode = "free" | "range";
+
+function getSurahAyahCount(mushafId: string, surahNumber: number): number {
+  return (
+    getRiwayahSurahAyahCount(mushafId, surahNumber) ??
+    SURAHS.find((s) => s.number === surahNumber)?.ayahCount ??
+    1
+  );
+}
 
 function clampInt(raw: string, min: number, max: number, fallback: number): number {
   const parsed = Number.parseInt(raw, 10);
@@ -33,6 +43,7 @@ function clampInt(raw: string, min: number, max: number, fallback: number): numb
 export function MobileTasmeeStartSheet({
   open,
   onOpenChange,
+  activeMushafId = "hafs",
   currentPage,
   isModelReady,
   onOpenModelDialog,
@@ -60,7 +71,7 @@ export function MobileTasmeeStartSheet({
         setStartSurah(surahMeta.number);
         setStartAyah(first?.ayah ?? 1);
         setEndSurah(surahMeta.number);
-        setEndAyah(surahMeta.ayahCount);
+        setEndAyah(getSurahAyahCount(activeMushafId, surahMeta.number));
       })
       .catch(() => {});
     return () => {
@@ -94,7 +105,7 @@ export function MobileTasmeeStartSheet({
         startSurah,
         startAyah,
         endSurah,
-        endAyah: startSurahMeta.ayahCount,
+        endAyah: getSurahAyahCount(activeMushafId, startSurahMeta.number),
         sensitivity: "strict",
         holdOnMistake: true,
         detectTajweed: false,
@@ -107,11 +118,17 @@ export function MobileTasmeeStartSheet({
     }
 
     const safeStartSurah = startSurahMeta.number;
-    const safeStartAyah = Math.max(1, Math.min(startAyah, startSurahMeta.ayahCount));
+    const safeStartAyah = Math.max(
+      1,
+      Math.min(startAyah, getSurahAyahCount(activeMushafId, startSurahMeta.number)),
+    );
     const safeEndSurah = Math.max(safeStartSurah, endSurahMeta.number);
     const resolvedEndMeta = SURAHS.find((s) => s.number === safeEndSurah) ?? endSurahMeta;
     const minEndAyah = safeEndSurah === safeStartSurah ? safeStartAyah : 1;
-    const safeEndAyah = Math.max(minEndAyah, Math.min(endAyah, resolvedEndMeta.ayahCount));
+    const safeEndAyah = Math.max(
+      minEndAyah,
+      Math.min(endAyah, getSurahAyahCount(activeMushafId, resolvedEndMeta.number)),
+    );
 
     onStartSession({
       mode: "strict_hide",
@@ -202,11 +219,10 @@ export function MobileTasmeeStartSheet({
                   setStartAyah(1);
                   if (endSurah < next) {
                     setEndSurah(next);
-                    const meta = SURAHS.find((s) => s.number === next);
-                    setEndAyah(meta?.ayahCount ?? 1);
+                    setEndAyah(getSurahAyahCount(activeMushafId, next));
                   }
                 }}
-                className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                className="h-10 rounded-lg border border-input bg-background px-2 text-base sm:text-sm text-foreground"
               >
                 {SURAHS.map((s) => (
                   <option key={s.number} value={s.number}>
@@ -224,12 +240,19 @@ export function MobileTasmeeStartSheet({
                 id="mobile-tasmee-start-ayah"
                 type="number"
                 min={1}
-                max={startSurahMeta.ayahCount}
+                max={getSurahAyahCount(activeMushafId, startSurahMeta.number)}
                 value={startAyah}
                 onChange={(event) =>
-                  setStartAyah(clampInt(event.target.value, 1, startSurahMeta.ayahCount, 1))
+                  setStartAyah(
+                    clampInt(
+                      event.target.value,
+                      1,
+                      getSurahAyahCount(activeMushafId, startSurahMeta.number),
+                      1,
+                    ),
+                  )
                 }
-                className="h-10 tabular-nums"
+                className="h-10 tabular-nums text-base sm:text-sm"
               />
             </div>
 
@@ -243,10 +266,9 @@ export function MobileTasmeeStartSheet({
                 onChange={(event) => {
                   const next = Number(event.target.value);
                   setEndSurah(next);
-                  const meta = SURAHS.find((s) => s.number === next);
-                  setEndAyah(meta?.ayahCount ?? 1);
+                  setEndAyah(getSurahAyahCount(activeMushafId, next));
                 }}
-                className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                className="h-10 rounded-lg border border-input bg-background px-2 text-base sm:text-sm text-foreground"
               >
                 {SURAHS.filter((s) => s.number >= startSurah).map((s) => (
                   <option key={s.number} value={s.number}>
@@ -264,19 +286,19 @@ export function MobileTasmeeStartSheet({
                 id="mobile-tasmee-end-ayah"
                 type="number"
                 min={endSurah === startSurah ? startAyah : 1}
-                max={endSurahMeta.ayahCount}
+                max={getSurahAyahCount(activeMushafId, endSurahMeta.number)}
                 value={endAyah}
                 onChange={(event) =>
                   setEndAyah(
                     clampInt(
                       event.target.value,
                       endSurah === startSurah ? startAyah : 1,
-                      endSurahMeta.ayahCount,
-                      endSurahMeta.ayahCount,
+                      getSurahAyahCount(activeMushafId, endSurahMeta.number),
+                      getSurahAyahCount(activeMushafId, endSurahMeta.number),
                     ),
                   )
                 }
-                className="h-10 tabular-nums"
+                className="h-10 tabular-nums text-base sm:text-sm"
               />
             </div>
           </div>

@@ -1743,6 +1743,7 @@ function App() {
           <MobileTasmeeStartSheet
             open={isMobileTasmeeStartOpen}
             onOpenChange={setIsMobileTasmeeStartOpen}
+            activeMushafId={activeMushafId}
             currentPage={currentPage}
             isModelReady={tasmee.modelStatus === "ready"}
             onOpenModelDialog={() => {
@@ -1817,6 +1818,7 @@ function App() {
           <MobileAudioSheet
             open={isMobileAudioSheetOpen}
             onOpenChange={setIsMobileAudioSheetOpen}
+            activeMushafId={activeMushafId}
             currentPage={currentPage}
             isPlayingOrPaused={
               audioPlayer.status === "playing" || audioPlayer.status === "paused"

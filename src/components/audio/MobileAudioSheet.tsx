@@ -19,11 +19,13 @@ import type {
 } from "@/hooks/useAudioPlayer";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { RecitationItem, TimingLevel } from "@/lib/mp3quran";
+import { getRiwayahSurahAyahCount } from "@/lib/qiraat-map";
 import { getFirstAyahOnPage } from "@/lib/quran-search";
 
 export interface MobileAudioSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  activeMushafId?: string;
   currentPage: number;
   isPlayingOrPaused: boolean;
   recitation: RecitationItem | null;
@@ -40,6 +42,14 @@ export interface MobileAudioSheetProps {
   onSetSleepTimer: (timer: AudioSleepTimer) => void;
   onSetTimingLevel: (level: TimingLevel) => void;
   onStartOrApply: (range: AudioPlaybackRange) => void;
+}
+
+function getSurahAyahCount(mushafId: string, surahNumber: number): number {
+  return (
+    getRiwayahSurahAyahCount(mushafId, surahNumber) ??
+    SURAHS.find((s) => s.number === surahNumber)?.ayahCount ??
+    1
+  );
 }
 
 const REPEAT_OPTIONS: readonly { value: number; label: string }[] = [
@@ -92,6 +102,7 @@ function clampInt(raw: string, min: number, max: number, fallback: number): numb
 export function MobileAudioSheet({
   open,
   onOpenChange,
+  activeMushafId = "hafs",
   currentPage,
   isPlayingOrPaused,
   recitation,
@@ -143,7 +154,7 @@ export function MobileAudioSheet({
       setStartSurah(surahMeta.number);
       setStartAyah(first?.ayah ?? 1);
       setEndSurah(surahMeta.number);
-      setEndAyah(surahMeta.ayahCount);
+      setEndAyah(getSurahAyahCount(activeMushafId, surahMeta.number));
     });
     return () => {
       cancelled = true;
@@ -163,7 +174,7 @@ export function MobileAudioSheet({
     const safeStartSurah = startSurahMeta.number;
     const safeStartAyah = Math.max(
       1,
-      Math.min(startAyah, startSurahMeta.ayahCount),
+      Math.min(startAyah, getSurahAyahCount(activeMushafId, startSurahMeta.number)),
     );
     const safeEndSurah = Math.max(safeStartSurah, endSurahMeta.number);
     const resolvedEndMeta =
@@ -171,7 +182,7 @@ export function MobileAudioSheet({
     const minEndAyah = safeEndSurah === safeStartSurah ? safeStartAyah : 1;
     const safeEndAyah = Math.max(
       minEndAyah,
-      Math.min(endAyah, resolvedEndMeta.ayahCount),
+      Math.min(endAyah, getSurahAyahCount(activeMushafId, resolvedEndMeta.number)),
     );
 
     onStartOrApply({
@@ -189,7 +200,7 @@ export function MobileAudioSheet({
         dir="rtl"
         showCloseButton={false}
         placement="bottom"
-        className="max-h-[88svh] gap-4 overflow-y-auto px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        className="max-h-[88svh] gap-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
       >
         <DialogTitle className="sr-only">إعدادات التلاوة الصوتية</DialogTitle>
 
@@ -267,11 +278,10 @@ export function MobileAudioSheet({
                 setStartAyah(1);
                 if (endSurah < next) {
                   setEndSurah(next);
-                  const meta = SURAHS.find((s) => s.number === next);
-                  setEndAyah(meta?.ayahCount ?? 1);
+                  setEndAyah(getSurahAyahCount(activeMushafId, next));
                 }
               }}
-              className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+              className="h-10 rounded-lg border border-input bg-background px-2 text-base sm:text-sm text-foreground"
             >
               {SURAHS.map((s) => (
                 <option key={s.number} value={s.number}>
@@ -289,14 +299,19 @@ export function MobileAudioSheet({
               id="mobile-audio-start-ayah"
               type="number"
               min={1}
-              max={startSurahMeta.ayahCount}
+              max={getSurahAyahCount(activeMushafId, startSurahMeta.number)}
               value={startAyah}
               onChange={(event) =>
                 setStartAyah(
-                  clampInt(event.target.value, 1, startSurahMeta.ayahCount, 1),
+                  clampInt(
+                    event.target.value,
+                    1,
+                    getSurahAyahCount(activeMushafId, startSurahMeta.number),
+                    1,
+                  ),
                 )
               }
-              className="h-10 tabular-nums"
+              className="h-10 tabular-nums text-base sm:text-sm"
             />
           </div>
 
@@ -310,10 +325,9 @@ export function MobileAudioSheet({
               onChange={(event) => {
                 const next = Number(event.target.value);
                 setEndSurah(next);
-                const meta = SURAHS.find((s) => s.number === next);
-                setEndAyah(meta?.ayahCount ?? 1);
+                setEndAyah(getSurahAyahCount(activeMushafId, next));
               }}
-              className="h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+              className="h-10 rounded-lg border border-input bg-background px-2 text-base sm:text-sm text-foreground"
             >
               {SURAHS.filter((s) => s.number >= startSurah).map((s) => (
                 <option key={s.number} value={s.number}>
@@ -331,19 +345,19 @@ export function MobileAudioSheet({
               id="mobile-audio-end-ayah"
               type="number"
               min={endSurah === startSurah ? startAyah : 1}
-              max={endSurahMeta.ayahCount}
+              max={getSurahAyahCount(activeMushafId, endSurahMeta.number)}
               value={endAyah}
               onChange={(event) =>
                 setEndAyah(
                   clampInt(
                     event.target.value,
                     endSurah === startSurah ? startAyah : 1,
-                    endSurahMeta.ayahCount,
-                    endSurahMeta.ayahCount,
+                    getSurahAyahCount(activeMushafId, endSurahMeta.number),
+                    getSurahAyahCount(activeMushafId, endSurahMeta.number),
                   ),
                 )
               }
-              className="h-10 tabular-nums"
+              className="h-10 tabular-nums text-base sm:text-sm"
             />
           </div>
         </div>
@@ -443,7 +457,7 @@ export function MobileAudioSheet({
                 pauseAfterVerse: val === "auto" ? "auto" : Number(val),
               });
             }}
-            className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+            className="h-10 rounded-lg border border-input bg-background px-3 text-base sm:text-sm text-foreground"
           >
             {COOLDOWN_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -482,7 +496,7 @@ export function MobileAudioSheet({
                 });
               }
             }}
-            className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground"
+            className="h-10 rounded-lg border border-input bg-background px-3 text-base sm:text-sm text-foreground"
           >
             {SLEEP_TIMER_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>

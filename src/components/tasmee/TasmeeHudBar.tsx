@@ -426,15 +426,15 @@ export function TasmeeHudBar({
             <span
               className={`size-2 rounded-full ${
                 isCalibratingNoise || isStarting
-                  ? "animate-pulse bg-bookmark-multi"
+                  ? "animate-pulse bg-bookmark-multi motion-reduce:animate-none"
                   : isListening && micStalled
                     ? "bg-amber-500"
                     : isListening && speechDetected
-                      ? "animate-ping bg-emerald-500"
+                      ? "animate-ping bg-emerald-500 motion-reduce:animate-none"
                       : isListening
                         ? "bg-primary/60"
                         : isProcessing
-                          ? "animate-pulse bg-primary"
+                          ? "animate-pulse bg-primary motion-reduce:animate-none"
                           : "bg-muted-foreground"
               }`}
               aria-hidden="true"
