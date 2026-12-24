@@ -19,3 +19,22 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# WorkManager + Room: prevent R8 from renaming/stripping reflectively instantiated
+# WorkDatabase_Impl and Initializers (used by androidx.startup.InitializationProvider
+# and QuranLab cloud DeliveryWorker).
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class androidx.work.WorkManagerInitializer { *; }
+-keep class androidx.startup.** { *; }
+
+# Keep QuranLab TajweedFormer SDK & Matloo Tasmee plugin classes/JNI members intact.
+-keep class ai.quranlab.** { *; }
+-dontwarn ai.quranlab.**
+-keep class com.matloo.tasmee.** { *; }
