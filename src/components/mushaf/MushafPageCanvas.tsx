@@ -138,7 +138,6 @@ export interface MushafPageCanvasProps {
   selectedAyahKeySet: ReadonlySet<string>;
   onSelectSingleAyah: (ayah: SelectedAyah) => void;
   onSelectRangeToAyah: (ayah: SelectedAyah) => void;
-  forceRangeSelection?: boolean;
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
@@ -197,7 +196,6 @@ export function MushafPageCanvas({
   selectedAyahKeySet,
   onSelectSingleAyah,
   onSelectRangeToAyah,
-  forceRangeSelection = false,
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
@@ -1647,7 +1645,7 @@ export function MushafPageCanvas({
         return;
       }
 
-      if (event.shiftKey || forceRangeSelection) {
+      if (event.shiftKey) {
         onSelectRangeToAyah(hitAyah);
         if (event.shiftKey) {
           const canvasEl = canvasRef.current;
@@ -1680,7 +1678,6 @@ export function MushafPageCanvas({
       onClearSelection,
       onSelectRangeToAyah,
       onSelectSingleAyah,
-      forceRangeSelection,
     ],
   );
 

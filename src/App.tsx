@@ -171,8 +171,6 @@ function App() {
     useState<boolean>(false);
   const [mobileVerseSheetAyah, setMobileVerseSheetAyah] =
     useState<SelectedAyah | null>(null);
-  const [isMobileRangeSelecting, setIsMobileRangeSelecting] =
-    useState<boolean>(false);
   const { stepUiZoom, resetUiZoom } = display;
 
   const [isTafsirOpen, setIsTafsirOpen] = useState<boolean>(false);
@@ -665,7 +663,6 @@ function App() {
   const handleSelectRangeToAyah = useCallback(
     (ayah: SelectedAyah) => {
       setHighlightedAyah(null);
-      setIsMobileRangeSelecting(false);
       selectRangeToAyah(ayah);
     },
     [selectRangeToAyah],
@@ -700,7 +697,6 @@ function App() {
 
   const handleClearSelection = useCallback(() => {
     setHighlightedAyah(null);
-    setIsMobileRangeSelecting(false);
     clearSelection();
   }, [clearSelection]);
 
@@ -788,7 +784,11 @@ function App() {
     setIsTajweedSettingsOpen(false);
     return true;
   });
-  useAndroidBackHandler(isMobileRangeSelecting || selectedAyahs.length > 0, () => {
+  useAndroidBackHandler(isBackupDialogOpen, () => {
+    setIsBackupDialogOpen(false);
+    return true;
+  });
+  useAndroidBackHandler(selectedAyahs.length > 0, () => {
     handleClearSelection();
     return true;
   });
@@ -1388,7 +1388,6 @@ function App() {
               onPageJump={handlePageJump}
               onSelectSingleAyah={handleSelectSingleAyah}
               onSelectRangeToAyah={handleSelectRangeToAyah}
-              forceRangeSelection={isMobileRangeSelecting}
               onEnsureContextSelection={handleEnsureContextSelection}
               onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}
@@ -1504,7 +1503,6 @@ function App() {
               onPageJump={handlePageJump}
               onSelectSingleAyah={handleSelectSingleAyah}
               onSelectRangeToAyah={handleSelectRangeToAyah}
-              forceRangeSelection={isMobileRangeSelecting}
               onEnsureContextSelection={handleEnsureContextSelection}
               onClearSelection={handleClearSelection}
               onCopyAyahs={handleCopyAyahs}

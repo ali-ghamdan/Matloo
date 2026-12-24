@@ -61,7 +61,6 @@ export interface MushafSinglePageViewProps {
   onPageJump: (targetPage: number) => void;
   onSelectSingleAyah: (ayah: SelectedAyah) => void;
   onSelectRangeToAyah: (ayah: SelectedAyah) => void;
-  forceRangeSelection?: boolean;
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
   onClearSelection: () => void;
   onCopyAyahs: (ayahs: readonly SelectedAyah[]) => void;
@@ -112,7 +111,6 @@ export function MushafSinglePageView({
   onPageJump,
   onSelectSingleAyah,
   onSelectRangeToAyah,
-  forceRangeSelection = false,
   onEnsureContextSelection,
   onClearSelection,
   onCopyAyahs,
@@ -412,7 +410,6 @@ export function MushafSinglePageView({
               selectedAyahKeySet={selectedAyahKeySet}
               onSelectSingleAyah={onSelectSingleAyah}
               onSelectRangeToAyah={onSelectRangeToAyah}
-              forceRangeSelection={forceRangeSelection}
               onEnsureContextSelection={onEnsureContextSelection}
               onClearSelection={onClearSelection}
               onCopyAyahs={onCopyAyahs}
