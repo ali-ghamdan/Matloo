@@ -16,11 +16,16 @@
   - Wave 4.1 (`a77aed9`): added Tajweed family color editor controls with persistence and reset.
   - Wave 4.2 (`4f14380`): added unique non-color rule cues across settings, legend, and tooltips.
   - Wave 3.1 CI (`d094bc6`): `.github/workflows/android.yml` fails fast on partial release signing secrets.
+  - Wave 7.1 (`32f07e9`): reconciled `AGENTS.md`, `docs/MOBILE.md`, and `docs/IMPLEMENTATION.md`.
+  - Wave 5.1 (`a4c0a7e`): added Vitest + Testing Library React component harness (`5/5` files, `8/8` tests).
+  - Wave 5.2 (`ba97c6e`): added Rust backup archive round-trip, corrupt-DB, and path-traversal tests (and hardened `is_allowed_backup_zip_path`).
+  - Wave 6.1 (`cfc4b63`): lazy-loaded 10 optional dialogs/sidebars and removed the `tasmee-reference.ts` ineffective dynamic import warning (`index-*.js` reduced `10,644.73 kB` → `10,479.15 kB`).
 - **Blocked / pending:**
-  - Wave 1.1 live inference: deferred/blocked on valid Quran Lab credentials and explicit approval.
-  - Waves 1.2, 1.3 (hardware), 2.2 (hardware): blocked (no physical `arm64` Android device attached).
-  - Waves 3.2, 3.3: pending keystore owner/secrets and physical device.
-  - Phase 5 (React component harness, backup round-trip, E2E) & Phase 6 (bundle/perf): pending.
+  - Wave 1.1 live inference: deferred/blocked on valid Quran Lab credentials (`invalid_key`) and explicit approval.
+  - Wave 1.2 spoken Android Tasmee: blocked on `RECORD_AUDIO` permission grant and valid SDK config.
+  - Waves 1.3 (hardware recovery) & 2.2 (background audio/MediaSession lifecycle): Samsung `SM-G975U` (`R38M603GWRK`, Android 12) is connected and smoke-tested on older APK; rebuilding/installing `HEAD` and interactive lock-screen/Bluetooth/mic-revocation checks remain.
+  - Waves 3.2, 3.3: pending keystore owner/CI signing secrets and clean-install/upgrade validation.
+  - Wave 5.3 (full E2E reader workflows) & Wave 7.2 (RC `0.5.0`): pending above gates.
 
 ## Shipped phases
 
