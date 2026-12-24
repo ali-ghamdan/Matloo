@@ -1780,8 +1780,10 @@ function App() {
         {isAndroid && (
           <MobileVerseSheet
             ayah={mobileVerseSheetAyah}
+            bookmarks={bookmarks}
             onClose={() => setMobileVerseSheetAyah(null)}
             onCopy={(ayah) => void handleCopyAyahs([ayah])}
+            onCopyAsImage={(ayah) => handleCopyAyahsAsImage([ayah])}
             onOpenTafsir={(ayah) => handleOpenTafsirForAyahs([ayah])}
             onPlay={(ayah) =>
               requestAudioAction({
@@ -1792,6 +1794,45 @@ function App() {
                   endAyah: ayah.ayah,
                 },
               })
+            }
+            onPlayFromHere={(ayah) => {
+              const endAyah =
+                SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                ayah.ayah;
+              requestAudioAction({
+                range: {
+                  startSurah: ayah.surah,
+                  startAyah: ayah.ayah,
+                  endSurah: ayah.surah,
+                  endAyah,
+                },
+              });
+            }}
+            onTasmeeFromHere={(ayah) => {
+              const endAyah =
+                SURAHS.find((s) => s.number === ayah.surah)?.ayahCount ??
+                ayah.ayah;
+              void tasmee.startSession({
+                mode: "strict_hide",
+                maskStyle: "hide",
+                rangeType: "ayah_range",
+                startSurah: ayah.surah,
+                startAyah: ayah.ayah,
+                endSurah: ayah.surah,
+                endAyah,
+                startPage: ayah.page,
+                endPage: null,
+                sensitivity: "strict",
+                holdOnMistake: true,
+                detectTajweed: false,
+                includeUnverifiedChecks: false,
+                soundEnabled: true,
+              });
+            }}
+            onAssignBookmark={handleAssignSingleBookmark}
+            onOpenBookmarksSidebar={handleOpenBookmarks}
+            onOpenQiraatInspector={(ayah) =>
+              handleOpenQiraatInspectorForAyahs([ayah])
             }
           />
         )}
