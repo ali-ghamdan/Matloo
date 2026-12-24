@@ -144,4 +144,20 @@ describe("design token contrast", () => {
       assertContrast(themes, "dark", foreground, background, minimum);
     }
   });
+
+  it("meets WCAG AA and UI contrast for semantic, bookmark, and input pairs across all themes", () => {
+    const checks: ReadonlyArray<readonly [ThemeName, string, string, number]> = [
+      ["dark", "destructive", "card", 4.5],
+      ["light", "input", "background", 3],
+      ["light", "bookmark-multi", "sidebar", 4.5],
+      ["sepia", "input", "background", 3],
+      ["sepia", "primary", "sidebar", 4.5],
+      ["sepia", "destructive", "background", 4.5],
+      ["sepia", "bookmark-single", "sidebar", 4.5],
+      ["sepia", "bookmark-multi", "sidebar", 4.5],
+    ];
+    for (const [theme, foreground, background, minimum] of checks) {
+      assertContrast(themes, theme, foreground, background, minimum);
+    }
+  });
 });
