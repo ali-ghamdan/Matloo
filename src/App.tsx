@@ -1183,7 +1183,6 @@ function App() {
               onHighlightComplete={handleHighlightComplete}
               isTajweedEnabled={effectiveTajweedEnabled}
               tajweedColorOverrides={tajweedSettings.settings.colorOverrides}
-              tajweedNonColorCues={tajweedSettings.settings.nonColorCues}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
@@ -1295,7 +1294,6 @@ function App() {
               onHighlightComplete={handleHighlightComplete}
               isTajweedEnabled={effectiveTajweedEnabled}
               tajweedColorOverrides={tajweedSettings.settings.colorOverrides}
-              tajweedNonColorCues={tajweedSettings.settings.nonColorCues}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}
@@ -1411,7 +1409,6 @@ function App() {
               onHighlightComplete={handleHighlightComplete}
               isTajweedEnabled={effectiveTajweedEnabled}
               tajweedColorOverrides={tajweedSettings.settings.colorOverrides}
-              tajweedNonColorCues={tajweedSettings.settings.nonColorCues}
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={handleToggleTajweedFamily}
               isSegmentsEnabled={isSegmentsEnabled}

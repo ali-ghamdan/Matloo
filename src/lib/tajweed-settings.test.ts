@@ -9,11 +9,9 @@ import {
 test("parseTajweedSettings returns defaults for invalid input", () => {
   assert.deepEqual(parseTajweedSettings(null), {
     colorOverrides: {},
-    nonColorCues: false,
   });
   assert.deepEqual(parseTajweedSettings("{not json"), {
     colorOverrides: {},
-    nonColorCues: false,
   });
 });
 
@@ -21,12 +19,10 @@ test("parseTajweedSettings keeps valid overrides and flags", () => {
   const parsed = parseTajweedSettings(
     JSON.stringify({
       colorOverrides: { ghn: "#abcdef", bad: "red", qlq: "#123456" },
-      nonColorCues: true,
     }),
   );
   assert.deepEqual(parsed, {
     colorOverrides: { ghn: "#ABCDEF", qlq: "#123456" },
-    nonColorCues: true,
   });
 });
 

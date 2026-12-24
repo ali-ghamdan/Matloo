@@ -123,7 +123,6 @@ export interface MushafPageCanvasProps {
   disabledTajweedFamilies?: ReadonlySet<string>;
   onToggleTajweedFamily?: (familyId: string) => void;
   tajweedColorOverrides?: Readonly<Record<string, string>>;
-  tajweedNonColorCues?: boolean;
   isSegmentsEnabled?: boolean;
   disabledSegmentCategories?: ReadonlySet<string>;
   resolvedTheme?: ResolvedTheme;
@@ -183,7 +182,6 @@ export function MushafPageCanvas({
   disabledTajweedFamilies,
   onToggleTajweedFamily,
   tajweedColorOverrides,
-  tajweedNonColorCues = false,
   isSegmentsEnabled = false,
   disabledSegmentCategories,
   resolvedTheme = "dark",
@@ -877,56 +875,6 @@ export function MushafPageCanvas({
     rendererRef.current.draw(page, view, dpr);
 
     if (
-      isTajweedEnabled &&
-      tajweedNonColorCues &&
-      tajweedSpansRef.current.size > 0
-    ) {
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        const familyById = new Map(
-          TAJWEED_FAMILIES.map((family, index) => [family.id, { family, index }]),
-        );
-        const dashPatterns: number[][] = [
-          [5, 3],
-          [2, 2],
-          [8, 2, 2, 2],
-          [1, 2],
-        ];
-        for (const [wordIndexRaw, spans] of tajweedSpansRef.current.entries()) {
-          const primary = spans[0];
-          if (!primary) continue;
-          const box = page.wordBoundsView(wordIndexRaw);
-          if (box.x1 <= box.x0 || box.y1 <= box.y0) continue;
-          const known = familyById.get(primary.familyId);
-          const pattern =
-            dashPatterns[(known?.index ?? 0) % dashPatterns.length] ?? dashPatterns[0];
-          const color = known
-            ? resolveFamilyColor(
-                known.family,
-                isDarkTheme,
-                tajweedColorOverrides,
-              )
-            : (tajweedColorOverrides?.[primary.familyId] ??
-              (isDarkTheme ? "#38BDF8" : "#0284C7"));
-          ctx.strokeStyle = color;
-          ctx.lineWidth = Math.max(1.5, 1.5 * dpr);
-          ctx.setLineDash(pattern.map((value) => value * dpr));
-          const y = Math.min(
-            canvas.height - 2 * dpr,
-            (box.y1 + 1.5) * dpr,
-          );
-          ctx.beginPath();
-          ctx.moveTo((box.x0 + 1) * dpr, y);
-          ctx.lineTo((box.x1 - 1) * dpr, y);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-    }
-
-    if (
       tasmeeOverlay?.active &&
       tasmeeOverlay.maskStyle === "hide" &&
       maskedWordIndices.length > 0
@@ -1087,7 +1035,6 @@ export function MushafPageCanvas({
     bookmarkColorsByAyah,
     tajweedRevision,
     tajweedColorOverrides,
-    tajweedNonColorCues,
     onActiveTasmeeWordRect,
     inlinePaddingPx,
   ]);

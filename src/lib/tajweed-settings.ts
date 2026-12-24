@@ -1,13 +1,11 @@
 export interface TajweedSettings {
   readonly colorOverrides: Readonly<Record<string, string>>;
-  readonly nonColorCues: boolean;
 }
 
 export const TAJWEED_SETTINGS_STORAGE_KEY = "matloo.tajweedSettings.v1";
 
 export const DEFAULT_TAJWEED_SETTINGS: TajweedSettings = {
   colorOverrides: {},
-  nonColorCues: false,
 };
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -18,15 +16,14 @@ export function isHexColor(value: unknown): value is string {
 
 export function parseTajweedSettings(raw: string | null): TajweedSettings {
   if (!raw) {
-    return { colorOverrides: {}, nonColorCues: false };
+    return { colorOverrides: {} };
   }
   try {
     const parsed = JSON.parse(raw) as {
       colorOverrides?: unknown;
-      nonColorCues?: unknown;
     } | null;
     if (!parsed || typeof parsed !== "object") {
-      return { colorOverrides: {}, nonColorCues: false };
+      return { colorOverrides: {} };
     }
     const overrides: Record<string, string> = {};
     if (
@@ -44,10 +41,9 @@ export function parseTajweedSettings(raw: string | null): TajweedSettings {
     }
     return {
       colorOverrides: overrides,
-      nonColorCues: parsed.nonColorCues === true,
     };
   } catch {
-    return { colorOverrides: {}, nonColorCues: false };
+    return { colorOverrides: {} };
   }
 }
 

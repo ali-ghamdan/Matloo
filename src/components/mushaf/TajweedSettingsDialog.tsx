@@ -103,20 +103,6 @@ export function TajweedSettingsDialog({
           </div>
         </div>
 
-        <label className="flex shrink-0 cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm">
-          <span className="font-medium">
-            تمييز إضافي غير لوني (خطوط متقطعة)
-          </span>
-          <input
-            type="checkbox"
-            checked={settings.nonColorCues}
-            onChange={(event) =>
-              onChange({ ...settings, nonColorCues: event.target.checked })
-            }
-            className="size-4 accent-primary"
-          />
-        </label>
-
         <DialogFooter className="shrink-0 gap-2 sm:justify-between">
           <Button
             type="button"
@@ -124,7 +110,6 @@ export function TajweedSettingsDialog({
             onClick={() =>
               onChange({
                 colorOverrides: {},
-                nonColorCues: settings.nonColorCues,
               })
             }
           >
