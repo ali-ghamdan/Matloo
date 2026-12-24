@@ -160,6 +160,9 @@ fn copy_zip_entry_limited(
 }
 
 fn is_allowed_backup_zip_path(name: &str) -> bool {
+    if name.contains('\\') || name.split('/').any(|seg| seg == "..") {
+        return false;
+    }
     name == "manifest.json"
         || name == "db/matloo.db"
         || name == "db/audio_cache.db"
@@ -577,6 +580,144 @@ mod tests {
         )
         .expect("write manifest");
         assert!(parse_backup_manifest(&path).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn unique_test_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "matloo_backup_{label}_{}_{}",
+            std::process::id(),
+            unix_timestamp_secs()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create test dir");
+        dir
+    }
+
+    fn write_zip_entries(archive_path: &Path, entries: &[(&str, &[u8])]) {
+        let file = File::create(archive_path).expect("create zip");
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
+        for (name, bytes) in entries {
+            zip.start_file(*name, opts).expect("start zip entry");
+            zip.write_all(bytes).expect("write zip entry");
+        }
+        zip.finish().expect("finish zip");
+    }
+
+    #[test]
+    fn backup_manifest_rejects_unsupported_version() {
+        let dir = unique_test_dir("bad_version");
+        let path = dir.join("manifest.json");
+        fs::write(
+            &path,
+            r#"{"format":"matloo-backup","version":99,"createdAt":0,"appVersion":"0.4.0"}"#,
+        )
+        .expect("write manifest");
+        assert!(parse_backup_manifest(&path).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_extract_rejects_malformed_zip_and_path_traversal() {
+        let dir = unique_test_dir("bad_zip");
+        let bad_zip = dir.join("corrupt.zip");
+        fs::write(&bad_zip, b"not-a-valid-zip").expect("write corrupt zip");
+        assert!(extract_backup_archive(&bad_zip, &dir.join("out1")).is_err());
+
+        let trav_zip = dir.join("trav.zip");
+        write_zip_entries(&trav_zip, &[("files/resources/../../evil.txt", b"boom")]);
+        assert!(extract_backup_archive(&trav_zip, &dir.join("out2")).is_err());
+        assert!(!is_allowed_backup_zip_path("/tmp/evil.txt"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_round_trip_restores_databases_and_files_and_rejects_corrupt_db() {
+        let dir = unique_test_dir("round_trip");
+        let src_main_path = dir.join("src_matloo.db");
+        let src_audio_path = dir.join("src_audio.db");
+        let archive_path = dir.join("backup.zip");
+        let staging = dir.join("staging");
+
+        // Build source main & audio DBs with real migrations
+        let mut src_main = Connection::open(&src_main_path).expect("open src main");
+        run_migrations(&mut src_main).expect("migrate src main");
+        src_main
+            .execute(
+                "INSERT INTO app_state (key, value, updated_at) VALUES ('last_page', '42', 1700000000)",
+                [],
+            )
+            .expect("insert app_state");
+        drop(src_main);
+
+        let src_audio = init_audio_cache_db(&src_audio_path).expect("migrate src audio");
+        drop(src_audio);
+
+        let manifest = serde_json::to_vec(&BackupManifest {
+            format: BACKUP_FORMAT.to_string(),
+            version: BACKUP_VERSION,
+            created_at: unix_timestamp_secs(),
+            app_version: "0.4.0".to_string(),
+        })
+        .expect("serialize manifest");
+
+        write_zip_entries(
+            &archive_path,
+            &[
+                ("manifest.json", &manifest),
+                ("db/matloo.db", &fs::read(&src_main_path).expect("read src main")),
+                ("db/audio_cache.db", &fs::read(&src_audio_path).expect("read src audio")),
+                ("files/resources/sample.txt", b"matloo-resource-data"),
+            ],
+        );
+
+        // Extract, validate, and restore into fresh DBs
+        fs::create_dir_all(&staging).expect("create staging");
+        extract_backup_archive(&archive_path, &staging).expect("extract");
+        parse_backup_manifest(&staging.join("manifest.json")).expect("parse manifest");
+        validate_restored_databases(&staging).expect("validate dbs");
+
+        let mut dst_main = Connection::open(dir.join("dst_matloo.db")).expect("open dst main");
+        run_migrations(&mut dst_main).expect("migrate dst main");
+        restore_database_tables(
+            &mut dst_main,
+            &staging.join("db/matloo.db"),
+            MAIN_TABLES_CHILD_FIRST,
+            MAIN_TABLES_PARENT_FIRST,
+        )
+        .expect("restore main");
+        let page: String = dst_main
+            .query_row(
+                "SELECT value FROM app_state WHERE key = 'last_page'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("query restored last_page");
+        assert_eq!(page, "42");
+
+        let dst_resources = dir.join("dst_resources");
+        assert!(replace_dir_from_backup(&staging, &dst_resources, "resources", 1).expect("replace"));
+        assert_eq!(
+            fs::read(dst_resources.join("sample.txt")).expect("read restored file"),
+            b"matloo-resource-data"
+        );
+
+        // Missing backup subdir leaves existing data untouched
+        assert!(
+            !replace_dir_from_backup(&staging, &dst_resources, "recitations", 2)
+                .expect("missing subdir ok")
+        );
+        assert!(dst_resources.join("sample.txt").exists());
+
+        // Corrupt SQLite payload fails validation before touching destination DB
+        let corrupt_staging = dir.join("corrupt_staging");
+        fs::create_dir_all(corrupt_staging.join("db")).expect("create corrupt db dir");
+        fs::write(corrupt_staging.join("db/matloo.db"), b"not sqlite").expect("write corrupt main");
+        fs::write(corrupt_staging.join("db/audio_cache.db"), b"not sqlite")
+            .expect("write corrupt audio");
+        assert!(validate_restored_databases(&corrupt_staging).is_err());
+
         let _ = fs::remove_dir_all(&dir);
     }
 }
