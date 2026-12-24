@@ -908,10 +908,6 @@ fn flush(&mut self) -> Vec<f32> {
 }
 }
 
-fn resample_linear_to_16k(input: &[f32], source_sample_rate: u32) -> Vec<f32> {
-resample_sinc(input, source_sample_rate, TARGET_SAMPLE_RATE)
-}
-
 fn resample_sinc(
 input: &[f32],
 source_sample_rate: u32,

@@ -173,13 +173,13 @@ fn parse_env_file_captures_mobile_key_separately() {
 #[test]
 fn resample_16k_is_identity() {
     let input = vec![0.1_f32, -0.2, 0.3, -0.4];
-    assert_eq!(resample_linear_to_16k(&input, 16_000), input);
+    assert_eq!(resample_sinc(&input, 16_000, TARGET_SAMPLE_RATE), input);
 }
 
 #[test]
 fn resample_48k_to_16k_reduces_by_three() {
     let input: Vec<f32> = (0..480).map(|i| (i as f32) / 480.0).collect();
-    let out = resample_linear_to_16k(&input, 48_000);
+    let out = resample_sinc(&input, 48_000, TARGET_SAMPLE_RATE);
     assert_eq!(out.len(), 160);
     assert!((out[0] - 0.0).abs() < 2e-3);
     assert!((out[80] - 0.5).abs() < 1e-3);
@@ -188,22 +188,19 @@ fn resample_48k_to_16k_reduces_by_three() {
 #[test]
 fn resample_attenuates_high_frequency_aliasing() {
     let input: Vec<f32> = (0..4800)
-        .map(|i| {
-            (2.0 * std::f64::consts::PI * 18_000.0 * i as f64 / 48_000.0).sin() as f32
-        })
+        .map(|i| (2.0 * std::f64::consts::PI * 18_000.0 * i as f64 / 48_000.0).sin() as f32)
         .collect();
-    let out = resample_linear_to_16k(&input, 48_000);
+    let out = resample_sinc(&input, 48_000, TARGET_SAMPLE_RATE);
     assert!(!out.is_empty());
-    let rms = (out.iter().map(|s| (*s as f64) * (*s as f64)).sum::<f64>()
-        / out.len() as f64)
-        .sqrt();
+    let rms =
+        (out.iter().map(|s| (*s as f64) * (*s as f64)).sum::<f64>() / out.len() as f64).sqrt();
     assert!(rms < 0.15, "18 kHz sine RMS after resampling was {rms}");
 }
 
 #[test]
 fn resample_empty_returns_empty() {
-    assert!(resample_linear_to_16k(&[], 44_100).is_empty());
-    assert!(resample_linear_to_16k(&[0.5], 0).is_empty());
+    assert!(resample_sinc(&[], 44_100, TARGET_SAMPLE_RATE).is_empty());
+    assert!(resample_sinc(&[0.5], 0, TARGET_SAMPLE_RATE).is_empty());
 }
 
 #[test]

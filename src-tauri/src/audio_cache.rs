@@ -510,7 +510,7 @@ pub fn recalculate_offline_recitation(
     if surah_count <= 0 {
         delete_offline_recitation(conn, recitation_code, tier)?;
     } else {
-        let now = unix_timestamp_secs() as i64;
+        let now = unix_timestamp_secs();
         conn.execute(
             "INSERT INTO offline_recitations (recitation_code, tier, surah_count, total_bytes, status, updated_at)
              VALUES (?1, ?2, ?3, ?4, 'partial', ?5)

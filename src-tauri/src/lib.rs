@@ -28,14 +28,13 @@ use tauri::{Emitter, WebviewWindowBuilder};
 #[cfg(target_os = "linux")]
 fn is_trusted_media_origin(uri: &str) -> bool {
     for origin in ["tauri://localhost", "http://localhost:5173"] {
-        if let Some(rest) = uri.strip_prefix(origin) {
-            if rest.is_empty()
+        if let Some(rest) = uri.strip_prefix(origin)
+            && (rest.is_empty()
                 || rest.starts_with('/')
                 || rest.starts_with('?')
-                || rest.starts_with('#')
-            {
-                return true;
-            }
+                || rest.starts_with('#'))
+        {
+            return true;
         }
     }
     false
@@ -47,11 +46,11 @@ pub fn run() {
 
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
-        if window.label() == "main" {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
-            }
+        if window.label() == "main"
+            && let tauri::WindowEvent::CloseRequested { api, .. } = event
+        {
+            api.prevent_close();
+            let _ = window.hide();
         }
     });
 
@@ -234,17 +233,14 @@ pub fn run() {
                             button_state: MouseButtonState::Up,
                             ..
                         } = event
+                            && let Some(w) = tray.app_handle().get_webview_window("main")
                         {
-                            if let Some(w) =
-                                tray.app_handle().get_webview_window("main")
-                            {
-                                if w.is_visible().unwrap_or(false) {
-                                    let _ = w.hide();
-                                } else {
-                                    let _ = w.show();
-                                    let _ = w.unminimize();
-                                    let _ = w.set_focus();
-                                }
+                            if w.is_visible().unwrap_or(false) {
+                                let _ = w.hide();
+                            } else {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
                             }
                         }
                     })

@@ -636,11 +636,8 @@ async fn run_recitation_download(
     let missing: Vec<(usize, u16, String)> = plan
         .iter()
         .enumerate()
-        .filter_map(|(idx, (surah, file))| {
-            file.bytes
-                .is_none()
-                .then(|| (idx, *surah, file.url.clone()))
-        })
+        .filter(|&(_, (_, file))| file.bytes.is_none())
+        .map(|(idx, (surah, file))| (idx, *surah, file.url.clone()))
         .collect();
     if !missing.is_empty() {
         let probed: Vec<(usize, Option<u64>)> = tokio::select! {

@@ -130,7 +130,7 @@ fn pick_backend(app: &AppHandle, storage_dir: PathBuf) -> Box<dyn TasmeeBackend>
     ))]
     {
         let _ = app;
-        return Box::new(native_backend::DesktopC::new(storage_dir));
+        Box::new(native_backend::DesktopC::new(storage_dir))
     }
     #[cfg(all(
         not(target_os = "android"),
