@@ -57,7 +57,7 @@ export function TajweedPageLegend({
       dir="rtl"
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
-      className="absolute inset-x-3 bottom-2.5 z-10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md bg-[#181715]/85 px-2 py-1.5 backdrop-blur-[2px]"
+      className="absolute inset-x-3 bottom-2.5 z-10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md border border-border/60 bg-popover/85 px-2 py-1.5 text-popover-foreground backdrop-blur-[2px]"
       role="group"
       aria-label={`أحكام التجويد — الصفحة ${toArabicNumbers(pageNumber)}`}
     >

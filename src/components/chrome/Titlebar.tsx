@@ -413,10 +413,10 @@ export function Titlebar({
                 <div className="grid grid-cols-4 gap-1" role="group" aria-label="المظهر">
                   {(
                     [
-                      { value: "system", label: "تلقائي", Icon: MonitorIcon },
-                      { value: "dark", label: "ليلي", Icon: MoonIcon },
-                      { value: "light", label: "نهاري", Icon: SunIcon },
-                      { value: "sepia", label: "سيبيا", Icon: PaletteIcon },
+                      { value: "system", label: "النظام", Icon: MonitorIcon },
+                      { value: "dark", label: "داكن", Icon: MoonIcon },
+                      { value: "light", label: "فاتح", Icon: SunIcon },
+                      { value: "sepia", label: "ورقي", Icon: PaletteIcon },
                     ] as const
                   ).map(({ value, label, Icon }) => (
                     <Button

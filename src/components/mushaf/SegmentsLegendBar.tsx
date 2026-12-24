@@ -24,7 +24,7 @@ export function SegmentsLegendBar({
       <div
         role="group"
         aria-label="دليل ألوان التظليل الموضوعي"
-        className="pointer-events-auto flex max-w-4xl flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-lg border border-border/80 bg-[#181715]/92 px-3 py-1.5 shadow-lg backdrop-blur-sm"
+        className="pointer-events-auto flex max-w-4xl flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-lg border border-border/80 bg-popover/92 px-3 py-1.5 text-popover-foreground shadow-lg backdrop-blur-sm"
       >
         {SEGMENT_CATEGORIES.map((category) => {
           const isDisabled = disabledCategories.has(category.id);
