@@ -39,6 +39,9 @@ jobs:
       - name: Run TypeScript unit tests
         run: pnpm test
 
+      - name: Run UI component tests
+        run: pnpm test:ui
+
       - name: Typecheck & Build
         run: pnpm build
 
