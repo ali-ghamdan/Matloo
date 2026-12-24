@@ -121,12 +121,12 @@ Gate: usable on 360×800 and 390×844; no horizontal scroll; scrolling at 60fps;
 
 ### Phase 3 — Audio, radio, resources, tafsir
 
-**Status:** Wave 5 done — remote recitation playback and offline surah playback through `http://matloo-audio.localhost/...` verified on the phone (play, pause, seek/next, local Range serving); radio toggles from mobile settings; the audio HUD now sits above the bottom nav. Resource/tafsir dialogs open on mobile. Background playback and Android MediaSession remain out of v1. Residual cleanup verified on device: trusted click on the HUD surah download button enters the disabled/spinner state, completes, hides the button, writes the offline file, resolves an `http://matloo-audio.localhost/...` URL, and plays locally in airplane mode.
+**Status:** Wave 5 done — remote recitation playback and offline surah playback through `http://matloo-audio.localhost/...` verified on the phone (play, pause, seek/next, local Range serving); radio toggles from mobile settings; the audio HUD now sits above the bottom nav. Resource/tafsir dialogs open on mobile. `MediaPlaybackService` and Android `MediaSession` bridge code now exist in source (`d6e5ad2`, with unit/contract tests passing), while full physical-device background lifecycle verification remains open (Wave 2.2). Residual cleanup verified on device: trusted click on the HUD surah download button enters the disabled/spinner state, completes, hides the button, writes the offline file, resolves an `http://matloo-audio.localhost/...` URL, and plays locally in airplane mode.
 
 1. Verify playback through `matloo-audio.localhost` (Range support already implemented server-side).
 2. Downloads (resources, recitations, tafsir) use `reqwest` in Rust — works on Android; verify storage paths and progress events.
-3. Media controls (`souvlaki`) are desktop-only; no Android MediaSession in v1 unless requested.
-4. Background playback: out of v1 (no foreground service). Playback is foreground-only.
+3. Media controls use `souvlaki` on desktop and `MediaPlaybackService`/`MediaSession` on Android (bridge committed in `d6e5ad2`; physical lifecycle verification pending in Wave 2.2).
+4. Background playback is wired via `mediaPlayback` foreground service; lock-screen, Bluetooth/headset, notification-denial, and process-recreation verification remain open until physical-device testing completes.
 
 Gate: recitation audio plays, radio and download manager work, tafsir opens.
 

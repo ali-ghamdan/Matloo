@@ -3,7 +3,24 @@
 **Hierarchy:** Project → Phase → Milestone → Task [→ Subtask]
 
 **Current release:** `0.4.0` (desktop + Android preview).
+**Detailed roadmap:** `docs/IMPLEMENTATION_PLAN.md` (wave-by-wave acceptance criteria and verification gates).
 **Sources of truth:** `AGENTS.md` (invariants), `docs/MOBILE.md` (Android decisions/residuals), `docs/DEVELOPMENT.md` (build/credentials), `DESIGN.md` (UI tokens).
+
+## Active wave progress (local commits after `origin/main`)
+
+- **Complete (code & automated tests):**
+  - Wave 0.1 (`ae058b8`): cleared baseline Rust Clippy failures.
+  - Wave 1.1 offline (`c0797ac`): aligned Tasmee feedback with SDK calibration contract + v4.1.5 vector fixture (app remains pinned to `4.1.2`).
+  - Wave 2.1 (`d6e5ad2`): completed React/Rust/Kotlin `MediaPlaybackService`/`MediaSession` bridge and contract tests.
+  - Wave 1.3 hardening (`cafe0ec`): hardened native/JS Tasmee startup, cancellation, finish, and cleanup.
+  - Wave 4.1 (`a77aed9`): added Tajweed family color editor controls with persistence and reset.
+  - Wave 4.2 (`4f14380`): added unique non-color rule cues across settings, legend, and tooltips.
+  - Wave 3.1 CI (`d094bc6`): `.github/workflows/android.yml` fails fast on partial release signing secrets.
+- **Blocked / pending:**
+  - Wave 1.1 live inference: deferred/blocked on valid Quran Lab credentials and explicit approval.
+  - Waves 1.2, 1.3 (hardware), 2.2 (hardware): blocked (no physical `arm64` Android device attached).
+  - Waves 3.2, 3.3: pending keystore owner/secrets and physical device.
+  - Phase 5 (React component harness, backup round-trip, E2E) & Phase 6 (bundle/perf): pending.
 
 ## Shipped phases
 
