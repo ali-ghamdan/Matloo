@@ -159,7 +159,7 @@ export function MobileAudioSheet({
     return () => {
       cancelled = true;
     };
-  }, [currentPage, open, range]);
+  }, [activeMushafId, currentPage, open, range]);
 
   const startSurahMeta = useMemo(
     () => SURAHS.find((s) => s.number === startSurah) ?? SURAHS[0],

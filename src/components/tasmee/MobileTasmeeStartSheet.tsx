@@ -77,7 +77,7 @@ export function MobileTasmeeStartSheet({
     return () => {
       cancelled = true;
     };
-  }, [currentPage, open]);
+  }, [activeMushafId, currentPage, open]);
 
   const startSurahMeta = useMemo(
     () => SURAHS.find((s) => s.number === startSurah) ?? SURAHS[0],
