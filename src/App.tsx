@@ -379,27 +379,24 @@ function App() {
     [currentPage, handlePageJump],
   );
 
+  const resolveMushafAyahPage = useCallback(
+    async (surah: number, ayah: number): Promise<number> => {
+      const hintPage =
+        activeMushafId === "hafs"
+          ? ((await getAyahPage(surah, ayah)) ?? currentPage)
+          : currentPage;
+      return findAyahPageInActiveMushaf(surah, ayah, hintPage);
+    },
+    [activeMushafId, currentPage],
+  );
+
   const handlePlayerJumpToAyah = useCallback(
     (target: { surah: number; ayah: number }) => {
-      if (activeMushafId === "hafs") {
-        void getAyahPage(target.surah, target.ayah)
-          .then((page) => {
-            if (page !== null) {
-              handlePageJump(page);
-            }
-          })
-          .catch(() => {});
-        return;
-      }
-      void findAyahPageInActiveMushaf(
-        target.surah,
-        target.ayah,
-        currentPage,
-      )
+      void resolveMushafAyahPage(target.surah, target.ayah)
         .then((page) => handlePageJump(page))
         .catch(() => {});
     },
-    [activeMushafId, currentPage, handlePageJump],
+    [handlePageJump, resolveMushafAyahPage],
   );
 
   const audioPlayer = useAudioPlayer({
@@ -467,36 +464,37 @@ function App() {
     }
     let cancelled = false;
     const resolve = async () => {
-      const page =
-        activeMushafId === "hafs"
-          ? await getAyahPage(playingSurah, playingAyah)
-          : await findAyahPageInActiveMushaf(
-              playingSurah,
-              playingAyah,
-              currentPage,
-            );
-      if (cancelled || page === null) {
+      const page = await resolveMushafAyahPage(playingSurah, playingAyah);
+      if (cancelled) {
         return;
       }
-      setPlayingAyahLocation({
-        page,
-        surah: playingSurah,
-        ayah: playingAyah,
-        reciterName: playingReciter,
-        isRadio: playingIsRadio,
-      });
+      setPlayingAyahLocation((prev) =>
+        prev &&
+        prev.page === page &&
+        prev.surah === playingSurah &&
+        prev.ayah === playingAyah &&
+        prev.reciterName === playingReciter &&
+        prev.isRadio === playingIsRadio
+          ? prev
+          : {
+              page,
+              surah: playingSurah,
+              ayah: playingAyah,
+              reciterName: playingReciter,
+              isRadio: playingIsRadio,
+            },
+      );
     };
     void resolve().catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [
-    activeMushafId,
-    currentPage,
     playingAyah,
     playingIsRadio,
     playingReciter,
     playingSurah,
+    resolveMushafAyahPage,
   ]);
 
   const handleJumpToPlayingAyah = useCallback(() => {

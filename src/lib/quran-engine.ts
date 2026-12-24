@@ -2,6 +2,7 @@ import { QvpEngine, type QvpPage } from "@quran.ws/engine";
 import qvpWasmUrl from "@quran.ws/engine/qvp_ffi.wasm?url";
 import { readResourcePage } from "@/lib/ipc";
 import { getMushafInkHexForTheme, type ResolvedTheme } from "@/lib/display-settings";
+import { resolveAyahPageFromCandidates } from "@/lib/ayah-page-lookup";
 
 export const MUSHAF_MIN_PAGE = 1;
 export const MUSHAF_MAX_PAGE = 604;
@@ -216,6 +217,8 @@ export function releaseMushafPage(
   evictUnusedPages();
 }
 
+const ayahPageCache = new Map<string, number>();
+
 export async function findAyahPageInActiveMushaf(
   surah: number,
   ayah: number,
@@ -223,35 +226,36 @@ export async function findAyahPageInActiveMushaf(
 ): Promise<number> {
   const safeHint = clampMushafPage(hintPage);
   const targetMushafId = activeMushafId;
-  if (targetMushafId === "hafs") {
-    return safeHint;
+  const cacheKey = `${targetMushafId}:${surah}:${ayah}`;
+  const cached = ayahPageCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
   }
 
-  const candidates = Array.from(
-    new Set(
-      [safeHint, safeHint - 1, safeHint + 1, safeHint - 2, safeHint + 2].map(
-        clampMushafPage,
-      ),
-    ),
-  );
+  const resolved = await resolveAyahPageFromCandidates({
+    surah,
+    ayah,
+    hintPage: safeHint,
+    clampPage: clampMushafPage,
+    hasAyahOnPage: async (candidatePage, targetSurah, targetAyah) => {
+      let page: QvpPage | null = null;
+      try {
+        page = await acquireMushafPage(candidatePage, targetMushafId);
+        return page.ayahs.some(
+          (frag) => frag.surah === targetSurah && frag.ayah === targetAyah,
+        );
+      } finally {
+        if (page) {
+          releaseMushafPage(candidatePage, targetMushafId);
+        }
+      }
+    },
+  });
 
-  for (const candidatePage of candidates) {
-    let page: QvpPage | null = null;
-    try {
-      page = await acquireMushafPage(candidatePage, targetMushafId);
-      if (page.ayahs.some((frag) => frag.surah === surah && frag.ayah === ayah)) {
-        return candidatePage;
-      }
-    } catch {
-      // Ignore missing/unreadable candidate pages and continue checking neighbors.
-    } finally {
-      if (page) {
-        releaseMushafPage(candidatePage, targetMushafId);
-      }
-    }
+  if (resolved.matched) {
+    ayahPageCache.set(cacheKey, resolved.page);
   }
-
-  return safeHint;
+  return resolved.page;
 }
 
 export async function getSurahsOnActiveMushafPage(
