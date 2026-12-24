@@ -107,11 +107,18 @@ export function TajweedSettingsDialog({
                   >
                     <span
                       aria-hidden="true"
-                      className="size-4 shrink-0 rounded-full border border-border"
-                      style={{ backgroundColor: currentColor }}
-                    />
+                      className="flex size-5 shrink-0 items-center justify-center rounded border border-border text-[11px] font-bold leading-none"
+                      style={{
+                        backgroundColor: currentColor,
+                        color: "#FFFFFF",
+                        textShadow: "0 1px 2px rgba(0,0,0,0.65)",
+                      }}
+                    >
+                      {family.cueSymbol}
+                    </span>
                     <span className="min-w-0 flex-1 truncate font-medium">
                       {family.labelAr}
+                      <span className="sr-only"> ({family.cueLabelAr})</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                       {enabled ? (

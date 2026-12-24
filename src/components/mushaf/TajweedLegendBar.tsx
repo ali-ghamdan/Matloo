@@ -18,6 +18,8 @@ interface LegendBarEntry {
   readonly labelAr: string;
   readonly darkColor: string;
   readonly lightColor: string;
+  readonly cueSymbol?: string;
+  readonly cueLabelAr?: string;
 }
 
 export function TajweedPageLegend({
@@ -76,16 +78,25 @@ export function TajweedPageLegend({
           >
             <span
               aria-hidden="true"
-              className="size-2 shrink-0 rounded-full"
+              className="flex size-3.5 shrink-0 items-center justify-center rounded-sm text-[9px] font-bold leading-none"
               style={{
                 backgroundColor: resolveFamilyColor(
                   family,
                   isDarkTheme,
                   colorOverrides,
                 ),
+                color: "#FFFFFF",
+                textShadow: "0 1px 1px rgba(0,0,0,0.7)",
               }}
-            />
-            <span>{family.labelAr}</span>
+            >
+              {family.cueSymbol ?? ""}
+            </span>
+            <span>
+              {family.labelAr}
+              {family.cueLabelAr ? (
+                <span className="sr-only"> ({family.cueLabelAr})</span>
+              ) : null}
+            </span>
           </button>
         );
       })}

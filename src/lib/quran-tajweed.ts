@@ -29,6 +29,10 @@ export interface TajweedFamilyDef {
   readonly darkColor: string;
   readonly prefixes: readonly string[];
   readonly verbosityTier: 1 | 2 | 3;
+  /** Unique non-color visual cue rendered alongside the family color swatch. */
+  readonly cueSymbol: string;
+  /** Accessible Arabic label describing the non-color cue. */
+  readonly cueLabelAr: string;
 }
 
 /**
@@ -45,6 +49,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#FF9442",
     prefixes: ["noon-mushaddadah", "meem-mushaddadah"],
     verbosityTier: 1,
+    cueSymbol: "●",
+    cueLabelAr: "علامة: نقطة ممتلئة",
   },
   {
     id: "qlq",
@@ -54,6 +60,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#F85149",
     prefixes: ["qalqalah-"],
     verbosityTier: 1,
+    cueSymbol: "▲",
+    cueLabelAr: "علامة: مثلث",
   },
   {
     id: "idgh_ghn",
@@ -63,6 +71,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#3FB950",
     prefixes: ["idgham-bi-ghunnah"],
     verbosityTier: 2,
+    cueSymbol: "◆",
+    cueLabelAr: "علامة: معيّن ممتلئ",
   },
   {
     id: "idgh_w_ghn",
@@ -72,6 +82,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#2EA043",
     prefixes: ["idgham-bila-ghunnah"],
     verbosityTier: 2,
+    cueSymbol: "◇",
+    cueLabelAr: "علامة: معيّن مفرغ",
   },
   {
     id: "iqlb",
@@ -81,6 +93,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#38BDF8",
     prefixes: ["iqlab-"],
     verbosityTier: 2,
+    cueSymbol: "↻",
+    cueLabelAr: "علامة: سهم دائري",
   },
   {
     id: "ikhf",
@@ -90,6 +104,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#D946EF",
     prefixes: ["ikhfa-haqiqi", "ikhfa-ghunnah"],
     verbosityTier: 2,
+    cueSymbol: "◐",
+    cueLabelAr: "علامة: نصف دائرة",
   },
   {
     id: "ikhf_shfw",
@@ -99,6 +115,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#F472B6",
     prefixes: ["ikhfa-shafawi", "mutajanisain-ikhfa-shafawi"],
     verbosityTier: 3,
+    cueSymbol: "◑",
+    cueLabelAr: "علامة: نصف دائرة مقابل",
   },
   {
     id: "idghm_shfw",
@@ -108,6 +126,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#84CC16",
     prefixes: ["idgham-shafawi"],
     verbosityTier: 3,
+    cueSymbol: "■",
+    cueLabelAr: "علامة: مربع",
   },
   {
     id: "madda_necessary",
@@ -117,6 +137,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#6366F1",
     prefixes: ["madd-lazim"],
     verbosityTier: 1,
+    cueSymbol: "═",
+    cueLabelAr: "علامة: خطان متوازيان",
   },
   {
     id: "madda_obligatory",
@@ -126,6 +148,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#60A5FA",
     prefixes: ["madd-muttasil"],
     verbosityTier: 1,
+    cueSymbol: "≈",
+    cueLabelAr: "علامة: موجتان",
   },
   {
     id: "madda_permissible",
@@ -135,6 +159,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#818CF8",
     prefixes: ["madd-munfasil", "madd-arid", "madd-silah-kubra"],
     verbosityTier: 2,
+    cueSymbol: "~",
+    cueLabelAr: "علامة: موجة",
   },
   {
     id: "madda_normal",
@@ -144,6 +170,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#93C5FD",
     prefixes: ["madd-tabee"],
     verbosityTier: 3,
+    cueSymbol: "─",
+    cueLabelAr: "علامة: خط مستقيم",
   },
   {
     id: "idgh_mus",
@@ -153,6 +181,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#9CA3AF",
     prefixes: ["mutamathilain-idgham", "mutajanisain-idgham"],
     verbosityTier: 3,
+    cueSymbol: "∷",
+    cueLabelAr: "علامة: أربع نقاط",
   },
   {
     id: "tfk",
@@ -162,6 +192,8 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#4EA1E0",
     prefixes: ["tafkheem-rank-", "raa-tafkheem"],
     verbosityTier: 2,
+    cueSymbol: "▼",
+    cueLabelAr: "علامة: مثلث مقلوب",
   },
   {
     id: "slnt",
@@ -171,8 +203,16 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     darkColor: "#9CA3AF",
     prefixes: [],
     verbosityTier: 3,
+    cueSymbol: "○",
+    cueLabelAr: "علامة: دائرة مفرغة",
   },
 ];
+
+export function getActiveTajweedFamilyCues(
+  disabledFamilies: ReadonlySet<string>,
+): readonly TajweedFamilyDef[] {
+  return TAJWEED_FAMILIES.filter((family) => !disabledFamilies.has(family.id));
+}
 
 export const TAJWEED_FAMILY_BY_ID: ReadonlyMap<string, TajweedFamilyDef> =
   new Map(TAJWEED_FAMILIES.map((f) => [f.id, f]));
@@ -320,6 +360,8 @@ export function findTajweedFamilyAtLetter(
             darkColor: item.darkColor,
             prefixes: [],
             verbosityTier: 2,
+            cueSymbol: "•",
+            cueLabelAr: "علامة: حكم رواية",
           };
         }
       }

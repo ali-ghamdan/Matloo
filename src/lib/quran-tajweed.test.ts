@@ -44,8 +44,10 @@ register(`data:text/javascript,${encodeURIComponent(loaderSource)}`, import.meta
 });
 
 const {
+  TAJWEED_FAMILIES,
   applyQiraatTajweedToPage,
   findTajweedFamilyAtLetter,
+  getActiveTajweedFamilyCues,
   getTajweedFamiliesForMushaf,
   getTajweedFamilyMapForMushaf,
   resolveExportDisabledTajweedFamilies,
@@ -276,4 +278,25 @@ test("resolveExportDisabledTajweedFamilies covers non-Hafs legend rules", () => 
 
   const hafsHideAll = resolveExportDisabledTajweedFamilies([], true);
   assert.ok(hafsHideAll.has("ghn") && !hafsHideAll.has("taqlil"));
+});
+
+test("TAJWEED_FAMILIES define unique non-color cues and disabling removes them", () => {
+  const seenSymbols = new Set<string>();
+  for (const family of TAJWEED_FAMILIES) {
+    assert.ok(family.cueSymbol.trim().length > 0, `missing cueSymbol for ${family.id}`);
+    assert.ok(family.cueLabelAr.trim().length > 0, `missing cueLabelAr for ${family.id}`);
+    assert.ok(
+      !seenSymbols.has(family.cueSymbol),
+      `duplicate cueSymbol ${family.cueSymbol} on ${family.id}`,
+    );
+    seenSymbols.add(family.cueSymbol);
+  }
+
+  const allActive = getActiveTajweedFamilyCues(new Set());
+  assert.equal(allActive.length, TAJWEED_FAMILIES.length);
+
+  const withoutGhn = getActiveTajweedFamilyCues(new Set(["ghn", "qlq"]));
+  assert.equal(withoutGhn.length, TAJWEED_FAMILIES.length - 2);
+  assert.ok(!withoutGhn.some((entry: { id: string }) => entry.id === "ghn"));
+  assert.ok(!withoutGhn.some((entry: { id: string }) => entry.id === "qlq"));
 });

@@ -589,6 +589,8 @@ export function MushafPageCanvas({
                 darkColor: leg?.darkColor ?? "#38BDF8",
                 prefixes: [],
                 verbosityTier: 1,
+                cueSymbol: "•",
+                cueLabelAr: "علامة: حكم رواية",
               });
             }
           }

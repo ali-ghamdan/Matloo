@@ -52,16 +52,23 @@ export function TajweedHoverTooltip({
       <div className="flex items-center gap-1.5 font-medium">
         <span
           aria-hidden="true"
-          className="size-2 shrink-0 rounded-full"
+          className="flex size-4 shrink-0 items-center justify-center rounded-sm text-[10px] font-bold leading-none"
           style={{
             backgroundColor: resolveFamilyColor(
               tooltip.family,
               isDarkTheme,
               tajweedColorOverrides,
             ),
+            color: "#FFFFFF",
+            textShadow: "0 1px 1px rgba(0,0,0,0.7)",
           }}
-        />
-        <span>{tooltip.family.labelAr}</span>
+        >
+          {tooltip.family.cueSymbol}
+        </span>
+        <span>
+          {tooltip.family.labelAr}
+          <span className="sr-only"> ({tooltip.family.cueLabelAr})</span>
+        </span>
       </div>
     </div>,
     document.body,
