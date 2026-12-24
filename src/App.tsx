@@ -784,6 +784,10 @@ function App() {
     setIsMobileBookmarksOpen(false);
     return true;
   });
+  useAndroidBackHandler(isTajweedSettingsOpen, () => {
+    setIsTajweedSettingsOpen(false);
+    return true;
+  });
   useAndroidBackHandler(isMobileRangeSelecting || selectedAyahs.length > 0, () => {
     handleClearSelection();
     return true;
@@ -1938,8 +1942,12 @@ function App() {
         <TajweedSettingsDialog
           open={isTajweedSettingsOpen}
           onOpenChange={setIsTajweedSettingsOpen}
-          settings={tajweedSettings.settings}
-          onChange={tajweedSettings.setSettings}
+          isTajweedEnabled={effectiveTajweedEnabled}
+          disabledTajweedFamilies={disabledTajweedFamilies}
+          onToggleTajweed={handleToggleTajweed}
+          onToggleTajweedFamily={handleToggleTajweedFamily}
+          isDarkTheme={display.resolvedTheme === "dark"}
+          colorOverrides={tajweedSettings.settings.colorOverrides}
         />
 
         {playingAyahLocation &&

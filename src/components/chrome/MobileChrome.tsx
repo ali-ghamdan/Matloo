@@ -294,7 +294,6 @@ export function MobileChrome({
         onOpenChange={setIsSettingsOpen}
         isTajweedEnabled={isTajweedEnabled}
         isTajweedDisabled={isTajweedDisabled}
-        onToggleTajweed={onToggleTajweed}
         onOpenTajweedSettings={onOpenTajweedSettings}
         isSegmentsEnabled={isSegmentsEnabled}
         onOpenSegmentsManager={() => setIsSegmentsDialogOpen(true)}

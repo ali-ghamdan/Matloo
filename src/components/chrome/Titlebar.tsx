@@ -550,14 +550,14 @@ export function Titlebar({
                   size="icon-sm"
                   onClick={onOpenTajweedSettings}
                   disabled={isTajweedDisabled}
-                  aria-label="تخصيص ألوان التجويد"
+                  aria-label="إدارة أحكام التجويد"
                   className="text-muted-foreground hover:text-foreground"
                 />
               }
             >
               <Settings2Icon aria-hidden="true" className="size-3.5" />
             </TooltipTrigger>
-            <TooltipContent side="bottom">تخصيص ألوان التجويد</TooltipContent>
+            <TooltipContent side="bottom">إدارة أحكام التجويد</TooltipContent>
           </Tooltip>
         )}
 
