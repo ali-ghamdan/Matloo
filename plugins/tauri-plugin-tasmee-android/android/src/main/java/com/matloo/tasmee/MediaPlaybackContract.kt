@@ -33,7 +33,7 @@ data class MediaMetadataState(
   val durationMs: Long = 0L,
 )
 
-internal object MediaPlaybackState {
+object MediaPlaybackState {
   @Volatile var isPlaying: Boolean = false
   @Volatile var metadata: MediaMetadataState = MediaMetadataState()
   @Volatile var positionMs: Long = 0L
