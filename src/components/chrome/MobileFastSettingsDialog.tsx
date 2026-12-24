@@ -6,6 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { InstalledMushafOption } from "@/components/chrome/Titlebar";
 import type { ThemePreference } from "@/lib/display-settings";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,9 @@ export interface MobileFastSettingsDialogProps {
   onToggleSegments: () => void;
   themePreference: ThemePreference;
   onSelectTheme: (theme: ThemePreference) => void;
+  installedMushafs?: readonly InstalledMushafOption[];
+  activeMushafId?: string;
+  onSelectMushaf?: (mushafId: string) => void;
 }
 
 const THEME_OPTIONS: readonly {
@@ -42,6 +46,9 @@ export function MobileFastSettingsDialog({
   onToggleSegments,
   themePreference,
   onSelectTheme,
+  installedMushafs,
+  activeMushafId,
+  onSelectMushaf,
 }: MobileFastSettingsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -88,6 +95,29 @@ export function MobileFastSettingsDialog({
             </span>
           </Button>
         </div>
+
+        {installedMushafs && installedMushafs.length > 1 && onSelectMushaf && (
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="mobile-fast-mushaf-select"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              المصحف / الرواية
+            </label>
+            <select
+              id="mobile-fast-mushaf-select"
+              value={activeMushafId ?? installedMushafs[0].id}
+              onChange={(event) => onSelectMushaf(event.target.value)}
+              className="h-10 rounded-lg border border-input bg-background px-2.5 text-base text-foreground sm:text-sm"
+            >
+              {installedMushafs.map((mushaf) => (
+                <option key={mushaf.id} value={mushaf.id}>
+                  {mushaf.nameAr}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2">
           <span className="text-xs font-medium text-muted-foreground">

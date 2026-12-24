@@ -12,6 +12,7 @@ import { MobileFastSettingsDialog } from "@/components/chrome/MobileFastSettings
 import { MobileIndexDialog } from "@/components/chrome/MobileIndexDialog";
 import { MobileSegmentsDialog } from "@/components/chrome/MobileSegmentsDialog";
 import { MobileSettingsDialog } from "@/components/chrome/MobileSettingsDialog";
+import type { InstalledMushafOption } from "@/components/chrome/Titlebar";
 import type { ResourceTab } from "@/components/resources/ResourcesDialog";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { MobileSearchDialog } from "@/components/search/MobileSearchDialog";
@@ -36,6 +37,9 @@ export interface MobileChromeProps {
   onToggleSegmentCategory: (categoryId: string) => void;
   themePreference: ThemePreference;
   onSelectTheme: (theme: ThemePreference) => void;
+  installedMushafs?: readonly InstalledMushafOption[];
+  activeMushafId?: string;
+  onSelectMushaf?: (mushafId: string) => void;
   onToggleBookmarks: () => void;
   onOpenReciterPicker: () => void;
   onOpenResourcesTab: (tab: ResourceTab) => void;
@@ -69,6 +73,9 @@ export function MobileChrome({
   onToggleSegmentCategory,
   themePreference,
   onSelectTheme,
+  installedMushafs,
+  activeMushafId,
+  onSelectMushaf,
   onToggleBookmarks,
   onOpenReciterPicker,
   onOpenResourcesTab,
@@ -271,6 +278,9 @@ export function MobileChrome({
         onToggleSegments={onToggleSegments}
         themePreference={themePreference}
         onSelectTheme={onSelectTheme}
+        installedMushafs={installedMushafs}
+        activeMushafId={activeMushafId}
+        onSelectMushaf={onSelectMushaf}
       />
 
       <MobileSearchDialog

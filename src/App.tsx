@@ -1013,6 +1013,9 @@ function App() {
             onToggleSegmentCategory: handleToggleSegmentCategory,
             themePreference: display.themePreference,
             onSelectTheme: display.setThemePreference,
+            installedMushafs,
+            activeMushafId,
+            onSelectMushaf: (id) => void handleActivateMushaf(id),
             onToggleBookmarks: () =>
               setIsMobileBookmarksOpen((prev) => !prev),
             onOpenReciterPicker: () => {
