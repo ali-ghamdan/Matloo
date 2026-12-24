@@ -62,6 +62,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Presence-only check: emits true/false, never any secret value.
+      # Fails fast on partial secret configuration while keeping debug builds working when none are set.
       - name: Check release signing secrets
         id: signing
         env:
@@ -69,10 +70,17 @@ jobs:
           HAS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
           HAS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
         run: |
-          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_PASSWORD" = "true" ] && [ "$HAS_ALIAS" = "true" ]; then
+          MISSING=()
+          [ "$HAS_KEYSTORE" = "true" ] || MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [ "$HAS_PASSWORD" = "true" ] || MISSING+=("ANDROID_KEYSTORE_PASSWORD")
+          [ "$HAS_ALIAS" = "true" ] || MISSING+=("ANDROID_KEY_ALIAS")
+          if [ "${#MISSING[@]}" -eq 0 ]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "${#MISSING[@]}" -eq 3 ]; then
             echo "available=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Partial Android release signing secrets detected; missing: ${MISSING[*]}"
+            exit 1
           fi
 
       - name: Build debug APK
