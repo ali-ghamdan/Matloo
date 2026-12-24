@@ -1674,10 +1674,23 @@ function App() {
             recitation: audioPlayer.recitation,
             range: audioPlayer.range,
             errorMessage: audioPlayer.errorMessage,
+            getPlayheadSnapshot: () => {
+              const snap = audioPlayer.getPlayheadSnapshot();
+              return {
+                currentTime: Math.max(0, snap.positionMs - snap.verseStartMs),
+                duration: Math.max(0, snap.verseEndMs - snap.verseStartMs),
+              };
+            },
+            isCurrentSurahLocal: audioPlayer.isCurrentSurahLocal,
+            isDownloadingSurah: audioPlayer.isDownloadingSurah,
+            hasOfflineDownloadTarget: audioPlayer.offlineDownloadTarget !== null,
+            onDownloadCurrentSurah: () => void audioPlayer.downloadCurrentSurah(),
             onOpenSettings: () => setIsMobileAudioSheetOpen(true),
             onPause: audioPlayer.pause,
             onResume: () => void audioPlayer.resume(),
             onStop: audioPlayer.stop,
+            onNextAyah: () => void audioPlayer.nextAyah(),
+            onPrevAyah: () => void audioPlayer.prevAyah(),
             onDismissError: audioPlayer.clearError,
             isRadioActive: radioPlayer.isActive,
             isRadioLoading: radioPlayer.isLoading,

@@ -1,8 +1,13 @@
+import { useEffect, useState } from "react";
 import {
+  CheckIcon,
+  DownloadIcon,
   Loader2Icon,
   PauseIcon,
   PlayIcon,
   RadioIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
   SlidersHorizontalIcon,
   SquareIcon,
   XIcon,
@@ -24,10 +29,17 @@ export interface MobileAudioHudProps {
   recitation: RecitationItem | null;
   range: AudioPlaybackRange | null;
   errorMessage: string | null;
+  getPlayheadSnapshot?: () => { currentTime: number; duration: number };
+  isCurrentSurahLocal?: boolean;
+  isDownloadingSurah?: boolean;
+  hasOfflineDownloadTarget?: boolean;
+  onDownloadCurrentSurah?: () => void;
   onOpenSettings: () => void;
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
+  onNextAyah?: () => void;
+  onPrevAyah?: () => void;
   onDismissError: () => void;
   isRadioActive?: boolean;
   isRadioLoading?: boolean;
@@ -58,10 +70,17 @@ export function MobileAudioHud({
   recitation,
   range,
   errorMessage,
+  getPlayheadSnapshot,
+  isCurrentSurahLocal = false,
+  isDownloadingSurah = false,
+  hasOfflineDownloadTarget = false,
+  onDownloadCurrentSurah,
   onOpenSettings,
   onPause,
   onResume,
   onStop,
+  onNextAyah,
+  onPrevAyah,
   onDismissError,
   isRadioActive = false,
   isRadioLoading = false,
@@ -69,6 +88,28 @@ export function MobileAudioHud({
   onStopRadio,
 }: MobileAudioHudProps) {
   const isRadioMode = isRadioActive || isRadioLoading;
+  const [progressRatio, setProgressRatio] = useState(0);
+
+  useEffect(() => {
+    if (!getPlayheadSnapshot || status === "closed" || isRadioMode) {
+      return;
+    }
+    const update = () => {
+      const snap = getPlayheadSnapshot();
+      if (snap.duration > 0 && Number.isFinite(snap.currentTime)) {
+        setProgressRatio(Math.max(0, Math.min(1, snap.currentTime / snap.duration)));
+      } else {
+        setProgressRatio(0);
+      }
+    };
+    update();
+    if (status !== "playing") {
+      return;
+    }
+    const id = window.setInterval(update, 400);
+    return () => window.clearInterval(id);
+  }, [getPlayheadSnapshot, isRadioMode, status]);
+
   if (status === "closed" && !isRadioMode) {
     return null;
   }
@@ -90,6 +131,17 @@ export function MobileAudioHud({
       )}
     >
       <div className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card/95 px-2.5 py-2 text-card-foreground shadow-lg backdrop-blur-sm">
+        {!isRadioMode && getPlayheadSnapshot && (
+          <div
+            aria-hidden="true"
+            className="h-1 w-full overflow-hidden rounded-full bg-muted"
+          >
+            <div
+              className="h-full bg-primary transition-[width] duration-300 motion-reduce:transition-none"
+              style={{ width: `${(progressRatio * 100).toFixed(1)}%` }}
+            />
+          </div>
+        )}
         {errorMessage && (
           <div
             role="alert"
@@ -155,6 +207,19 @@ export function MobileAudioHud({
                 <SlidersHorizontalIcon aria-hidden="true" className="size-4" />
               </Button>
 
+              {onPrevAyah && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onPrevAyah}
+                  aria-label="الآية السابقة"
+                  className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                >
+                  <SkipForwardIcon aria-hidden="true" className="size-4" />
+                </Button>
+              )}
+
               <Button
                 type="button"
                 size="icon"
@@ -171,6 +236,19 @@ export function MobileAudioHud({
                 )}
               </Button>
 
+              {onNextAyah && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onNextAyah}
+                  aria-label="الآية التالية"
+                  className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                >
+                  <SkipBackIcon aria-hidden="true" className="size-4" />
+                </Button>
+              )}
+
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-xs font-semibold">
                   {recitation?.reciterName ?? "تلاوة قرآنية"}
@@ -179,6 +257,30 @@ export function MobileAudioHud({
                   {formatRangeLabel(range)}
                 </span>
               </div>
+
+              {onDownloadCurrentSurah && hasOfflineDownloadTarget && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={isDownloadingSurah || isCurrentSurahLocal}
+                  onClick={onDownloadCurrentSurah}
+                  aria-label={
+                    isCurrentSurahLocal
+                      ? "السورة محمّلة للاستماع دون إنترنت"
+                      : "تحميل السورة للاستماع دون إنترنت"
+                  }
+                  className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                >
+                  {isDownloadingSurah ? (
+                    <Loader2Icon aria-hidden="true" className="size-4 animate-spin" />
+                  ) : isCurrentSurahLocal ? (
+                    <CheckIcon aria-hidden="true" className="size-4 text-primary" />
+                  ) : (
+                    <DownloadIcon aria-hidden="true" className="size-4" />
+                  )}
+                </Button>
+              )}
 
               <Button
                 type="button"
