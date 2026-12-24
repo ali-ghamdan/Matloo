@@ -20,12 +20,15 @@
   - Wave 5.1 (`a4c0a7e`): added Vitest + Testing Library React component harness (`5/5` files, `8/8` tests).
   - Wave 5.2 (`ba97c6e`): added Rust backup archive round-trip, corrupt-DB, and path-traversal tests (and hardened `is_allowed_backup_zip_path`).
   - Wave 6.1 (`cfc4b63`): lazy-loaded 10 optional dialogs/sidebars and removed the `tasmee-reference.ts` ineffective dynamic import warning (`index-*.js` reduced `10,644.73 kB` → `10,479.15 kB`).
+  - Wave 2.1 follow-up (`02bdde7`): exposed `MediaPlaybackState` across `app` module; full `aarch64` debug APK rebuilt (`492M`) and installed on Samsung `SM-G975U` (`R38M603GWRK`, Android 12).
+  - Wave 5.3 (`6d26701`): added reader workflow integration tests (`MobileBookmarksDialog`, `HizbRubuTab`, `MobileSearchDialog`); `pnpm test:ui` now `8/8` files (`13/13` tests).
+  - Wave 6.2 baseline (device-measured on `R38M603GWRK`, debug APK `02bdde7`): cold launch `825 ms`, hot resume `107 ms`, post-resume `TOTAL PSS` `168,534 KB` (`TOTAL RSS` `285,872 KB`, Java `15,276 KB`, Native `28,972 KB`, Graphics `38,044 KB`), 0 crashes.
 - **Blocked / pending:**
   - Wave 1.1 live inference: deferred/blocked on valid Quran Lab credentials (`invalid_key`) and explicit approval.
-  - Wave 1.2 spoken Android Tasmee: blocked on `RECORD_AUDIO` permission grant and valid SDK config.
-  - Waves 1.3 (hardware recovery) & 2.2 (background audio/MediaSession lifecycle): Samsung `SM-G975U` (`R38M603GWRK`, Android 12) is connected and smoke-tested on older APK; rebuilding/installing `HEAD` and interactive lock-screen/Bluetooth/mic-revocation checks remain.
+  - Wave 1.2 spoken Android Tasmee: `RECORD_AUDIO` is now `granted=true` on `R38M603GWRK`; still blocked on valid SDK config and live voice test.
+  - Waves 1.3 (hardware recovery) & 2.2 (background audio/MediaSession lifecycle): `HEAD` debug APK installed and cold/hot launch smoke-tested (0 crashes, PID preserved); interactive lock-screen/Bluetooth/audio-focus/mic-revocation checks remain.
   - Waves 3.2, 3.3: pending keystore owner/CI signing secrets and clean-install/upgrade validation.
-  - Wave 5.3 (full E2E reader workflows) & Wave 7.2 (RC `0.5.0`): pending above gates.
+  - Wave 7.2 (RC `0.5.0`): pending above gates and release approval.
 
 ## Shipped phases
 
