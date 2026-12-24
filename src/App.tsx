@@ -183,6 +183,8 @@ function App() {
   const [highlightedAyah, setHighlightedAyah] =
     useState<HighlightedAyahTarget | null>(null);
   const [isTasmeeSetupOpen, setIsTasmeeSetupOpen] = useState<boolean>(false);
+  const [tasmeeSetupInitialTab, setTasmeeSetupInitialTab] =
+    useState<"setup" | "history">("setup");
   const [isSilentPeekActive, setIsSilentPeekActive] = useState<boolean>(false);
   const [silentPeekRevealed, setSilentPeekRevealed] = useState<{
     page: number;
@@ -1021,7 +1023,10 @@ function App() {
               setResourcesInitialTab(tab);
               setIsResourcesOpen(true);
             },
-            onOpenTasmeeSetup: () => setIsTasmeeSetupOpen(true),
+            onOpenTasmeeSetup: (tab = "setup") => {
+              setTasmeeSetupInitialTab(tab);
+              setIsTasmeeSetupOpen(true);
+            },
             onOpenAbout: () => setIsAboutOpen(true),
             onOpenTasmee: () => {
               if (tasmee.isActive) {
@@ -1716,6 +1721,7 @@ function App() {
 
         <TasmeeSetupDialog
           open={isTasmeeSetupOpen}
+          initialTab={tasmeeSetupInitialTab}
           isSpreadMode={mode === "spread"}
           currentPage={currentPage}
           modelStatus={tasmee.modelStatus}

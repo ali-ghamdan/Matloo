@@ -39,7 +39,7 @@ export interface MobileChromeProps {
   onToggleBookmarks: () => void;
   onOpenReciterPicker: () => void;
   onOpenResourcesTab: (tab: ResourceTab) => void;
-  onOpenTasmeeSetup: () => void;
+  onOpenTasmeeSetup: (tab?: "setup" | "history") => void;
   onOpenAbout: () => void;
   onOpenTasmee: () => void;
   onQuickStartFreeTasmee?: () => void;

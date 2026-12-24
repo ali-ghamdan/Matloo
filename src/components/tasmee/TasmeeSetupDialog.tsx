@@ -45,6 +45,7 @@ import type { CalibrationContextSummary } from "@/lib/tasmee-feedback";
 
 export interface TasmeeSetupDialogProps {
   open: boolean;
+  initialTab?: "setup" | "history";
   readonly isSpreadMode?: boolean;
   currentPage: number;
   modelStatus: ModelStatus;
@@ -111,6 +112,7 @@ function formatSessionDateAr(unixSecs: number): string {
 
 export function TasmeeSetupDialog({
   open,
+  initialTab = "setup",
   isSpreadMode = false,
   currentPage,
   modelStatus,
@@ -126,6 +128,7 @@ export function TasmeeSetupDialog({
   const [confirmDeleteAllOpen, setConfirmDeleteAllOpen] = useState(false);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
   const [isResolvingRange, setIsResolvingRange] = useState(false);
+  const [activeTab, setActiveTab] = useState<"setup" | "history">(initialTab);
   const [rangeError, setRangeError] = useState<string | null>(null);
 
   const [mode, setMode] = useState<TasmeeMode>("strict_hide");
@@ -179,6 +182,7 @@ export function TasmeeSetupDialog({
   const [prevOpen, setPrevOpen] = useState(open);
   if (open && !prevOpen) {
     setPrevOpen(true);
+    setActiveTab(initialTab);
     const { rightPage, leftPage } = isSpreadMode
       ? getSpreadPages(currentPage)
       : { rightPage: currentPage, leftPage: currentPage };
@@ -458,7 +462,11 @@ export function TasmeeSetupDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs defaultValue="setup" className="flex min-h-0 flex-1 flex-col">
+          <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as "setup" | "history")}
+          className="flex min-h-0 flex-1 flex-col"
+        >
             <TabsList className="grid w-full shrink-0 grid-cols-2">
               <TabsTrigger value="setup">إعداد الجلسة</TabsTrigger>
               <TabsTrigger value="history">

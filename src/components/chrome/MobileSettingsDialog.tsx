@@ -26,7 +26,7 @@ export interface MobileSettingsDialogProps {
   isSegmentsEnabled: boolean;
   onOpenSegmentsManager: () => void;
   onOpenResourcesTab: (tab: ResourceTab) => void;
-  onOpenTasmeeSetup: () => void;
+  onOpenTasmeeSetup: (tab?: "setup" | "history") => void;
   onOpenAbout: () => void;
 }
 
@@ -172,12 +172,12 @@ export function MobileSettingsDialog({
                 <SettingsRow
                   icon={<SlidersHorizontalIcon aria-hidden="true" className="size-4" />}
                   label="إعدادات التسميع"
-                  onClick={openAndClose(onOpenTasmeeSetup)}
+                  onClick={openAndClose(() => onOpenTasmeeSetup("setup"))}
                 />
                 <SettingsRow
                   icon={<HistoryIcon aria-hidden="true" className="size-4" />}
                   label="سجل جلسات التسميع"
-                  onClick={openAndClose(onOpenTasmeeSetup)}
+                  onClick={openAndClose(() => onOpenTasmeeSetup("history"))}
                 />
                 <SettingsRow
                   icon={<MicIcon aria-hidden="true" className="size-4" />}

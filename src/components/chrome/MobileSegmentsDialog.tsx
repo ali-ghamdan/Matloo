@@ -81,7 +81,16 @@ export function MobileSegmentsDialog({
                 <button
                   key={category.id}
                   type="button"
-                  onClick={() => onToggleSegmentCategory(category.id)}
+                  onClick={() => {
+                    if (!isSegmentsEnabled) {
+                      onToggleSegments();
+                      if (disabledSegmentCategories.has(category.id)) {
+                        onToggleSegmentCategory(category.id);
+                      }
+                      return;
+                    }
+                    onToggleSegmentCategory(category.id);
+                  }}
                   aria-pressed={enabled}
                   className="flex min-h-12 w-full items-center gap-3 px-2 py-2 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
