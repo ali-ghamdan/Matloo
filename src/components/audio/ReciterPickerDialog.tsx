@@ -157,7 +157,7 @@ export function ReciterPickerDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           dir="rtl"
-          className="flex h-[min(78vh,600px)] max-w-2xl flex-col gap-3 p-5"
+          className="flex h-[min(88dvh,640px)] max-w-2xl flex-col gap-3 p-4 sm:h-[min(78vh,600px)] sm:p-5"
         >
           <DialogHeader className="shrink-0">
             <DialogTitle>اختيار القارئ والتلاوة</DialogTitle>
@@ -166,11 +166,11 @@ export function ReciterPickerDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-2 bg-background/95 pb-1 backdrop-blur-xs">
             <div className="relative min-w-48 flex-1">
               <SearchIcon
                 aria-hidden="true"
-                className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground sm:size-3.5"
               />
               <Input
                 type="search"
@@ -178,7 +178,7 @@ export function ReciterPickerDialog({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ابحث عن قارئ أو رواية..."
                 aria-label="ابحث عن قارئ أو رواية"
-                className="h-8 ps-8 pe-8 text-sm"
+                className="h-11 ps-9 pe-11 text-base sm:h-8 sm:ps-8 sm:pe-8 sm:text-sm"
               />
               {searchQuery && (
                 <Button
@@ -187,14 +187,14 @@ export function ReciterPickerDialog({
                   size="icon-xs"
                   onClick={() => setSearchQuery("")}
                   aria-label="مسح البحث"
-                  className="absolute end-1.5 top-1/2 -translate-y-1/2"
+                  className="absolute end-0 top-1/2 size-11 -translate-y-1/2 sm:end-1.5 sm:size-6"
                 >
                   <XIcon />
                 </Button>
               )}
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex max-w-full items-center gap-1 overflow-x-auto">
               {(
                 [
                   ["all", "الكل"],
@@ -208,6 +208,7 @@ export function ReciterPickerDialog({
                   size="xs"
                   variant={filterMode === mode ? "secondary" : "ghost"}
                   onClick={() => setFilterMode(mode)}
+                  className="min-h-11 shrink-0 px-3 sm:min-h-6 sm:px-2"
                 >
                   {label}
                 </Button>
@@ -227,6 +228,20 @@ export function ReciterPickerDialog({
                     جرّب تغيير عبارة البحث أو التصفية.
                   </EmptyDescription>
                 </EmptyHeader>
+                {(searchQuery.trim() !== "" || filterMode !== "all") && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3 min-h-11 sm:min-h-8"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setFilterMode("all");
+                    }}
+                  >
+                    إعادة ضبط البحث والتصفية
+                  </Button>
+                )}
               </Empty>
             ) : (
               <div className="flex flex-col gap-2">
@@ -255,7 +270,7 @@ export function ReciterPickerDialog({
                             void handlePick(item);
                           }
                         }}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45"
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         {item.reciterImageUrl ? (
                           <img
@@ -298,6 +313,7 @@ export function ReciterPickerDialog({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
+                        className="size-11 shrink-0 sm:size-6"
                         onClick={() => onToggleFavorite(item.code)}
                         aria-label={
                           item.isFavorite
@@ -319,7 +335,7 @@ export function ReciterPickerDialog({
                   );
 
                   return !isChapterAvailable ? (
-                    <Tooltip>
+                    <Tooltip key={item.code}>
                       <TooltipTrigger render={card} />
                       <TooltipContent side="top">
                         السورة الحالية غير متوفرة في تلاوة هذا القارئ
@@ -352,6 +368,7 @@ export function ReciterPickerDialog({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel
+              className="min-h-11 sm:min-h-9"
               onClick={() => {
                 if (pendingPrompt) {
                   onSelectRecitation(pendingPrompt.item);
@@ -363,6 +380,7 @@ export function ReciterPickerDialog({
               البقاء على المصحف الحالي
             </AlertDialogCancel>
             <AlertDialogAction
+              className="min-h-11 sm:min-h-9"
               onClick={() => {
                 if (pendingPrompt) {
                   onSelectRecitation(pendingPrompt.item);
