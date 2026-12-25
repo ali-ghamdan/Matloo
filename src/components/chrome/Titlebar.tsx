@@ -215,12 +215,12 @@ export function Titlebar({
     <header
       data-tauri-drag-region
       className={cn(
-        "flex h-10 shrink-0 select-none items-center justify-between gap-4 border-b border-border bg-sidebar px-2 text-foreground",
+        "flex h-10 shrink-0 select-none items-center justify-between gap-2 border-b border-border bg-sidebar px-2 text-foreground sm:gap-3",
         className,
       )}
     >
       {/* Right corner (Start in RTL): OS window controls + sidebar toggle */}
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2">
         <div
           className="flex items-center gap-1"
           role="group"
@@ -239,7 +239,7 @@ export function Titlebar({
                 />
               }
             >
-              <XIcon />
+              <XIcon aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent side="bottom">إغلاق</TooltipContent>
           </Tooltip>
@@ -253,11 +253,11 @@ export function Titlebar({
                   size="icon-sm"
                   onClick={handleToggleMaximize}
                   aria-label={isMaximized ? "استعادة حجم النافذة" : "تكبير النافذة"}
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground hover:bg-accent/60 hover:text-foreground active:bg-accent/80"
                 />
               }
             >
-              {isMaximized ? <CopyIcon /> : <SquareIcon />}
+              {isMaximized ? <CopyIcon aria-hidden="true" /> : <SquareIcon aria-hidden="true" />}
             </TooltipTrigger>
             <TooltipContent side="bottom">
               {isMaximized ? "استعادة" : "تكبير"}
@@ -273,11 +273,11 @@ export function Titlebar({
                   size="icon-sm"
                   onClick={handleMinimize}
                   aria-label="تصغير النافذة"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground hover:bg-accent/60 hover:text-foreground active:bg-accent/80"
                 />
               }
             >
-              <MinusIcon />
+              <MinusIcon aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent side="bottom">تصغير</TooltipContent>
           </Tooltip>
@@ -300,7 +300,7 @@ export function Titlebar({
               />
             }
           >
-            <PanelRightIcon />
+            <PanelRightIcon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent side="bottom">
             <span>الفهرس والفواصل</span>
@@ -323,7 +323,7 @@ export function Titlebar({
               />
             }
           >
-            <FolderDownIcon />
+            <FolderDownIcon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent side="bottom">إدارة الموارد</TooltipContent>
         </Tooltip>
@@ -344,7 +344,7 @@ export function Titlebar({
           <SelectTrigger
             size="sm"
             aria-label="اختيار الرواية"
-            className="h-7 max-w-[190px] border-border/70 bg-background/50 text-xs text-foreground"
+            className="h-7 max-w-[190px] cursor-pointer truncate border-border/70 bg-background/50 text-xs text-foreground"
           >
             <SelectValue placeholder="حفص عن عاصم">
               {activeMushafLabel}
@@ -403,7 +403,7 @@ export function Titlebar({
                 />
               }
             >
-              <SlidersHorizontalIcon />
+              <SlidersHorizontalIcon aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent side="bottom">المظهر والتكبير ووضع التركيز</TooltipContent>
           </Tooltip>
@@ -455,7 +455,7 @@ export function Titlebar({
                       aria-label="إعادة تكبير الواجهة إلى ١٠٠٪"
                       className="text-muted-foreground hover:text-foreground"
                     >
-                      <RotateCcwIcon />
+                      <RotateCcwIcon aria-hidden="true" />
                     </Button>
                   </span>
                 </div>
@@ -467,7 +467,7 @@ export function Titlebar({
                   value={uiZoom}
                   onChange={(event) => onChangeUiZoom(Number(event.target.value))}
                   aria-label="تكبير الواجهة"
-                  className="w-full accent-primary"
+                  className="w-full cursor-pointer rounded-sm accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <span className="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
                   <Kbd dir="ltr" className="[unicode-bidi:isolate]">Ctrl+0</Kbd>
@@ -649,7 +649,7 @@ export function Titlebar({
               />
             }
           >
-            <MicIcon />
+            <MicIcon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent side="bottom">
             {isTasmeeDisabled
@@ -677,7 +677,7 @@ export function Titlebar({
               />
             }
           >
-            <BookmarkIcon />
+            <BookmarkIcon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent side="bottom">الفواصل</TooltipContent>
         </Tooltip>
@@ -698,7 +698,7 @@ export function Titlebar({
               />
             }
           >
-            <InfoIcon />
+            <InfoIcon aria-hidden="true" />
             {hasAvailableUpdate && (
               <span
                 aria-hidden="true"
