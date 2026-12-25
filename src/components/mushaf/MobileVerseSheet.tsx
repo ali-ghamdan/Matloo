@@ -3,8 +3,10 @@ import {
   BookmarkIcon,
   BookOpenTextIcon,
   CheckIcon,
+  ChevronRightIcon,
   CopyIcon,
   GitCompareArrowsIcon,
+  ImageIcon,
   ListVideoIcon,
   MicIcon,
   PlayIcon,
@@ -24,6 +26,7 @@ export interface MobileVerseSheetProps {
   onClose: () => void;
   onCopy: (ayah: SelectedAyah) => void;
   onCopyAsImage: (ayah: SelectedAyah) => void;
+  onShareText?: (ayah: SelectedAyah) => void;
   onOpenTafsir: (ayah: SelectedAyah) => void;
   onPlay: (ayah: SelectedAyah) => void;
   onPlayFromHere: (ayah: SelectedAyah) => void;
@@ -39,6 +42,7 @@ export function MobileVerseSheet({
   onClose,
   onCopy,
   onCopyAsImage,
+  onShareText,
   onOpenTafsir,
   onPlay,
   onPlayFromHere,
@@ -88,8 +92,20 @@ export function MobileVerseSheet({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
+            {view === "share" && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setView("main")}
+                aria-label="العودة إلى خيارات الآية"
+                className="min-h-11 shrink-0 gap-1 px-2 text-xs font-medium text-muted-foreground"
+              >
+                <ChevronRightIcon aria-hidden="true" className="size-4" />
+                <span>رجوع</span>
+              </Button>
+            )}
             <DialogTitle className="truncate text-base font-semibold">
-              {heading}
+              {view === "share" ? "مشاركة الآية" : heading}
             </DialogTitle>
           </div>
           <Button
@@ -104,6 +120,69 @@ export function MobileVerseSheet({
           </Button>
         </div>
 
+        {view === "share" ? (
+          <div className="flex flex-col gap-2">
+            <p className="truncate text-xs text-muted-foreground">{heading}</p>
+            <button
+              type="button"
+              onClick={() => {
+                if (!ayah) return;
+                onCopy(ayah);
+                closeAll();
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-start text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <CopyIcon aria-hidden="true" className="size-5 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate">نسخ النص</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!ayah) return;
+                const target = ayah;
+                closeAll();
+                if (onShareText) {
+                  onShareText(target);
+                  return;
+                }
+                if (
+                  typeof navigator !== "undefined" &&
+                  typeof navigator.share === "function"
+                ) {
+                  void navigator
+                    .share({ title: heading, text: heading })
+                    .catch((err: unknown) => {
+                      if (err instanceof Error && err.name === "AbortError") {
+                        return;
+                      }
+                      onCopy(target);
+                    });
+                  return;
+                }
+                onCopy(target);
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-start text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Share2Icon aria-hidden="true" className="size-5 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate">مشاركة النص</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!ayah) return;
+                const target = ayah;
+                closeAll();
+                onCopyAsImage(target);
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-start text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ImageIcon aria-hidden="true" className="size-5 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate">مشاركة كصورة</span>
+            </button>
+          </div>
+        ) : (
         <div className="flex flex-col gap-3">
           {/* Primary thumb-reachable actions */}
           <div className="grid grid-cols-4 gap-2">
@@ -155,11 +234,7 @@ export function MobileVerseSheet({
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                if (!ayah) return;
-                onCopyAsImage(ayah);
-                closeAll();
-              }}
+              onClick={() => setView("share")}
               className="min-h-16 flex-col gap-1.5 px-1 text-xs font-medium"
             >
               <Share2Icon aria-hidden="true" className="size-5 text-primary" />
@@ -282,6 +357,7 @@ export function MobileVerseSheet({
             )}
           </div>
         </div>
+        )}
       </DialogContent>
     </Dialog>
   );

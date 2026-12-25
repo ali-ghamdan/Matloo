@@ -917,10 +917,11 @@ function App() {
     });
   }, []);
 
-  const handleCopyAyahs = useCallback(async (ayahs: readonly SelectedAyah[]) => {
-    if (ayahs.length === 0) {
-      return;
-    }
+  const resolveFormattedAyahsText = useCallback(
+    async (ayahs: readonly SelectedAyah[]): Promise<string> => {
+      if (ayahs.length === 0) {
+        return "";
+      }
 
     const ordered = [...ayahs].sort(compareAyahs);
     let entries: CopyableAyahEntry[];
@@ -962,11 +963,43 @@ function App() {
       entries = fetched;
     }
 
-    const formatted = formatCopiedAyahsText(entries);
-    if (formatted.length > 0) {
-      await writeTextToClipboard(formatted);
-    }
+    return formatCopiedAyahsText(entries);
   }, []);
+
+  const handleCopyAyahs = useCallback(
+    async (ayahs: readonly SelectedAyah[]) => {
+      const formatted = await resolveFormattedAyahsText(ayahs);
+      if (formatted.length > 0) {
+        await writeTextToClipboard(formatted);
+      }
+    },
+    [resolveFormattedAyahsText],
+  );
+
+  const handleShareAyahText = useCallback(
+    async (ayahs: readonly SelectedAyah[]) => {
+      const formatted = await resolveFormattedAyahsText(ayahs);
+      if (formatted.length === 0) {
+        return;
+      }
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function"
+      ) {
+        try {
+          await navigator.share({ text: formatted });
+          return;
+        } catch (err: unknown) {
+          if (err instanceof Error && err.name === "AbortError") {
+            return;
+          }
+          // Fall back to clipboard when Web Share is rejected or unavailable.
+        }
+      }
+      await writeTextToClipboard(formatted);
+    },
+    [resolveFormattedAyahsText],
+  );
 
   const handleCopyAyahsAsImage = useCallback(
     (ayahs: readonly SelectedAyah[]) => {
@@ -1709,6 +1742,7 @@ function App() {
             bookmarks={bookmarks}
             onClose={() => setMobileVerseSheetAyah(null)}
             onCopy={(ayah) => void handleCopyAyahs([ayah])}
+            onShareText={(ayah) => void handleShareAyahText([ayah])}
             onCopyAsImage={(ayah) => handleCopyAyahsAsImage([ayah])}
             onOpenTafsir={(ayah) => handleOpenTafsirForAyahs([ayah])}
             onPlay={(ayah) =>
