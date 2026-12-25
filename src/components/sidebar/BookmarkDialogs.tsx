@@ -219,16 +219,18 @@ function CreateBookmarkForm({
 export function CreateBookmarkDialog({
   open,
   onOpenChange,
+  isMobile = false,
   onSubmit,
-}: CreateBookmarkDialogProps) {
+}: CreateBookmarkDialogProps & { isMobile?: boolean }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>فاصل جديد</DialogTitle>
           <DialogDescription>
-            أنشئ فاصلاً متحركاً أو متعدداً ثم طبّقه على أي آية من قائمة النقر
-            بالزر الأيمن.
+            {isMobile
+              ? "أنشئ فاصلاً متحركاً أو متعدداً ثم طبّقه بالضغط المطوّل على أي آية."
+              : "أنشئ فاصلاً متحركاً أو متعدداً ثم طبّقه على أي آية من قائمة النقر بالزر الأيمن."}
           </DialogDescription>
         </DialogHeader>
         {open && (

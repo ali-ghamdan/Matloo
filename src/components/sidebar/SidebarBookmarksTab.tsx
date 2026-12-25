@@ -34,6 +34,7 @@ export interface SidebarBookmarksTabProps {
   bookmarks: BookmarkWithItems[];
   isLoading: boolean;
   error: string | null;
+  isMobile?: boolean;
   onJumpToAyah: (target: AyahTeleportTarget) => void;
   onCreateBookmark: (input: {
     name: string;
@@ -58,6 +59,7 @@ export function SidebarBookmarksTab({
   bookmarks,
   isLoading,
   error,
+  isMobile = false,
   onJumpToAyah,
   onCreateBookmark,
   onUpdateBookmark,
@@ -114,8 +116,9 @@ export function SidebarBookmarksTab({
               </EmptyMedia>
               <EmptyTitle>لا توجد فواصل بعد</EmptyTitle>
               <EmptyDescription>
-                أنشئ فاصلاً متحركاً لتتبع موضع القراءة أو فاصلاً متعدداً لجمع
-                الآيات، ثم طبّقه بالنقر بالزر الأيمن على أي آية.
+                {isMobile
+                  ? "أنشئ فاصلاً متحركاً لتتبع موضع القراءة أو فاصلاً متعدداً لجمع الآيات، ثم طبّقه بالضغط المطوّل على أي آية."
+                  : "أنشئ فاصلاً متحركاً لتتبع موضع القراءة أو فاصلاً متعدداً لجمع الآيات، ثم طبّقه بالنقر بالزر الأيمن على أي آية."}
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -320,6 +323,7 @@ export function SidebarBookmarksTab({
       <CreateBookmarkDialog
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
+        isMobile={isMobile}
         onSubmit={async (input) => {
           await onCreateBookmark(input);
           setIsCreateOpen(false);

@@ -63,6 +63,7 @@ export function MobileBookmarksDialog({
             bookmarks={bookmarks}
             isLoading={isLoading}
             error={error}
+            isMobile
             onJumpToAyah={(target) => {
               onJumpToAyah(target);
               onOpenChange(false);

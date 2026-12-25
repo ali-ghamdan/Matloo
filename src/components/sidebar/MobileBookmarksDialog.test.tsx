@@ -108,4 +108,23 @@ describe("MobileBookmarksDialog", () => {
     await user.click(screen.getByRole("button", { name: "إغلاق الفواصل" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it("uses touch-aware long-press copy in empty state without desktop right-click text", () => {
+    render(
+      <MobileBookmarksDialog
+        open
+        onOpenChange={vi.fn()}
+        bookmarks={[]}
+        isLoading={false}
+        error={null}
+        onJumpToAyah={vi.fn()}
+        onCreateBookmark={vi.fn()}
+        onUpdateBookmark={vi.fn()}
+        onDeleteBookmark={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/بالضغط المطوّل على أي آية/)).toBeInTheDocument();
+    expect(screen.queryByText(/النقر بالزر الأيمن/)).not.toBeInTheDocument();
+  });
 });
