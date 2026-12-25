@@ -81,4 +81,25 @@ describe("TajweedSettingsDialog", () => {
       screen.getByRole("button", { name: "إعادة جميع الألوان الافتراضية" }),
     ).toBeDisabled();
   });
+
+  it("uses sepia Tajweed palette colors when sepia theme is active", () => {
+    render(
+      <TajweedSettingsDialog
+        open
+        onOpenChange={vi.fn()}
+        isTajweedEnabled
+        disabledTajweedFamilies={new Set()}
+        onToggleTajweed={vi.fn()}
+        onToggleTajweedFamily={vi.fn()}
+        isDarkTheme={false}
+        isSepiaTheme
+        colorOverrides={{}}
+        onChangeFamilyColor={vi.fn()}
+        onResetFamilyColor={vi.fn()}
+        onResetAllColors={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText("تغيير لون غنّة")).toHaveValue("#0e6e47");
+  });
 });

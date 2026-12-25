@@ -19,6 +19,7 @@ export interface TajweedSettingsDialogProps {
   onToggleTajweed: () => void;
   onToggleTajweedFamily: (familyId: string) => void;
   isDarkTheme: boolean;
+  isSepiaTheme?: boolean;
   colorOverrides?: Readonly<Record<string, string>>;
   onChangeFamilyColor?: (familyId: string, color: string) => void;
   onResetFamilyColor?: (familyId: string) => void;
@@ -33,6 +34,7 @@ export function TajweedSettingsDialog({
   onToggleTajweed,
   onToggleTajweedFamily,
   isDarkTheme,
+  isSepiaTheme = false,
   colorOverrides,
   onChangeFamilyColor,
   onResetFamilyColor,
@@ -91,6 +93,7 @@ export function TajweedSettingsDialog({
                 family,
                 isDarkTheme,
                 colorOverrides,
+                isSepiaTheme,
               );
               const isCustomized = Boolean(colorOverrides?.[family.id]);
 

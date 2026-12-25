@@ -1945,7 +1945,8 @@ function App() {
           disabledTajweedFamilies={disabledTajweedFamilies}
           onToggleTajweed={handleToggleTajweed}
           onToggleTajweedFamily={handleToggleTajweedFamily}
-          isDarkTheme={display.resolvedTheme === "dark"}
+          isDarkTheme={display.resolvedTheme === "dark" || display.resolvedTheme === "oled"}
+          isSepiaTheme={display.resolvedTheme === "sepia"}
           colorOverrides={tajweedSettings.settings.colorOverrides}
           onChangeFamilyColor={tajweedSettings.setFamilyColor}
           onResetFamilyColor={tajweedSettings.resetFamilyColor}

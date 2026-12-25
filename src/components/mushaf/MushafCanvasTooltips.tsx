@@ -29,10 +29,12 @@ export interface TasmeeWordPopoverState {
 export function TajweedHoverTooltip({
   tooltip,
   isDarkTheme,
+  isSepiaTheme = false,
   tajweedColorOverrides,
 }: {
   tooltip: TajweedHoverTooltipState;
   isDarkTheme: boolean;
+  isSepiaTheme?: boolean;
   tajweedColorOverrides?: Readonly<Record<string, string>>;
 }) {
   return createPortal(
@@ -58,6 +60,7 @@ export function TajweedHoverTooltip({
               tooltip.family,
               isDarkTheme,
               tajweedColorOverrides,
+              isSepiaTheme,
             ),
             color: "#FFFFFF",
             textShadow: "0 1px 1px rgba(0,0,0,0.7)",

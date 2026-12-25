@@ -10,6 +10,7 @@ export interface TajweedPageLegendProps {
   disabledFamilies: ReadonlySet<string>;
   onToggleFamily: (familyId: string) => void;
   isDarkTheme?: boolean;
+  isSepiaTheme?: boolean;
   colorOverrides?: Readonly<Record<string, string>>;
 }
 
@@ -18,6 +19,7 @@ interface LegendBarEntry {
   readonly labelAr: string;
   readonly darkColor: string;
   readonly lightColor: string;
+  readonly sepiaColor?: string;
   readonly cueSymbol?: string;
   readonly cueLabelAr?: string;
 }
@@ -28,6 +30,7 @@ export function TajweedPageLegend({
   disabledFamilies,
   onToggleFamily,
   isDarkTheme = true,
+  isSepiaTheme = false,
   colorOverrides,
 }: TajweedPageLegendProps) {
   if (pageNumber !== 1 && pageNumber !== 2) {
@@ -84,6 +87,7 @@ export function TajweedPageLegend({
                   family,
                   isDarkTheme,
                   colorOverrides,
+                  isSepiaTheme,
                 ),
                 color: "#FFFFFF",
                 textShadow: "0 1px 1px rgba(0,0,0,0.7)",

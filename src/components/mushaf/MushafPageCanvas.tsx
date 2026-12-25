@@ -213,6 +213,7 @@ export function MushafPageCanvas({
 }: MushafPageCanvasProps) {
   const safePage = clampMushafPage(pageNumber);
   const isDarkTheme = isDarkResolvedTheme(resolvedTheme);
+  const isSepiaTheme = resolvedTheme === "sepia";
   const selectionBandColor = getSelectionHighlightBandForTheme(resolvedTheme);
   const shineBaseHex = getShineBaseHexForTheme(resolvedTheme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -374,11 +375,13 @@ export function MushafPageCanvas({
         ? applyTajweedToPage(page, safePage, isDarkTheme, {
             disabledFamilies: disabledTajweedFamilies,
             colorOverrides: tajweedColorOverrides,
+            isSepiaTheme,
           })
         : getQiraatRiwayahForMushaf(activeMushafId) !== null
           ? applyQiraatTajweedToPage(page, safePage, activeMushafId, isDarkTheme, {
               disabledFamilies: disabledTajweedFamilies,
               colorOverrides: tajweedColorOverrides,
+              isSepiaTheme,
             })
           : null;
 
@@ -430,7 +433,7 @@ export function MushafPageCanvas({
         tajweedSpansRef.current = new Map();
       }
     };
-  }, [status, safePage, activeMushafId, isTajweedEnabled, disabledTajweedFamilies, tajweedColorOverrides, isDarkTheme]);
+  }, [status, safePage, activeMushafId, isTajweedEnabled, disabledTajweedFamilies, tajweedColorOverrides, isDarkTheme, isSepiaTheme]);
 
   // Ensure letter data is attached during audio playback even when Tajweed is off.
   useEffect(() => {
@@ -1745,6 +1748,7 @@ export function MushafPageCanvas({
         <TajweedHoverTooltip
           tooltip={visibleTajweedTooltip}
           isDarkTheme={isDarkTheme}
+          isSepiaTheme={isSepiaTheme}
           tajweedColorOverrides={tajweedColorOverrides}
         />
       )}
@@ -1772,6 +1776,7 @@ export function MushafPageCanvas({
             disabledFamilies={disabledTajweedFamilies}
             onToggleFamily={onToggleTajweedFamily}
             isDarkTheme={isDarkTheme}
+            isSepiaTheme={isSepiaTheme}
             colorOverrides={tajweedColorOverrides}
           />
         )}
