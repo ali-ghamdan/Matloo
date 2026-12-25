@@ -27,6 +27,7 @@ export interface TajweedFamilyDef {
   readonly descriptionAr: string;
   readonly lightColor: string;
   readonly darkColor: string;
+  readonly sepiaColor?: string;
   readonly prefixes: readonly string[];
   readonly verbosityTier: 1 | 2 | 3;
   /** Unique non-color visual cue rendered alongside the family color swatch. */
@@ -47,6 +48,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "صوت أنفي يخرج من الخيشوم بمقدار حركتين في النون والميم المشددتين",
     lightColor: "#FF7E1E",
     darkColor: "#FF9442",
+    sepiaColor: "#0E6E47",
     prefixes: ["noon-mushaddadah", "meem-mushaddadah"],
     verbosityTier: 1,
     cueSymbol: "●",
@@ -58,6 +60,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "اضطراب الحرف الساكن عند النطق به في حروف (قطب جد)",
     lightColor: "#DD0008",
     darkColor: "#F85149",
+    sepiaColor: "#00698F",
     prefixes: ["qalqalah-"],
     verbosityTier: 1,
     cueSymbol: "▲",
@@ -69,6 +72,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "إدخال النون الساكنة أو التنوين في حروف (ينمو) مع غنّة حركتين",
     lightColor: "#169200",
     darkColor: "#3FB950",
+    sepiaColor: "#0E6E47",
     prefixes: ["idgham-bi-ghunnah"],
     verbosityTier: 2,
     cueSymbol: "◆",
@@ -80,6 +84,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "إدخال النون الساكنة أو التنوين في اللام والراء دون غنّة",
     lightColor: "#0E6B00",
     darkColor: "#2EA043",
+    sepiaColor: "#0E6E47",
     prefixes: ["idgham-bila-ghunnah"],
     verbosityTier: 2,
     cueSymbol: "◇",
@@ -91,6 +96,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "قلب النون الساكنة أو التنوين ميمًا مخفاة بغنّة عند الباء",
     lightColor: "#26BFFD",
     darkColor: "#38BDF8",
+    sepiaColor: "#00698F",
     prefixes: ["iqlab-"],
     verbosityTier: 2,
     cueSymbol: "↻",
@@ -102,6 +108,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "نطق النون الساكنة أو التنوين بحالة وسط بين الإظهار والإدغام مع غنّة",
     lightColor: "#9400A8",
     darkColor: "#D946EF",
+    sepiaColor: "#0E6E47",
     prefixes: ["ikhfa-haqiqi", "ikhfa-ghunnah"],
     verbosityTier: 2,
     cueSymbol: "◐",
@@ -113,6 +120,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "إخفاء الميم الساكنة بغنّة عند لقائها بالباء",
     lightColor: "#D500B7",
     darkColor: "#F472B6",
+    sepiaColor: "#0E6E47",
     prefixes: ["ikhfa-shafawi", "mutajanisain-ikhfa-shafawi"],
     verbosityTier: 3,
     cueSymbol: "◑",
@@ -124,6 +132,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "إدغام الميم الساكنة في الميم المتحركة بعدها مع غنّة",
     lightColor: "#58B800",
     darkColor: "#84CC16",
+    sepiaColor: "#0E6E47",
     prefixes: ["idgham-shafawi"],
     verbosityTier: 3,
     cueSymbol: "■",
@@ -135,6 +144,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "مدّ بمقدار ست حركات لزومًا لوقوع سكون أصلي بعد حرف المدّ",
     lightColor: "#000EBC",
     darkColor: "#6366F1",
+    sepiaColor: "#7D0016",
     prefixes: ["madd-lazim"],
     verbosityTier: 1,
     cueSymbol: "═",
@@ -146,6 +156,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "مدّ بمقدار أربع أو خمس حركات لاجتماع حرف المدّ والهمزة في كلمة واحدة",
     lightColor: "#2144C1",
     darkColor: "#60A5FA",
+    sepiaColor: "#B81420",
     prefixes: ["madd-muttasil"],
     verbosityTier: 1,
     cueSymbol: "≈",
@@ -157,6 +168,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "مدّ جائز بمقدار حركتين أو أربع أو خمس كالمنفصل والعارض للسكون",
     lightColor: "#4050FF",
     darkColor: "#818CF8",
+    sepiaColor: "#A84200",
     prefixes: ["madd-munfasil", "madd-arid", "madd-silah-kubra"],
     verbosityTier: 2,
     cueSymbol: "~",
@@ -168,6 +180,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "مدّ أصلي بمقدار حركتين لا يتوقف على همز أو سكون",
     lightColor: "#537FFF",
     darkColor: "#93C5FD",
+    sepiaColor: "#8A5E00",
     prefixes: ["madd-tabee"],
     verbosityTier: 3,
     cueSymbol: "─",
@@ -179,6 +192,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "إدغام حرفين متماثلين أو متجانسين في المخرج عند التقائهما",
     lightColor: "#A1A1A1",
     darkColor: "#9CA3AF",
+    sepiaColor: "#6B6155",
     prefixes: ["mutamathilain-idgham", "mutajanisain-idgham"],
     verbosityTier: 3,
     cueSymbol: "∷",
@@ -190,6 +204,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "تغليظ الصوت عند النطق بحروف الاستعلاء (خص ضغط قظ) والراء المفخّمة",
     lightColor: "#3B85C2",
     darkColor: "#4EA1E0",
+    sepiaColor: "#1E3A8A",
     prefixes: ["tafkheem-rank-", "raa-tafkheem"],
     verbosityTier: 2,
     cueSymbol: "▼",
@@ -201,6 +216,7 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     descriptionAr: "همزة الوصل في درج الكلام واللام ا��شمسية المدغمة في الحرف التالي",
     lightColor: "#8B949E",
     darkColor: "#9CA3AF",
+    sepiaColor: "#6B6155",
     prefixes: [],
     verbosityTier: 3,
     cueSymbol: "○",
@@ -314,6 +330,7 @@ export interface ApplyTajweedOptions {
   readonly disabledFamilies?: ReadonlySet<string>;
   readonly selectedWordIndices?: ReadonlySet<number>;
   colorOverrides?: Readonly<Record<string, string>>;
+  readonly isSepiaTheme?: boolean;
 }
 
 export interface AppliedTajweedSpan {
@@ -567,7 +584,11 @@ export async function applyTajweedToPage(
 
     const color =
       options?.colorOverrides?.[fam.id] ??
-      (isDarkBackground ? fam.darkColor : fam.lightColor);
+      (isDarkBackground
+        ? fam.darkColor
+        : options?.isSepiaTheme && fam.sepiaColor
+          ? fam.sepiaColor
+          : fam.lightColor);
     const handle = page.style(Sel.wordChars(m.word, m.from, m.to), color, {
       ms: 0,
       layer: LAYER.THEME,

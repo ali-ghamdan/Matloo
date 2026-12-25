@@ -48,12 +48,23 @@ export function parseTajweedSettings(raw: string | null): TajweedSettings {
 }
 
 export function resolveFamilyColor(
-  family: { id: string; darkColor: string; lightColor: string },
+  family: {
+    id: string;
+    darkColor: string;
+    lightColor: string;
+    sepiaColor?: string;
+  },
   isDarkTheme: boolean,
   overrides?: Readonly<Record<string, string>>,
+  isSepiaTheme = false,
 ): string {
   return (
-    overrides?.[family.id] ?? (isDarkTheme ? family.darkColor : family.lightColor)
+    overrides?.[family.id] ??
+    (isDarkTheme
+      ? family.darkColor
+      : isSepiaTheme && family.sepiaColor
+        ? family.sepiaColor
+        : family.lightColor)
   );
 }
 

@@ -47,12 +47,24 @@ export function isDarkResolvedTheme(theme: ResolvedTheme): boolean {
   return theme === "dark";
 }
 
+export function getThemeColorHexForTheme(theme: ResolvedTheme): string {
+  switch (theme) {
+    case "light":
+      return "#F7F7F5";
+    case "sepia":
+      return "#E9DEC7";
+    case "dark":
+    default:
+      return "#121110";
+  }
+}
+
 export function getMushafInkHexForTheme(theme: ResolvedTheme): string {
   switch (theme) {
     case "light":
       return "#1A1917";
     case "sepia":
-      return "#3B2F23";
+      return "#2A2218";
     case "dark":
     default:
       return "#EDE6D9";

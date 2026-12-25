@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   clampUiZoom,
   DISPLAY_SETTINGS_STORAGE_KEY,
+  getThemeColorHexForTheme,
   parseDisplaySettings,
   resolveTheme,
   UI_ZOOM_DEFAULT,
@@ -68,6 +69,14 @@ export function useDisplaySettings(): DisplaySettingsController {
     root.dataset.theme = resolvedTheme;
     root.classList.toggle("dark", resolvedTheme === "dark");
     root.classList.toggle("sepia", resolvedTheme === "sepia");
+    const themeColor = getThemeColorHexForTheme(resolvedTheme);
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    meta.content = themeColor;
   }, [resolvedTheme]);
 
   useLayoutEffect(() => {

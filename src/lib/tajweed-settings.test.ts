@@ -36,10 +36,18 @@ test("isHexColor validates six-digit hex colors", () => {
 });
 
 test("resolveFamilyColor prefers overrides", () => {
-  const fam = { id: "ghn", darkColor: "#111111", lightColor: "#222222" };
+  const fam = {
+    id: "ghn",
+    darkColor: "#111111",
+    lightColor: "#222222",
+    sepiaColor: "#0E6E47",
+  };
   assert.equal(resolveFamilyColor(fam, true, { ghn: "#ABCDEF" }), "#ABCDEF");
   assert.equal(resolveFamilyColor(fam, true), "#111111");
   assert.equal(resolveFamilyColor(fam, false), "#222222");
+  assert.equal(resolveFamilyColor(fam, false, undefined, true), "#0E6E47");
+  assert.equal(resolveFamilyColor(fam, true, undefined, true), "#111111");
+  assert.equal(resolveFamilyColor(fam, false, { ghn: "#ABCDEF" }, true), "#ABCDEF");
 });
 
 test("setColorOverride validates and normalizes hex colors", () => {

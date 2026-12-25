@@ -4,6 +4,7 @@ import {
   clampUiZoom,
   DEFAULT_DISPLAY_SETTINGS,
   getMushafInkHexForTheme,
+  getThemeColorHexForTheme,
   parseDisplaySettings,
   resolveTheme,
 } from "./display-settings.ts";
@@ -37,6 +38,12 @@ describe("display-settings", () => {
   it("returns distinct ink hex colors per resolved theme", () => {
     assert.equal(getMushafInkHexForTheme("dark"), "#EDE6D9");
     assert.equal(getMushafInkHexForTheme("light"), "#1A1917");
-    assert.equal(getMushafInkHexForTheme("sepia"), "#3B2F23");
+    assert.equal(getMushafInkHexForTheme("sepia"), "#2A2218");
+  });
+
+  it("returns exact desk theme-color hex values per resolved theme", () => {
+    assert.equal(getThemeColorHexForTheme("dark"), "#121110");
+    assert.equal(getThemeColorHexForTheme("light"), "#F7F7F5");
+    assert.equal(getThemeColorHexForTheme("sepia"), "#E9DEC7");
   });
 });
