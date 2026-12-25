@@ -31,3 +31,4 @@ src-tauri/vendor/
 keystore.properties
 *.jks
 *.keystore
+src-tauri/gen/android/.kotlin/
