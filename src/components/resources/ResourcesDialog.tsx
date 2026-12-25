@@ -679,7 +679,7 @@ export function ResourcesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         dir="rtl"
-        className="flex h-[90vh] max-h-[90vh] w-[94vw] flex-col gap-3 overflow-hidden text-start sm:max-w-[1240px]"
+        className="flex h-[90dvh] max-h-[90dvh] w-[96vw] flex-col gap-3 overflow-hidden p-4 text-start sm:h-[90vh] sm:max-h-[90vh] sm:w-[94vw] sm:max-w-[1240px] sm:p-6"
       >
         <DialogHeader className="shrink-0">
           <div className="flex items-center justify-between gap-2 pe-6">
@@ -691,6 +691,7 @@ export function ResourcesDialog({
               disabled={isLoading}
               onClick={() => void loadCatalog()}
               aria-label="تحديث قائمة الموارد"
+              className="min-h-11 sm:min-h-8"
             >
               <RefreshCwIcon
                 className={isLoading ? "size-3.5 animate-spin" : "size-3.5"}
@@ -740,20 +741,20 @@ export function ResourcesDialog({
           }}
           className="flex min-h-0 flex-1 flex-col gap-3"
         >
-          <TabsList className="grid w-full shrink-0 grid-cols-4">
-            <TabsTrigger value="mushaf" className="gap-1.5">
+          <TabsList className="flex h-auto w-full max-w-full shrink-0 gap-1 overflow-x-auto sm:grid sm:grid-cols-4">
+            <TabsTrigger value="mushaf" className="min-h-11 shrink-0 gap-1.5 px-3 sm:min-h-8">
               <BookOpenIcon className="size-3.5" />
               المصاحف
             </TabsTrigger>
-            <TabsTrigger value="tasmee" className="gap-1.5">
+            <TabsTrigger value="tasmee" className="min-h-11 shrink-0 gap-1.5 px-3 sm:min-h-8">
               <MicIcon className="size-3.5" />
               التسميع
             </TabsTrigger>
-            <TabsTrigger value="tafsir" className="gap-1.5">
+            <TabsTrigger value="tafsir" className="min-h-11 shrink-0 gap-1.5 px-3 sm:min-h-8">
               <LibraryBigIcon className="size-3.5" />
               التفسير
             </TabsTrigger>
-            <TabsTrigger value="recitations" className="gap-1.5">
+            <TabsTrigger value="recitations" className="min-h-11 shrink-0 gap-1.5 px-3 sm:min-h-8">
               <HeadphonesIcon className="size-3.5" />
               التلاوات
             </TabsTrigger>
@@ -858,7 +859,7 @@ export function ResourcesDialog({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="ابحث في كتب التفسير..."
                   aria-label="ابحث في كتب التفسير"
-                  className="h-8 ps-8 pe-8 text-sm"
+                  className="h-11 ps-9 pe-11 text-base sm:h-8 sm:ps-8 sm:pe-8 sm:text-sm"
                 />
                 {searchQuery && (
                   <Button
@@ -867,13 +868,13 @@ export function ResourcesDialog({
                     size="icon-xs"
                     onClick={() => setSearchQuery("")}
                     aria-label="مسح البحث"
-                    className="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    className="absolute end-0 top-1/2 size-11 -translate-y-1/2 text-muted-foreground hover:text-foreground sm:end-1.5 sm:size-6"
                   >
                     <XIcon className="size-3.5" />
                   </Button>
                 )}
               </div>
-              <div className="flex items-center gap-1" role="group" aria-label="تصفية كتب التفسير">
+              <div className="flex max-w-full items-center gap-1 overflow-x-auto" role="group" aria-label="تصفية كتب التفسير">
                 {(
                   [
                     { id: "all", label: "الكل" },
@@ -887,6 +888,7 @@ export function ResourcesDialog({
                     size="sm"
                     variant={tafsirFilter === chip.id ? "secondary" : "ghost"}
                     onClick={() => setTafsirFilter(chip.id)}
+                    className="min-h-11 shrink-0 sm:min-h-8"
                   >
                     {chip.label}
                   </Button>

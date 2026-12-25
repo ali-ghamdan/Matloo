@@ -199,7 +199,7 @@ const ReciterSidebarItem = memo(function ReciterSidebarItem({
             : `تثبيت ${reciterName} في المفضلة`
         }
         aria-pressed={isFavorite}
-        className="shrink-0 text-muted-foreground hover:text-amber-400"
+        className="size-11 shrink-0 text-muted-foreground hover:text-amber-400 sm:size-6"
       >
         <StarIcon
           className={cn(
@@ -277,7 +277,7 @@ const SurahRowItem = memo(function SurahRowItem({
               disabled={isBusy}
               onClick={() => void onDelete(surahNumber)}
               aria-label={`حذف سورة ${surahName}`}
-              className="text-muted-foreground hover:text-destructive"
+              className="size-11 text-muted-foreground hover:text-destructive sm:size-6"
             >
               <Trash2Icon className="size-3.5" />
             </Button>
@@ -290,7 +290,7 @@ const SurahRowItem = memo(function SurahRowItem({
             disabled={isOffline || isBusy}
             onClick={() => void onDownload(surahNumber)}
             aria-label={`تنزيل سورة ${surahName}`}
-            className="text-muted-foreground hover:text-primary"
+            className="size-11 text-muted-foreground hover:text-primary sm:size-6"
           >
             <ArrowDownToLineIcon className="size-3.5" />
           </Button>
@@ -907,7 +907,7 @@ export function RecitationsResourceTab({
         <div className="relative min-w-[200px] flex-1">
           <SearchIcon
             aria-hidden="true"
-            className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground sm:size-3.5"
           />
           <Input
             type="search"
@@ -915,7 +915,7 @@ export function RecitationsResourceTab({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="ابحث عن قارئ أو رواية أو نوع تلاوة..."
             aria-label="ابحث في التلاوات"
-            className="h-8 ps-8 pe-8 text-sm"
+            className="h-11 ps-9 pe-11 text-base sm:h-8 sm:ps-8 sm:pe-8 sm:text-sm"
           />
           {searchQuery && (
             <Button
@@ -924,7 +924,7 @@ export function RecitationsResourceTab({
               size="icon-xs"
               onClick={() => setSearchQuery("")}
               aria-label="مسح البحث"
-              className="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute end-0 top-1/2 size-11 -translate-y-1/2 text-muted-foreground hover:text-foreground sm:end-1.5 sm:size-6"
             >
               <XIcon className="size-3.5" />
             </Button>
@@ -932,7 +932,7 @@ export function RecitationsResourceTab({
         </div>
 
         <div
-          className="flex items-center gap-1"
+          className="flex max-w-full items-center gap-1 overflow-x-auto"
           role="group"
           aria-label="تصفية القراء"
         >
@@ -949,6 +949,7 @@ export function RecitationsResourceTab({
               size="sm"
               variant={reciterFilter === chip.id ? "secondary" : "ghost"}
               onClick={() => setReciterFilter(chip.id)}
+              className="min-h-11 shrink-0 sm:min-h-8"
             >
               {chip.id === "favorites" && (
                 <StarIcon className="size-3.5 fill-amber-400 text-amber-400" />
@@ -967,7 +968,7 @@ export function RecitationsResourceTab({
           <SelectTrigger
             size="sm"
             aria-label="نوع التلاوة"
-            className="w-[150px]"
+            className="min-h-11 w-[150px] sm:min-h-8"
           >
             <SelectValue>
               {styleFilter === "all"
@@ -1172,7 +1173,7 @@ export function RecitationsResourceTab({
                     <SelectTrigger
                       size="sm"
                       aria-label="جودة الصوت"
-                      className="w-[145px]"
+                      className="min-h-11 w-[145px] sm:min-h-8"
                     >
                       <SelectValue>{TIER_LABELS[activeTier]}</SelectValue>
                     </SelectTrigger>
@@ -1212,6 +1213,7 @@ export function RecitationsResourceTab({
                         type="button"
                         variant="outline"
                         size="sm"
+                        className="min-h-11 sm:min-h-8"
                         onClick={() =>
                           void handlePause(activeReciter.code, activeTier)
                         }
@@ -1223,6 +1225,7 @@ export function RecitationsResourceTab({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
+                        className="size-11 sm:size-7"
                         onClick={() =>
                           void handleCancel(activeReciter.code, activeTier)
                         }
@@ -1245,7 +1248,7 @@ export function RecitationsResourceTab({
                       onClick={() =>
                         handleOpenFullDownloadConfirm(activeReciter, activeTier)
                       }
-                      className="transition-transform duration-150 ease-out active:not-disabled:scale-[0.96]"
+                      className="min-h-11 transition-transform duration-150 ease-out active:not-disabled:scale-[0.96] sm:min-h-8"
                     >
                       <ArrowDownToLineIcon className="size-3.5" />
                       {(activeOffline?.surahCount ?? 0) >= chaptersToShow.length
@@ -1414,9 +1417,10 @@ export function RecitationsResourceTab({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>إلغاء</AlertDialogCancel>
+            <AlertDialogCancel className="min-h-11 sm:min-h-9">إلغاء</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
+              className="min-h-11 sm:min-h-9"
               onClick={() => {
                 if (confirmDeleteFull) {
                   void handleDeleteFullRecitation(

@@ -215,7 +215,7 @@ export function MushafResourceGrid({
               type="button"
               variant={isHafsActive ? "secondary" : "default"}
               size="sm"
-              className="w-full transition-transform duration-150 ease-out active:not-disabled:scale-[0.96]"
+              className="min-h-11 w-full transition-transform duration-150 ease-out active:not-disabled:scale-[0.96] sm:min-h-8"
               disabled={isHafsActive}
               onClick={() => void onActivateMushaf("hafs")}
             >
@@ -290,6 +290,7 @@ export function MushafResourceGrid({
                           type="button"
                           variant="ghost"
                           size="icon-xs"
+                          className="size-11 sm:size-6"
                           onClick={() => onPause(item)}
                           aria-label={`إيقاف تنزيل ${item.name} مؤقتاً`}
                         >
@@ -301,7 +302,7 @@ export function MushafResourceGrid({
                           size="icon-xs"
                           onClick={() => onCancel(item)}
                           aria-label={`إلغاء تنزيل ${item.name}`}
-                          className="text-muted-foreground hover:text-destructive"
+                          className="size-11 text-muted-foreground hover:text-destructive sm:size-6"
                         >
                           <XIcon className="size-3.5" />
                         </Button>
@@ -314,7 +315,7 @@ export function MushafResourceGrid({
                         disabled={isBusy}
                         onClick={() => setConfirmDeleteItem(item)}
                         aria-label={`حذف ${item.name}`}
-                        className="text-muted-foreground hover:text-destructive"
+                        className="size-11 text-muted-foreground hover:text-destructive sm:size-6"
                       >
                         <Trash2Icon className="size-3.5" />
                       </Button>
@@ -327,7 +328,7 @@ export function MushafResourceGrid({
                           disabled={isBusy || isOffline}
                           onClick={() => onDownload(item)}
                           aria-label={`تحديث ${item.name}`}
-                          className="text-amber-400 hover:text-amber-300"
+                          className="size-11 text-amber-400 hover:text-amber-300 sm:size-6"
                         >
                           <RefreshCwIcon className="size-3.5" />
                         </Button>
@@ -338,7 +339,7 @@ export function MushafResourceGrid({
                           disabled={isBusy}
                           onClick={() => setConfirmDeleteItem(item)}
                           aria-label={`حذف ${item.name}`}
-                          className="text-muted-foreground hover:text-destructive"
+                          className="size-11 text-muted-foreground hover:text-destructive sm:size-6"
                         >
                           <Trash2Icon className="size-3.5" />
                         </Button>
@@ -352,7 +353,7 @@ export function MushafResourceGrid({
                           disabled={isBusy || isOffline}
                           onClick={() => onDownload(item)}
                           aria-label={`استئناف تنزيل ${item.name}`}
-                          className="text-primary hover:text-primary"
+                          className="size-11 text-primary hover:text-primary sm:size-6"
                         >
                           <PlayIcon className="size-3.5" />
                         </Button>
@@ -363,7 +364,7 @@ export function MushafResourceGrid({
                           disabled={isBusy}
                           onClick={() => onCancel(item)}
                           aria-label={`إلغاء وحذف الملفات الجزئية لـ ${item.name}`}
-                          className="text-muted-foreground hover:text-destructive"
+                          className="size-11 text-muted-foreground hover:text-destructive sm:size-6"
                         >
                           <Trash2Icon className="size-3.5" />
                         </Button>
@@ -418,7 +419,7 @@ export function MushafResourceGrid({
                       variant={isActiveMushaf ? "secondary" : "default"}
                       size="sm"
                       disabled={isBusy}
-                      className="w-full transition-transform duration-150 ease-out active:not-disabled:scale-[0.96]"
+                      className="min-h-11 w-full transition-transform duration-150 ease-out active:not-disabled:scale-[0.96] sm:min-h-8"
                       onClick={() =>
                         void onActivateMushaf(
                           isActiveMushaf ? "hafs" : item.id,
@@ -433,7 +434,7 @@ export function MushafResourceGrid({
                       variant="default"
                       size="sm"
                       disabled={isBusy || isOffline || isDownloading}
-                      className="w-full transition-transform duration-150 ease-out active:not-disabled:scale-[0.96]"
+                      className="min-h-11 w-full transition-transform duration-150 ease-out active:not-disabled:scale-[0.96] sm:min-h-8"
                       onClick={() => onDownload(item)}
                     >
                       <ArrowDownToLineIcon className="size-3.5" />
@@ -458,7 +459,7 @@ export function MushafResourceGrid({
                           size="xs"
                           disabled={isBusy || isOffline}
                           onClick={() => onDownload(item)}
-                          className="shrink-0 text-amber-300 hover:text-amber-200"
+                          className="min-h-11 shrink-0 px-3 text-amber-300 hover:text-amber-200 sm:min-h-6 sm:px-2"
                         >
                           تحديث
                         </Button>
