@@ -79,4 +79,33 @@ describe("MobileAudioHud", () => {
     );
     expect(onDismissError).toHaveBeenCalledTimes(1);
   });
+
+  it("shows jump-back pill when reading a different page than playing ayah", async () => {
+    const user = userEvent.setup();
+    const onJumpToPlayingAyah = vi.fn();
+
+    render(
+      <MobileAudioHud
+        chromeVisible
+        status="playing"
+        isBuffering={false}
+        recitation={null}
+        range={{ startSurah: 2, startAyah: 1, endSurah: 2, endAyah: 5 }}
+        errorMessage={null}
+        playingAyah={{ surah: 2, ayah: 3, page: 2 }}
+        currentPage={15}
+        onJumpToPlayingAyah={onJumpToPlayingAyah}
+        onOpenSettings={vi.fn()}
+        onPause={vi.fn()}
+        onResume={vi.fn()}
+        onStop={vi.fn()}
+        onDismissError={vi.fn()}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /العودة إلى الآية قيد التشغيل/ }),
+    );
+    expect(onJumpToPlayingAyah).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   CheckIcon,
+  CornerUpLeftIcon,
   DownloadIcon,
   Loader2Icon,
   PauseIcon,
@@ -41,6 +42,9 @@ export interface MobileAudioHudProps {
   onNextAyah?: () => void;
   onPrevAyah?: () => void;
   onDismissError: () => void;
+  playingAyah?: { surah: number; ayah: number; page: number } | null;
+  currentPage?: number;
+  onJumpToPlayingAyah?: () => void;
   isRadioActive?: boolean;
   isRadioLoading?: boolean;
   radioReciterName?: string | null;
@@ -82,6 +86,9 @@ export function MobileAudioHud({
   onNextAyah,
   onPrevAyah,
   onDismissError,
+  playingAyah = null,
+  currentPage,
+  onJumpToPlayingAyah,
   isRadioActive = false,
   isRadioLoading = false,
   radioReciterName = null,
@@ -115,6 +122,17 @@ export function MobileAudioHud({
   }
 
   const isPlaying = status === "playing";
+  const showJumpBackPill =
+    !isRadioMode &&
+    playingAyah !== null &&
+    currentPage !== undefined &&
+    playingAyah.page !== currentPage &&
+    Boolean(onJumpToPlayingAyah);
+  const jumpBackSurahName =
+    showJumpBackPill && playingAyah
+      ? (SURAHS.find((s) => s.number === playingAyah.surah)?.nameAr ??
+        `سورة ${toArabicNumbers(playingAyah.surah)}`)
+      : "";
 
   return (
     <div
@@ -131,6 +149,20 @@ export function MobileAudioHud({
       )}
     >
       <div className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card/95 px-2.5 py-2 text-card-foreground shadow-lg backdrop-blur-sm">
+        {showJumpBackPill && playingAyah && onJumpToPlayingAyah && (
+          <button
+            type="button"
+            onClick={onJumpToPlayingAyah}
+            aria-label={`العودة إلى الآية قيد التشغيل: ${jumpBackSurahName} ${toArabicNumbers(playingAyah.ayah)}`}
+            className="flex min-h-8 items-center justify-between gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="truncate tabular-nums">
+              العودة إلى {jumpBackSurahName} • آية {toArabicNumbers(playingAyah.ayah)} (ص{" "}
+              {toArabicNumbers(playingAyah.page)})
+            </span>
+            <CornerUpLeftIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          </button>
+        )}
         {!isRadioMode && getPlayheadSnapshot && (
           <div
             aria-hidden="true"

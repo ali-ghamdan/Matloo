@@ -87,6 +87,7 @@ import {
   setEngineActiveMushaf,
 } from "@/lib/quran-engine";
 import { getQiraatRiwayahForMushaf } from "@/lib/qiraat-tajweed";
+import { saveLastListenedAyah } from "@/lib/last-listened";
 import type { ActivePlaybackPosition } from "@/lib/tasmee-review-playback";
 import { isAndroidRuntime } from "@/lib/platform";
 import {
@@ -484,6 +485,15 @@ function App() {
               isRadio: playingIsRadio,
             },
       );
+      if (!playingIsRadio) {
+        saveLastListenedAyah({
+          surah: playingSurah,
+          ayah: playingAyah,
+          page,
+          reciterName: playingReciter,
+          updatedAt: Date.now(),
+        });
+      }
     };
     void resolve().catch(() => {});
     return () => {
@@ -1572,6 +1582,21 @@ function App() {
             onNextAyah: () => void audioPlayer.nextAyah(),
             onPrevAyah: () => void audioPlayer.prevAyah(),
             onDismissError: audioPlayer.clearError,
+            playingAyah:
+              playingAyahLocation &&
+              !playingAyahLocation.isRadio &&
+              playingSurah !== null &&
+              playingAyah !== null &&
+              playingAyahLocation.surah === playingSurah &&
+              playingAyahLocation.ayah === playingAyah
+                ? {
+                    surah: playingAyahLocation.surah,
+                    ayah: playingAyahLocation.ayah,
+                    page: playingAyahLocation.page,
+                  }
+                : null,
+            currentPage,
+            onJumpToPlayingAyah: handleJumpToPlayingAyah,
             isRadioActive: radioPlayer.isActive,
             isRadioLoading: radioPlayer.isLoading,
             radioReciterName: radioPlayer.currentReciterName,
