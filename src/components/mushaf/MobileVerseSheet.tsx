@@ -2,13 +2,13 @@ import { useState } from "react";
 import {
   BookmarkIcon,
   BookOpenTextIcon,
-  ChevronRightIcon,
+  CheckIcon,
   CopyIcon,
   GitCompareArrowsIcon,
-  ImageIcon,
   ListVideoIcon,
   MicIcon,
   PlayIcon,
+  Share2Icon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -47,14 +47,14 @@ export function MobileVerseSheet({
   onOpenBookmarksSidebar,
   onOpenQiraatInspector,
 }: MobileVerseSheetProps) {
-  const [view, setView] = useState<"actions" | "bookmarks">("actions");
+  const [view, setView] = useState<"main" | "share">("main");
   const [prevAyahKey, setPrevAyahKey] = useState<string | null>(null);
   const ayahKey = ayah ? `${ayah.surah}:${ayah.ayah}` : null;
 
   if (ayahKey !== prevAyahKey) {
     setPrevAyahKey(ayahKey);
-    if (view !== "actions") {
-      setView("actions");
+    if (view !== "main") {
+      setView("main");
     }
   }
 
@@ -67,7 +67,7 @@ export function MobileVerseSheet({
     : "خيارات الآية";
 
   const closeAll = () => {
-    setView("actions");
+    setView("main");
     onClose();
   };
 
@@ -88,20 +88,8 @@ export function MobileVerseSheet({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            {view === "bookmarks" && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setView("actions")}
-                aria-label="العودة إلى خيارات الآية"
-                className="size-9 shrink-0 text-muted-foreground"
-              >
-                <ChevronRightIcon aria-hidden="true" className="size-5" />
-              </Button>
-            )}
             <DialogTitle className="truncate text-base font-semibold">
-              {view === "bookmarks" ? "إضافة إلى فاصلة" : heading}
+              {heading}
             </DialogTitle>
           </div>
           <Button
@@ -110,54 +98,46 @@ export function MobileVerseSheet({
             size="icon"
             onClick={closeAll}
             aria-label="إغلاق نافذة الآية"
-            className="size-10 shrink-0 text-muted-foreground"
+            className="size-11 shrink-0 text-muted-foreground"
           >
             <XIcon aria-hidden="true" className="size-5" />
           </Button>
         </div>
 
-        {view === "bookmarks" ? (
-          <div className="flex max-h-[50dvh] flex-col gap-1.5 overflow-y-auto overscroll-contain">
-            {bookmarks.length === 0 ? (
-              <p className="py-4 text-center text-sm text-muted-foreground">
-                لا توجد فواصل محفوظة بعد.
-              </p>
-            ) : (
-              bookmarks.map((bm) => (
-                <button
-                  key={bm.id}
-                  type="button"
-                  onClick={() => {
-                    if (!ayah) return;
-                    onAssignBookmark(bm.id, ayah);
-                    closeAll();
-                  }}
-                  className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-start text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <BookmarkIcon
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-primary"
-                  />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {bm.name}
-                  </span>
-                </button>
-              ))
-            )}
+        <div className="flex flex-col gap-3">
+          {/* Primary thumb-reachable actions */}
+          <div className="grid grid-cols-4 gap-2">
             <Button
               type="button"
               variant="outline"
               onClick={() => {
+                if (!ayah) return;
+                onPlay(ayah);
                 closeAll();
-                onOpenBookmarksSidebar();
               }}
-              className="mt-1 h-11 w-full"
+              className="min-h-16 flex-col gap-1.5 px-1 text-xs font-medium"
             >
-              إدارة الفواصل
+              <PlayIcon aria-hidden="true" className="size-5 text-primary" />
+              <span>استماع</span>
             </Button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-4 gap-2">
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (!ayah) return;
+                onOpenTafsir(ayah);
+                closeAll();
+              }}
+              className="min-h-16 flex-col gap-1.5 px-1 text-xs font-medium"
+            >
+              <BookOpenTextIcon
+                aria-hidden="true"
+                className="size-5 text-primary"
+              />
+              <span>تفسير</span>
+            </Button>
+
             <Button
               type="button"
               variant="outline"
@@ -166,9 +146,9 @@ export function MobileVerseSheet({
                 onCopy(ayah);
                 closeAll();
               }}
-              className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
+              className="min-h-16 flex-col gap-1.5 px-1 text-xs font-medium"
             >
-              <CopyIcon aria-hidden="true" className="size-4 text-primary" />
+              <CopyIcon aria-hidden="true" className="size-5 text-primary" />
               <span>نسخ</span>
             </Button>
 
@@ -180,53 +160,77 @@ export function MobileVerseSheet({
                 onCopyAsImage(ayah);
                 closeAll();
               }}
-              className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
+              className="min-h-16 flex-col gap-1.5 px-1 text-xs font-medium"
             >
-              <ImageIcon aria-hidden="true" className="size-4 text-primary" />
-              <span>كصورة</span>
+              <Share2Icon aria-hidden="true" className="size-5 text-primary" />
+              <span>مشاركة</span>
             </Button>
+          </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (!ayah) return;
-                onOpenTafsir(ayah);
-                closeAll();
-              }}
-              className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
-            >
-              <BookOpenTextIcon
-                aria-hidden="true"
-                className="size-4 text-primary"
-              />
-              <span>تفسير</span>
-            </Button>
+          {/* 2-tap inline bookmark / highlight strip */}
+          <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-muted/40 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <BookmarkIcon aria-hidden="true" className="size-3.5" />
+                <span>فاصلة سريعة</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  closeAll();
+                  onOpenBookmarksSidebar();
+                }}
+                className="min-h-11 rounded-md px-2 text-xs font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                إدارة الفواصل
+              </button>
+            </div>
+            {bookmarks.length === 0 ? (
+              <p className="py-1.5 text-center text-xs text-muted-foreground">
+                لا توجد فواصل محفوظة بعد.
+              </p>
+            ) : (
+              <div className="flex gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5">
+                {bookmarks.map((bm) => {
+                  const isAssigned =
+                    ayah !== null &&
+                    bm.items.some(
+                      (item) =>
+                        item.surah === ayah.surah && item.ayah === ayah.ayah,
+                    );
+                  return (
+                    <button
+                      key={bm.id}
+                      type="button"
+                      aria-pressed={isAssigned}
+                      onClick={() => {
+                        if (!ayah) return;
+                        onAssignBookmark(bm.id, ayah);
+                        closeAll();
+                      }}
+                      className="flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-border bg-card ps-3 pe-3.5 text-start text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-3 shrink-0 rounded-full border border-foreground/15"
+                        style={{ backgroundColor: bm.color }}
+                      />
+                      <span className="max-w-32 truncate">{bm.name}</span>
+                      {isAssigned && (
+                        <CheckIcon
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-primary"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setView("bookmarks")}
-              className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
-            >
-              <BookmarkIcon aria-hidden="true" className="size-4 text-primary" />
-              <span>فاصلة</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (!ayah) return;
-                onPlay(ayah);
-                closeAll();
-              }}
-              className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
-            >
-              <PlayIcon aria-hidden="true" className="size-4 text-primary" />
-              <span>تشغيل</span>
-            </Button>
-
+          {/* Secondary study actions */}
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
@@ -235,7 +239,7 @@ export function MobileVerseSheet({
                 onPlayFromHere(ayah);
                 closeAll();
               }}
-              className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
+              className="min-h-11 flex-1 gap-1.5 text-xs font-medium"
             >
               <ListVideoIcon
                 aria-hidden="true"
@@ -252,7 +256,7 @@ export function MobileVerseSheet({
                 onTasmeeFromHere(ayah);
                 closeAll();
               }}
-              className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
+              className="min-h-11 flex-1 gap-1.5 text-xs font-medium"
             >
               <MicIcon aria-hidden="true" className="size-4 text-primary" />
               <span>تسميع</span>
@@ -267,7 +271,7 @@ export function MobileVerseSheet({
                   onOpenQiraatInspector(ayah);
                   closeAll();
                 }}
-                className="h-16 flex-col gap-1 px-1 text-[0.6875rem]"
+                className="min-h-11 flex-1 gap-1.5 text-xs font-medium"
               >
                 <GitCompareArrowsIcon
                   aria-hidden="true"
@@ -277,7 +281,7 @@ export function MobileVerseSheet({
               </Button>
             )}
           </div>
-        )}
+        </div>
       </DialogContent>
     </Dialog>
   );
