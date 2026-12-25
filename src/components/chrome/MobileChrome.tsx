@@ -18,7 +18,9 @@ import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { MobileSearchDialog } from "@/components/search/MobileSearchDialog";
 import { Button } from "@/components/ui/button";
 import { useAndroidBackHandler } from "@/lib/androidBack";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { ThemePreference } from "@/lib/display-settings";
+import { getMobilePageMeta } from "@/lib/mobile-page-meta";
 import type { VerseSearchResult } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
 
@@ -147,6 +149,12 @@ export function MobileChrome({
     onOpenTasmee();
   };
 
+  const pageMeta = getMobilePageMeta(currentPage);
+  const surahLabel = pageMeta.surahs[0]?.nameAr ?? `صفحة ${toArabicNumbers(pageMeta.page)}`;
+  const juzLabel = `ج ${toArabicNumbers(pageMeta.juzNumber)}`;
+  const pageLabel = `ص ${toArabicNumbers(pageMeta.page)}`;
+  const contextChipText = `${surahLabel} • ${juzLabel} • ${pageLabel}`;
+
   return (
     <>
       <header
@@ -154,7 +162,7 @@ export function MobileChrome({
         aria-hidden={!visible}
         inert={!visible}
         className={cn(
-          "fixed inset-x-0 top-0 z-30 flex items-center justify-between border-b border-border/80 bg-sidebar/95 px-2 pt-[env(safe-area-inset-top)] text-foreground backdrop-blur-sm",
+          "fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-1 border-b border-border/80 bg-sidebar/95 px-2 pt-[env(safe-area-inset-top)] text-foreground backdrop-blur-sm",
           "transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           visible
             ? "translate-y-0 opacity-100"
@@ -173,7 +181,19 @@ export function MobileChrome({
           <SlidersHorizontalIcon aria-hidden="true" className="size-5" />
         </Button>
 
-        <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setIsIndexOpen(true)}
+          aria-label={`التنقل السريع: ${surahLabel}، الجزء ${toArabicNumbers(pageMeta.juzNumber)}، صفحة ${toArabicNumbers(pageMeta.page)}`}
+          aria-expanded={isIndexOpen}
+          className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-lg px-2 text-xs font-medium text-foreground outline-none transition-colors hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
+        >
+          <span className="max-w-full truncate whitespace-nowrap tabular-nums">
+            {contextChipText}
+          </span>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
             variant="ghost"
