@@ -39,6 +39,9 @@ export interface MobileChromeProps {
   onToggleSegmentCategory: (categoryId: string) => void;
   themePreference: ThemePreference;
   onSelectTheme: (theme: ThemePreference) => void;
+  uiZoom: number;
+  onStepUiZoom: (direction: 1 | -1) => void;
+  onResetUiZoom: () => void;
   installedMushafs?: readonly InstalledMushafOption[];
   activeMushafId?: string;
   onSelectMushaf?: (mushafId: string) => void;
@@ -75,6 +78,9 @@ export function MobileChrome({
   onToggleSegmentCategory,
   themePreference,
   onSelectTheme,
+  uiZoom,
+  onStepUiZoom,
+  onResetUiZoom,
   installedMushafs,
   activeMushafId,
   onSelectMushaf,
@@ -298,6 +304,9 @@ export function MobileChrome({
         onToggleSegments={onToggleSegments}
         themePreference={themePreference}
         onSelectTheme={onSelectTheme}
+        uiZoom={uiZoom}
+        onStepUiZoom={onStepUiZoom}
+        onResetUiZoom={onResetUiZoom}
         installedMushafs={installedMushafs}
         activeMushafId={activeMushafId}
         onSelectMushaf={onSelectMushaf}

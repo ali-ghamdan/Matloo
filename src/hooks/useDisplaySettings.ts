@@ -3,6 +3,7 @@ import {
   clampUiZoom,
   DISPLAY_SETTINGS_STORAGE_KEY,
   getThemeColorHexForTheme,
+  isDarkResolvedTheme,
   parseDisplaySettings,
   resolveTheme,
   UI_ZOOM_DEFAULT,
@@ -67,7 +68,7 @@ export function useDisplaySettings(): DisplaySettingsController {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = resolvedTheme;
-    root.classList.toggle("dark", resolvedTheme === "dark");
+    root.classList.toggle("dark", isDarkResolvedTheme(resolvedTheme));
     root.classList.toggle("sepia", resolvedTheme === "sepia");
     const themeColor = getThemeColorHexForTheme(resolvedTheme);
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

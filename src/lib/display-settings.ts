@@ -1,5 +1,5 @@
-export type ThemePreference = "system" | "dark" | "light" | "sepia";
-export type ResolvedTheme = "dark" | "light" | "sepia";
+export type ThemePreference = "system" | "dark" | "oled" | "light" | "sepia";
+export type ResolvedTheme = "dark" | "oled" | "light" | "sepia";
 
 export interface DisplaySettings {
   theme: ThemePreference;
@@ -28,6 +28,7 @@ export function isThemePreference(value: unknown): value is ThemePreference {
   return (
     value === "system" ||
     value === "dark" ||
+    value === "oled" ||
     value === "light" ||
     value === "sepia"
   );
@@ -44,11 +45,13 @@ export function resolveTheme(
 }
 
 export function isDarkResolvedTheme(theme: ResolvedTheme): boolean {
-  return theme === "dark";
+  return theme === "dark" || theme === "oled";
 }
 
 export function getThemeColorHexForTheme(theme: ResolvedTheme): string {
   switch (theme) {
+    case "oled":
+      return "#000000";
     case "light":
       return "#F7F7F5";
     case "sepia":
@@ -61,6 +64,8 @@ export function getThemeColorHexForTheme(theme: ResolvedTheme): string {
 
 export function getMushafInkHexForTheme(theme: ResolvedTheme): string {
   switch (theme) {
+    case "oled":
+      return "#EDE6D9";
     case "light":
       return "#1A1917";
     case "sepia":
@@ -73,6 +78,8 @@ export function getMushafInkHexForTheme(theme: ResolvedTheme): string {
 
 export function getTasmeeMaskBlockColorForTheme(theme: ResolvedTheme): string {
   switch (theme) {
+    case "oled":
+      return "#141414";
     case "light":
       return "#E5E5E5";
     case "sepia":
@@ -84,7 +91,7 @@ export function getTasmeeMaskBlockColorForTheme(theme: ResolvedTheme): string {
 }
 
 export function getAudioActiveColorForTheme(theme: ResolvedTheme): string {
-  return theme === "dark" ? "#00C8FF" : "#0284C7";
+  return isDarkResolvedTheme(theme) ? "#00C8FF" : "#0284C7";
 }
 
 export function getSelectionHighlightBandForTheme(theme: ResolvedTheme): string {
@@ -93,6 +100,7 @@ export function getSelectionHighlightBandForTheme(theme: ResolvedTheme): string 
       return "#10B9814D";
     case "sepia":
       return "#0D948852";
+    case "oled":
     case "dark":
     default:
       return "#3D997840";
@@ -100,7 +108,7 @@ export function getSelectionHighlightBandForTheme(theme: ResolvedTheme): string 
 }
 
 export function getShineBaseHexForTheme(theme: ResolvedTheme): string {
-  return theme === "dark" ? "#4BB58E" : "#059669";
+  return isDarkResolvedTheme(theme) ? "#4BB58E" : "#059669";
 }
 
 export function parseDisplaySettings(raw: string | null): DisplaySettings {

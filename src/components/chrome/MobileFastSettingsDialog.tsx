@@ -1,4 +1,10 @@
-import { LayersIcon, MonitorIcon, MoonIcon, SparklesIcon, SunIcon } from "lucide-react";
+import {
+  LayersIcon,
+  MinusIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -7,7 +13,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { InstalledMushafOption } from "@/components/chrome/Titlebar";
-import type { ThemePreference } from "@/lib/display-settings";
+import { toArabicNumbers } from "@/lib/arabic-numbers";
+import {
+  UI_ZOOM_DEFAULT,
+  UI_ZOOM_MAX,
+  UI_ZOOM_MIN,
+  type ThemePreference,
+} from "@/lib/display-settings";
 import { cn } from "@/lib/utils";
 
 export interface MobileFastSettingsDialogProps {
@@ -20,6 +32,9 @@ export interface MobileFastSettingsDialogProps {
   onToggleSegments: () => void;
   themePreference: ThemePreference;
   onSelectTheme: (theme: ThemePreference) => void;
+  uiZoom: number;
+  onStepUiZoom: (direction: 1 | -1) => void;
+  onResetUiZoom: () => void;
   installedMushafs?: readonly InstalledMushafOption[];
   activeMushafId?: string;
   onSelectMushaf?: (mushafId: string) => void;
@@ -28,12 +43,17 @@ export interface MobileFastSettingsDialogProps {
 const THEME_OPTIONS: readonly {
   value: ThemePreference;
   label: string;
-  Icon: typeof MoonIcon;
+  swatchStyle: { background: string; borderColor?: string };
 }[] = [
-  { value: "dark", label: "داكن", Icon: MoonIcon },
-  { value: "sepia", label: "ورقي", Icon: SparklesIcon },
-  { value: "light", label: "فاتح", Icon: SunIcon },
-  { value: "system", label: "النظام", Icon: MonitorIcon },
+  { value: "dark", label: "داكن", swatchStyle: { background: "#121110" } },
+  { value: "oled", label: "أسود", swatchStyle: { background: "#000000" } },
+  { value: "sepia", label: "ورقي", swatchStyle: { background: "#E9DEC7" } },
+  { value: "light", label: "فاتح", swatchStyle: { background: "#F7F7F5" } },
+  {
+    value: "system",
+    label: "النظام",
+    swatchStyle: { background: "linear-gradient(135deg, #121110 50%, #F7F7F5 50%)" },
+  },
 ];
 
 export function MobileFastSettingsDialog({
@@ -46,10 +66,16 @@ export function MobileFastSettingsDialog({
   onToggleSegments,
   themePreference,
   onSelectTheme,
+  uiZoom,
+  onStepUiZoom,
+  onResetUiZoom,
   installedMushafs,
   activeMushafId,
   onSelectMushaf,
 }: MobileFastSettingsDialogProps) {
+  const zoomPercent = Math.round(uiZoom * 100);
+  const isDefaultZoom = Math.abs(uiZoom - UI_ZOOM_DEFAULT) < 0.001;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent dir="rtl" className="max-w-xs gap-4 sm:max-w-xs">
@@ -126,9 +152,9 @@ export function MobileFastSettingsDialog({
           <div
             role="group"
             aria-label="اختيار المظهر"
-            className="grid grid-cols-4 gap-1.5"
+            className="grid grid-cols-5 gap-1.5"
           >
-            {THEME_OPTIONS.map(({ value, label, Icon }) => {
+            {THEME_OPTIONS.map(({ value, label, swatchStyle }) => {
               const active = themePreference === value;
               return (
                 <Button
@@ -138,14 +164,62 @@ export function MobileFastSettingsDialog({
                   aria-pressed={active}
                   onClick={() => onSelectTheme(value)}
                   className={cn(
-                    "h-12 flex-col gap-1 px-1 text-[0.6875rem] leading-none",
+                    "h-14 flex-col gap-1.5 px-1 text-[0.6875rem] leading-none",
                   )}
                 >
-                  <Icon aria-hidden="true" className="size-4" />
+                  <span
+                    aria-hidden="true"
+                    style={swatchStyle}
+                    className={cn(
+                      "size-5 shrink-0 rounded-full border",
+                      active ? "border-primary-foreground/70 ring-2 ring-primary-foreground/50" : "border-border",
+                    )}
+                  />
                   <span>{label}</span>
                 </Button>
               );
             })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            حجم الواجهة والنصوص
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              disabled={uiZoom <= UI_ZOOM_MIN + 0.001}
+              onClick={() => onStepUiZoom(-1)}
+              aria-label="تصغير حجم الواجهة"
+              className="size-10 shrink-0"
+            >
+              <MinusIcon aria-hidden="true" className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDefaultZoom}
+              onClick={onResetUiZoom}
+              aria-label="إعادة حجم الواجهة إلى ١٠٠٪"
+              className="h-10 flex-1 gap-1.5 text-xs tabular-nums"
+            >
+              <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+              <span>{toArabicNumbers(zoomPercent)}٪</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              disabled={uiZoom >= UI_ZOOM_MAX - 0.001}
+              onClick={() => onStepUiZoom(1)}
+              aria-label="تكبير حجم الواجهة"
+              className="size-10 shrink-0"
+            >
+              <PlusIcon aria-hidden="true" className="size-4" />
+            </Button>
           </div>
         </div>
       </DialogContent>

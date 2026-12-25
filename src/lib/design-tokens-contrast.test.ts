@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-type ThemeName = "dark" | "light" | "sepia";
+type ThemeName = "dark" | "oled" | "light" | "sepia";
 
 const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
 
 function parseThemeTokens(source: string): Record<ThemeName, Record<string, string>> {
   const themes: Record<ThemeName, Record<string, string>> = {
     dark: {},
+    oled: {},
     light: {},
     sepia: {},
   };
-  const blockPattern = /:root(?:\[data-theme="(light|sepia)"\])?\s*\{([^}]*)\}/g;
+  const blockPattern = /:root(?:\[data-theme="(oled|light|sepia)"\])?\s*\{([^}]*)\}/g;
   let block: RegExpExecArray | null;
   while ((block = blockPattern.exec(source)) !== null) {
     const theme = (block[1] ?? "dark") as ThemeName;
@@ -95,8 +96,8 @@ function assertContrast(
 const themes = parseThemeTokens(css);
 
 describe("design token contrast", () => {
-  it("parses OKLCH tokens for dark, light, and sepia themes", () => {
-    for (const theme of ["dark", "light", "sepia"] as const) {
+  it("parses OKLCH tokens for dark, oled, light, and sepia themes", () => {
+    for (const theme of ["dark", "oled", "light", "sepia"] as const) {
       assert.ok(
         Object.keys(themes[theme]).length > 0,
         `No OKLCH tokens found for ${theme} theme`,
@@ -123,7 +124,7 @@ describe("design token contrast", () => {
       ["sidebar-primary-foreground", "sidebar-primary"],
       ["sidebar-accent-foreground", "sidebar-accent"],
     ];
-    for (const theme of ["dark", "light", "sepia"] as const) {
+    for (const theme of ["dark", "oled", "light", "sepia"] as const) {
       for (const [foreground, background] of pairs) {
         assertContrast(themes, theme, foreground, background, minimumTextRatio);
       }
@@ -148,6 +149,7 @@ describe("design token contrast", () => {
   it("meets WCAG AA and UI contrast for semantic, bookmark, and input pairs across all themes", () => {
     const checks: ReadonlyArray<readonly [ThemeName, string, string, number]> = [
       ["dark", "destructive", "card", 4.5],
+      ["oled", "destructive", "card", 4.5],
       ["light", "input", "background", 3],
       ["light", "bookmark-multi", "sidebar", 4.5],
       ["sepia", "input", "background", 3],
