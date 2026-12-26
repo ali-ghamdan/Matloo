@@ -118,6 +118,61 @@ function resourceKey(type: string, id: string): string {
   return `${type}/${id}`;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
+export function classifyManifestError(error: unknown): {
+  isOffline: boolean;
+  message: string | null;
+} {
+  const raw = (error instanceof Error ? error.message : String(error ?? ""))
+    .trim()
+    .toLowerCase();
+
+  const isConnectivityError =
+    raw.includes("error sending request") ||
+    raw.includes("failed to lookup") ||
+    raw.includes("dns") ||
+    raw.includes("timed out") ||
+    raw.includes("timeout") ||
+    raw.includes("connection refused") ||
+    raw.includes("connection reset") ||
+    raw.includes("network is unreachable") ||
+    raw.includes("unreachable") ||
+    raw.includes("failed to connect") ||
+    raw.includes("offline") ||
+    raw.includes("enotfound") ||
+    raw.includes("econnrefused");
+
+  if (isConnectivityError) {
+    return { isOffline: true, message: null };
+  }
+
+  if (raw.includes("404") || raw.includes("not found")) {
+    return {
+      isOffline: false,
+      message:
+        "تعذّر العثور على قائمة الموارد أو ملف التوقيع على الخادم (٤٠٤) — تُعرض الموارد المثبتة محلياً فقط.",
+    };
+  }
+
+  if (
+    raw.includes("signature") ||
+    raw.includes("minisig") ||
+    raw.includes("validation error:")
+  ) {
+    return {
+      isOffline: false,
+      message:
+        "تعذّر التحقق من توقيع قائمة الموارد من الخادم — تُعرض الموارد المثبتة محلياً فقط.",
+    };
+  }
+
+  return {
+    isOffline: false,
+    message:
+      "تعذّر تحديث قائمة الموارد من الخادم — تُعرض الموارد المثبتة محلياً فقط.",
+  };
+}
+
 export function ResourcesDialog({
   open,
   initialTab = "mushaf",
@@ -200,9 +255,11 @@ export function ResourcesDialog({
       setIsOffline(false);
       isOfflineRef.current = false;
       hasLoadedRemoteRef.current = true;
-    } catch {
-      setIsOffline(true);
-      isOfflineRef.current = true;
+    } catch (error) {
+      const classified = classifyManifestError(error);
+      setIsOffline(classified.isOffline);
+      isOfflineRef.current = classified.isOffline;
+      setErrorMessage(classified.message);
       try {
         const local = await inspectLocalResources();
         setResources(local);
