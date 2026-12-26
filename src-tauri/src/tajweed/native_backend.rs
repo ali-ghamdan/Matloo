@@ -310,6 +310,14 @@ fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
     Ok(prefixes)
 }
 
+fn close_model(&self) -> Result<(), AppError> {
+    let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
+    if let Some(m) = guard.model.take() {
+        unsafe { ffi::tf_model_close(m.0) };
+    }
+    Ok(())
+}
+
 fn remove_models(&self) -> Result<(), AppError> {
     let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
     if let Some(m) = guard.model.take() {

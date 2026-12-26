@@ -11,6 +11,7 @@ import {
 } from "@quran-lab/tajweedformer";
 import {
   nativeTajweedCancelSession,
+  nativeTajweedCloseModel,
   nativeTajweedFinishSession,
   nativeTajweedIsConfigured,
   nativeTajweedIsSupported,
@@ -297,7 +298,9 @@ export function getTajweedModel(): Promise<TajweedModel> {
             }
           : null,
         sampleClips: [],
-        close: async () => {},
+        close: async () => {
+          await nativeTajweedCloseModel().catch(() => {});
+        },
         listen: async (options?: {
           context?: string;
           heads?: readonly string[];

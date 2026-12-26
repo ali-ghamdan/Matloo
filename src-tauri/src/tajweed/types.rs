@@ -126,6 +126,9 @@ pub trait TasmeeBackend: Send + Sync {
     fn open_model(&self) -> Result<NativeModelInfo, AppError>;
     fn reference_units(&self, surah: i32, ayah: i32) -> Result<NativeReferenceUnits, AppError>;
     fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError>;
+    fn close_model(&self) -> Result<(), AppError> {
+        Ok(())
+    }
     fn remove_models(&self) -> Result<(), AppError>;
     fn diagnose(&self) -> Result<String, AppError>;
     fn start_session(

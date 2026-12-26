@@ -74,6 +74,10 @@ impl NativeTajweedManager {
         self.backend.reference_ayah_prefixes()
     }
 
+    pub fn close_model(&self) -> Result<(), AppError> {
+        self.backend.close_model()
+    }
+
     pub fn remove_models(&self) -> Result<(), AppError> {
         self.backend.remove_models()
     }

@@ -64,6 +64,13 @@ pub fn native_tajweed_reference_ayah_prefixes(
 }
 
 #[tauri::command]
+pub fn native_tajweed_close_model(
+    manager: State<'_, Arc<NativeTajweedManager>>,
+) -> Result<(), AppError> {
+    manager.close_model()
+}
+
+#[tauri::command]
 pub fn native_tajweed_remove_models(
     manager: State<'_, Arc<NativeTajweedManager>>,
 ) -> Result<(), AppError> {

@@ -510,6 +510,10 @@ export function nativeTajweedReferenceUnits(
   });
 }
 
+export function nativeTajweedCloseModel(): Promise<void> {
+  return invoke<void>("native_tajweed_close_model");
+}
+
 export function nativeTajweedRemoveModels(): Promise<void> {
   return invoke<void>("native_tajweed_remove_models");
 }

@@ -29,6 +29,10 @@ import {
 } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
+  buildFailureReportPayload,
+  downloadFailureReportJson,
+} from "@/lib/tasmee-report-export";
+import {
   classifyTasmeeFlag,
   formatTasmeeFlagExplanation,
 } from "@/lib/tasmee-explanation";
@@ -1012,6 +1016,32 @@ export function TasmeeReviewSidebar({
                             <span>تشغيل</span>
                           </Button>
                         )}
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        title="تصدير ملف JSON لبلاغ خطأ كاذب (بدون بيانات شخصية)"
+                        onClick={() =>
+                          downloadFailureReportJson(
+                            buildFailureReportPayload({
+                              wordKey: flag.wordKey,
+                              expectedText:
+                                flag.expectedText ?? wordObj?.textUthmani,
+                              expectedUnits: flag.expectedUnits,
+                              predictedText: flag.predictedText ?? undefined,
+                              predictedUnits: flag.predictedUnits,
+                              ruleClass: flag.ruleClass,
+                              severity: flag.severity,
+                              startMs,
+                              endMs,
+                              isUncertain: flag.isUncertain,
+                              snrDb: flag.snrDb,
+                            }),
+                          )
+                        }
+                      >
+                        تصدير بلاغ
+                      </Button>
                       <Button
                         type="button"
                         size="xs"
