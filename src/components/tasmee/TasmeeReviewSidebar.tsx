@@ -958,14 +958,24 @@ export function TasmeeReviewSidebar({
                         ))}
                       </span>
                       <span
-                        className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                          flag.severity === "red"
-                            ? "bg-destructive/15 text-destructive"
-                            : "bg-amber-500/15 text-amber-400"
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                          flag.isUncertain
+                            ? "bg-muted text-muted-foreground"
+                            : flag.severity === "red"
+                              ? "bg-destructive/15 text-destructive"
+                              : "bg-amber-500/15 text-amber-400"
                         }`}
                       >
+                        <span aria-hidden="true">
+                          {flag.isUncertain ? "↺" : flag.severity === "red" ? "⚑" : "●"}
+                        </span>
                         {getRuleLabelAr(flag.ruleClass)}
                       </span>
+                      {flag.isUncertain && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          غير مؤكد — أعد المحاولة
+                        </span>
+                      )}
                       {showSubBadge && (
                         <span
                           className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${

@@ -268,13 +268,17 @@ export function TasmeeHudBar({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className={`size-2 shrink-0 rounded-full ${
-                            flag.severity === "red"
-                              ? "bg-destructive"
-                              : "bg-bookmark-multi"
+                          className={`shrink-0 text-[0.7rem] leading-none ${
+                            flag.isUncertain
+                              ? "text-muted-foreground"
+                              : flag.severity === "red"
+                                ? "text-destructive"
+                                : "text-bookmark-multi"
                           }`}
                           aria-hidden="true"
-                        />
+                        >
+                          {flag.isUncertain ? "↺" : flag.severity === "red" ? "⚑" : "●"}
+                        </span>
                         <span className="truncate font-medium text-foreground">
                           {getRuleLabelAr(flag.ruleClass)}
                         </span>
@@ -289,8 +293,17 @@ export function TasmeeHudBar({
                         >
                           {explanation.categoryLabelAr}
                         </span>
-                        {(flag.status === "unverified" ||
-                          flag.status === "experimental") && (
+                        {flag.isUncertain && (
+                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground">
+                            غير مؤكد — أعد المحاولة
+                          </span>
+                        )}
+                        {flag.status === "experimental" && (
+                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
+                            تجريبي
+                          </span>
+                        )}
+                        {flag.status === "unverified" && (
                           <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
                             غير موثّق بعد
                           </span>
