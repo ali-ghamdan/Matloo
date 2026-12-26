@@ -293,6 +293,7 @@ export function getTajweedModel(): Promise<TajweedModel> {
                   wordCount: res.nWords,
                 };
               },
+              words: async () => [],
             }
           : null,
         sampleClips: [],

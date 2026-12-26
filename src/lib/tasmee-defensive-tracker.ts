@@ -1,4 +1,5 @@
 import type { TajweedChunk } from "@quran-lab/tajweedformer";
+import { filterFreeRecitationOpening } from "./tasmee-opening-filter.ts";
 import {
   extractStreamPhonemes,
   tokenSimilarity,
@@ -762,10 +763,22 @@ export class TasmeeDefensiveTracker {
   }
 
   private tryLockFreeAyah(
-    tail: readonly number[],
+    rawTail: readonly number[],
     hasBoundaryAfter: readonly boolean[],
     isFinal: boolean,
   ): "none" | "wait" | "locked" {
+    let tail = rawTail;
+    const opening = filterFreeRecitationOpening(tail, isFinal, []);
+    if (opening.status === "wait") {
+      return "wait";
+    }
+    if (opening.status === "ready" && opening.skipOffset > 0) {
+      this.consumedHeardCount += opening.skipOffset;
+      tail = tail.slice(opening.skipOffset);
+      if (tail.length === 0) {
+        return isFinal ? "none" : "wait";
+      }
+    }
     const words = this.slice.words;
     const candidates: FreeAyahCandidate[] = [];
     let hasWaitCandidate = false;
