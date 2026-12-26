@@ -184,6 +184,33 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.wordStatuses["1:1:4"], "located");
   });
 
+  it("keeps a single omitted word neutral across chunk boundaries without cascading errors", () => {
+    const slice = buildSlice([
+      [3, 31, 4], // w1
+      [5, 32, 6], // w2 (skipped)
+      [7, 33, 8], // w3
+      [9, 31, 10], // w4
+    ]);
+    const tracker = new TasmeeDefensiveTracker(slice);
+
+    // w2 omitted; w3 arrives alone in a non-final chunk, so skip must wait.
+    let snap = tracker.pushChunk(mkChunk([3, 31, 4, 1, 7, 33, 8], false));
+    assert.equal(snap.cursorWordIndex, 1);
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.attemptsOnCurrentWord, 0);
+
+    // Next cumulative chunk confirms w3 + w4; skip w2 without errors.
+    snap = tracker.pushChunk(
+      mkChunk([3, 31, 4, 1, 7, 33, 8, 1, 9, 31, 10, 1], true),
+    );
+    assert.equal(snap.cursorWordIndex, 4);
+    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.wordStatuses["1:1:4"], "located");
+    assert.equal(snap.accuracy.errorCount, 0);
+    assert.equal(snap.accuracy.skippedCount, 0);
+  });
+
   it("advances position neutrally when alignment cannot be established", () => {
     const slice = buildSlice([
       [3, 31, 4],

@@ -8,6 +8,7 @@ import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { SURAHS } from "@/data/quran-metadata";
 import {
   cancelTasmeeSession,
+  completeTasmeeAyahReviews,
   nativeTajweedCancelSession,
   createTasmeeSession,
   dismissTasmeeMistake,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/tajweedformer";
 import { isMicActivityStalled } from "@/lib/tasmee-mic-activity";
 import { isNativeSessionFailure } from "@/lib/tasmee-session-recovery";
+import { collectCleanlyReviewedAyahs } from "@/lib/tasmee-review-schedule";
 import {
   extractStreamPhonemes,
   inspectCalibrationContext,
@@ -1437,6 +1439,10 @@ export function useTasmeeSession(
         : (snap?.cursorWordIndex ?? 0);
 
       const activeMode = lastConfigRef.current?.mode;
+      const cleanReviewedAyahs =
+        activeMode === "follow_along"
+          ? []
+          : collectCleanlyReviewedAyahs(allAyahs, enrichedFlags);
       const accuracyWeights = getAccuracyWeightsForMode(activeMode);
       const accuracySummary = allWordRecords.length > 0
         ? computeFairAccuracy(allWordRecords, accuracyWeights)
@@ -1534,6 +1540,9 @@ export function useTasmeeSession(
                 JSON.stringify({ ...summaryObj, audioUrl: null }),
               ),
             ]);
+            if (cleanReviewedAyahs.length > 0) {
+              await completeTasmeeAyahReviews(sessionId, cleanReviewedAyahs).catch(() => {});
+            }
             if (recordedAudio) {
               const audioB64 = await bytesToBase64Async(
                 recordedAudio.bytes,

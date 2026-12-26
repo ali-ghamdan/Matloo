@@ -26,6 +26,24 @@ export interface ReviewSchedulePartition {
   readonly totalOverdueAyahs: number;
 }
 
+export interface ReviewedAyahWordStatus {
+  readonly wordKey: string;
+  readonly status: string;
+  readonly fullStatus?: string;
+}
+
+export interface ReviewedAyahCandidate {
+  readonly surah: number;
+  readonly ayah: number;
+  readonly words: readonly ReviewedAyahWordStatus[];
+}
+
+export interface ReviewedAyahRef {
+  readonly surah: number;
+  readonly ayah: number;
+}
+
+const CLEAN_WORD_STATUSES = new Set(["located", "correct"]);
 const SECONDS_PER_DAY = 86_400;
 
 /**
@@ -114,4 +132,33 @@ export function partitionDueAyahs(
     upcoming,
     totalOverdueAyahs: overdue.length,
   };
+}
+
+/**
+ * Returns only ayahs whose every word was cleanly recited (located/correct)
+ * and which have no post-take flags. Partial ayahs and unrecited sibling
+ * ayahs in the same surah are never returned.
+ */
+export function collectCleanlyReviewedAyahs(
+  ayahs: readonly ReviewedAyahCandidate[],
+  flags: readonly { readonly surah: number; readonly ayah: number }[],
+): ReviewedAyahRef[] {
+  const flaggedAyahs = new Set(
+    flags.map((flag) => `${flag.surah}:${flag.ayah}`),
+  );
+  const reviewed: ReviewedAyahRef[] = [];
+  for (const ayah of ayahs) {
+    const key = `${ayah.surah}:${ayah.ayah}`;
+    if (flaggedAyahs.has(key) || ayah.words.length === 0) {
+      continue;
+    }
+    const isClean = ayah.words.every((word) => {
+      const status = word.fullStatus ?? word.status;
+      return CLEAN_WORD_STATUSES.has(status);
+    });
+    if (isClean) {
+      reviewed.push({ surah: ayah.surah, ayah: ayah.ayah });
+    }
+  }
+  return reviewed;
 }

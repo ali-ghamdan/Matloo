@@ -174,6 +174,11 @@ export function TasmeeSetupDialog({
   const sortedWeakSpots = useMemo(
     () =>
       [...weakSpots].sort((a, b) => {
+        const dueA = overdueAyahKeys.has(`${a.surah}:${a.ayah}`) ? 0 : 1;
+        const dueB = overdueAyahKeys.has(`${b.surah}:${b.ayah}`) ? 0 : 1;
+        if (dueA !== dueB) {
+          return dueA - dueB;
+        }
         const pageOf = (spot: WeakSpotRecord) =>
           spot.pageNumber ?? SURAHS[spot.surah - 1]?.startPage ?? 1;
         const distA = Math.abs(pageOf(a) - currentPage);
@@ -186,7 +191,7 @@ export function TasmeeSetupDialog({
         }
         return a.ayah - b.ayah;
       }),
-    [weakSpots, currentPage],
+    [weakSpots, currentPage, overdueAyahKeys],
   );
 
   const [prevOpen, setPrevOpen] = useState(open);

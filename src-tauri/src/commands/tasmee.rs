@@ -429,6 +429,13 @@ pub struct UpdateTasmeeProgressInput {
     pub status: Option<TasmeeSessionStatus>,
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewedAyahInput {
+    pub surah: u16,
+    pub ayah: u16,
+}
+
 fn validate_surah_ayah(surah: u16, ayah: u16) -> Result<(), AppError> {
     if !(MIN_SURAH..=MAX_SURAH).contains(&surah) {
         return Err(AppError::Validation(format!(
@@ -456,6 +463,20 @@ fn clamp_limit(limit: Option<usize>) -> i64 {
     limit
         .unwrap_or(DEFAULT_LIST_LIMIT)
         .clamp(1, MAX_LIST_LIMIT) as i64
+}
+
+fn next_review_interval_sec(mistake_count: i64, clean_streak: i64) -> i64 {
+    if mistake_count >= 2 || clean_streak <= 0 {
+        86_400
+    } else if clean_streak == 1 {
+        2 * 86_400
+    } else if clean_streak == 2 {
+        4 * 86_400
+    } else if clean_streak == 3 {
+        7 * 86_400
+    } else {
+        14 * 86_400
+    }
 }
 
 fn row_to_session(row: &rusqlite::Row<'_>) -> Result<TasmeeSession, AppError> {
@@ -615,17 +636,7 @@ fn recompute_weak_spot_for_word(
             } else {
                 existing_clean_streak
             };
-            let interval_sec = if agg.mistakes >= 2 || effective_clean_streak <= 0 {
-                86_400
-            } else if effective_clean_streak == 1 {
-                2 * 86_400
-            } else if effective_clean_streak == 2 {
-                4 * 86_400
-            } else if effective_clean_streak == 3 {
-                7 * 86_400
-            } else {
-                14 * 86_400
-            };
+            let interval_sec = next_review_interval_sec(agg.mistakes, effective_clean_streak);
             let mastery_state = if agg.mistakes >= 2 { "weak" } else { "improving" };
             let next_review_at = now + interval_sec;
 
@@ -663,6 +674,74 @@ fn recompute_weak_spot_for_word(
         }
     }
 
+    Ok(())
+}
+
+/// Marks weak spots in the specified ayahs as cleanly reviewed. Only the
+/// passed ayahs are updated so a partial surah session never clears
+/// unreviewed sibling ayahs. Follow-along sessions are a no-op.
+pub fn complete_tasmee_ayah_reviews_inner(
+    conn: &mut Connection,
+    session_id: i64,
+    ayahs: &[ReviewedAyahInput],
+) -> Result<(), AppError> {
+    for ayah in ayahs {
+        validate_surah_ayah(ayah.surah, ayah.ayah)?;
+    }
+    let now = unix_timestamp_secs();
+    let tx = conn.transaction()?;
+    let counts_for_mastery: Option<i64> = tx
+        .query_row(
+            "SELECT counts_for_mastery FROM tasmee_sessions WHERE id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let counts_for_mastery = counts_for_mastery.ok_or_else(|| {
+        AppError::NotFound(format!("tasmee session {session_id} not found"))
+    })?;
+    if counts_for_mastery == 0 {
+        tx.commit()?;
+        return Ok(());
+    }
+    let mut seen = HashSet::new();
+    for ayah in ayahs {
+        if !seen.insert((ayah.surah, ayah.ayah)) {
+            continue;
+        }
+        let rows: Vec<(String, i64, i64)> = {
+            let mut stmt = tx.prepare(
+                "SELECT word_key, mistake_count, clean_streak
+                 FROM weak_spots
+                 WHERE surah = ?1 AND ayah = ?2",
+            )?;
+            let mapped = stmt.query_map(params![ayah.surah, ayah.ayah], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row?);
+            }
+            out
+        };
+        for (word_key, mistake_count, clean_streak) in rows {
+            let next_clean_streak = clean_streak + 1;
+            let effective_clean_streak = if mistake_count >= 2 {
+                0
+            } else {
+                next_clean_streak
+            };
+            let interval_sec =
+                next_review_interval_sec(mistake_count, effective_clean_streak);
+            tx.execute(
+                "UPDATE weak_spots
+                 SET clean_streak = ?1, last_reviewed_at = ?2, next_review_at = ?3
+                 WHERE word_key = ?4",
+                params![next_clean_streak, now, now + interval_sec, word_key],
+            )?;
+        }
+    }
+    tx.commit()?;
     Ok(())
 }
 
@@ -1046,6 +1125,16 @@ pub fn finish_tasmee_session(
         last_word_key,
         accuracy_percent,
     )
+}
+
+#[tauri::command]
+pub fn complete_tasmee_ayah_reviews(
+    db: State<'_, Mutex<Connection>>,
+    session_id: i64,
+    ayahs: Vec<ReviewedAyahInput>,
+) -> Result<(), AppError> {
+    let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;
+    complete_tasmee_ayah_reviews_inner(&mut conn, session_id, &ayahs)
 }
 
 pub fn cancel_tasmee_session_inner(
@@ -1447,6 +1536,154 @@ mod tests {
 
         let weak_spots = list_weak_spots_inner(&conn, None).expect("list weak spots");
         assert!(weak_spots.is_empty());
+    }
+
+    #[test]
+    fn completing_clean_review_updates_only_completed_ayahs_and_advances_streak() {
+        let mut conn = open_test_db();
+        let session = create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::StrictHide))
+            .expect("create session");
+
+        for (word_key, ayah, word_index) in [
+            ("2:255:1", 255, 1),
+            ("2:255:2", 255, 2),
+            ("2:256:1", 256, 1),
+        ] {
+            record_tasmee_event_inner(
+                &mut conn,
+                RecordTasmeeEventInput {
+                    session_id: session.id,
+                    word_key: word_key.to_string(),
+                    surah: 2,
+                    ayah,
+                    word_index,
+                    page_number: Some(42),
+                    event_type: TasmeeEventType::WrongWord,
+                    severity: TasmeeSeverity::Red,
+                    tajweed_rule: Some("cons_sub".to_string()),
+                    expected_text: None,
+                    predicted_text: None,
+                    confidence: Some(3.0),
+                    is_uncertain: false,
+                    snr_db: None,
+                },
+            )
+            .expect("record wrong word");
+        }
+
+        finish_tasmee_session_inner(
+            &mut conn,
+            session.id,
+            6,
+            Some("2:256:1".to_string()),
+            None,
+        )
+        .expect("finish session");
+
+        let before = list_weak_spots_inner(&conn, None).expect("list weak spots");
+        let sibling_before = before
+            .iter()
+            .find(|spot| spot.word_key == "2:256:1")
+            .expect("sibling weak spot")
+            .clone();
+
+        complete_tasmee_ayah_reviews_inner(
+            &mut conn,
+            session.id,
+            &[ReviewedAyahInput {
+                surah: 2,
+                ayah: 255,
+            }],
+        )
+        .expect("complete ayah 255");
+
+        let after = list_weak_spots_inner(&conn, None).expect("list weak spots");
+        for key in ["2:255:1", "2:255:2"] {
+            let spot = after
+                .iter()
+                .find(|spot| spot.word_key == key)
+                .expect("reviewed weak spot");
+            assert_eq!(spot.clean_streak, 1);
+            assert!(spot.last_reviewed_at.is_some());
+            assert_eq!(
+                spot.next_review_at.unwrap() - spot.last_reviewed_at.unwrap(),
+                2 * 86_400
+            );
+        }
+        let sibling = after
+            .iter()
+            .find(|spot| spot.word_key == "2:256:1")
+            .expect("sibling weak spot");
+        assert_eq!(sibling.clean_streak, sibling_before.clean_streak);
+        assert_eq!(sibling.last_reviewed_at, sibling_before.last_reviewed_at);
+        assert_eq!(sibling.next_review_at, sibling_before.next_review_at);
+
+        complete_tasmee_ayah_reviews_inner(
+            &mut conn,
+            session.id,
+            &[ReviewedAyahInput {
+                surah: 2,
+                ayah: 255,
+            }],
+        )
+        .expect("complete ayah 255 again");
+        let after_two = list_weak_spots_inner(&conn, None).expect("list weak spots");
+        let spot = after_two
+            .iter()
+            .find(|spot| spot.word_key == "2:255:1")
+            .expect("reviewed weak spot");
+        assert_eq!(spot.clean_streak, 2);
+        assert_eq!(
+            spot.next_review_at.unwrap() - spot.last_reviewed_at.unwrap(),
+            4 * 86_400
+        );
+    }
+
+    #[test]
+    fn follow_along_review_completion_is_a_noop() {
+        let mut conn = open_test_db();
+        let mastery_session =
+            create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::StrictHide))
+                .expect("create mastery session");
+        record_tasmee_event_inner(
+            &mut conn,
+            RecordTasmeeEventInput {
+                session_id: mastery_session.id,
+                word_key: "1:5:1".to_string(),
+                surah: 1,
+                ayah: 5,
+                word_index: 1,
+                page_number: Some(1),
+                event_type: TasmeeEventType::WrongWord,
+                severity: TasmeeSeverity::Red,
+                tajweed_rule: Some("vowel_sub".to_string()),
+                expected_text: None,
+                predicted_text: None,
+                confidence: Some(2.5),
+                is_uncertain: false,
+                snr_db: None,
+            },
+        )
+        .expect("record wrong word");
+        finish_tasmee_session_inner(&mut conn, mastery_session.id, 2, None, None)
+            .expect("finish mastery session");
+        let before = list_weak_spots_inner(&conn, None).expect("list weak spots");
+
+        let follow_session =
+            create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::FollowAlong))
+                .expect("create follow session");
+        complete_tasmee_ayah_reviews_inner(
+            &mut conn,
+            follow_session.id,
+            &[ReviewedAyahInput {
+                surah: 1,
+                ayah: 5,
+            }],
+        )
+        .expect("complete follow-along review");
+
+        let after = list_weak_spots_inner(&conn, None).expect("list weak spots");
+        assert_eq!(before, after);
     }
 
     #[test]

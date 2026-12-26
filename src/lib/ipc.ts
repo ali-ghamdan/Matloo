@@ -275,6 +275,11 @@ export interface WeakSpotRecord {
   nextReviewAt: number | null;
 }
 
+export interface ReviewedAyahRef {
+  surah: number;
+  ayah: number;
+}
+
 export interface CreateTasmeeSessionInput {
   mode: TasmeeMode;
   rangeType: TasmeeRangeType;
@@ -371,6 +376,16 @@ export function finishTasmeeSession(
     wordsRecited,
     lastWordKey: lastWordKey ?? null,
     accuracyPercent: accuracyPercent ?? null,
+  });
+}
+
+export function completeTasmeeAyahReviews(
+  sessionId: number,
+  ayahs: readonly ReviewedAyahRef[],
+): Promise<void> {
+  return invoke<void>("complete_tasmee_ayah_reviews", {
+    sessionId,
+    ayahs: ayahs.map((ayah) => ({ surah: ayah.surah, ayah: ayah.ayah })),
   });
 }
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  collectCleanlyReviewedAyahs,
   computeNextReviewIntervalSec,
   partitionDueAyahs,
 } from "./tasmee-review-schedule.ts";
@@ -59,6 +60,42 @@ describe("tasmee-review-schedule", () => {
     assert.deepEqual(
       result.upcoming.map((g) => g.ayahKey),
       ["2:256"],
+    );
+  });
+
+  it("collects only fully and cleanly completed ayahs, excluding siblings and flagged ayahs", () => {
+    const ayahs = [
+      {
+        surah: 2,
+        ayah: 255,
+        words: [
+          { wordKey: "2:255:1", status: "located", fullStatus: "located" },
+          { wordKey: "2:255:2", status: "located", fullStatus: "located" },
+        ],
+      },
+      {
+        surah: 2,
+        ayah: 256,
+        words: [
+          { wordKey: "2:256:1", status: "located", fullStatus: "located" },
+          { wordKey: "2:256:2", status: "unrecited", fullStatus: "hidden" },
+        ],
+      },
+      {
+        surah: 2,
+        ayah: 257,
+        words: [{ wordKey: "2:257:1", status: "located", fullStatus: "located" }],
+      },
+      {
+        surah: 2,
+        ayah: 258,
+        words: [{ wordKey: "2:258:1", status: "peeked", fullStatus: "peeked" }],
+      },
+    ];
+
+    assert.deepEqual(
+      collectCleanlyReviewedAyahs(ayahs, [{ surah: 2, ayah: 257 }]),
+      [{ surah: 2, ayah: 255 }],
     );
   });
 });
