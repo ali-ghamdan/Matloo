@@ -305,7 +305,7 @@ export function matchUniqueStartingAyah(
 }
 
 export class TasmeeDefensiveTracker {
-  private readonly slice: TasmeeReferenceSlice;
+  private slice: TasmeeReferenceSlice;
   private readonly stateMachine: TasmeeStateMachine;
   private readonly sensitivity: TasmeeSensitivityPreset;
   private readonly detectTajweed: boolean;
@@ -718,19 +718,28 @@ export class TasmeeDefensiveTracker {
       rangeWordIndex: u.rangeWordIndex + wordsBase,
     }));
 
-    (this.slice.words as ReferenceWord[]).push(...reindexedWords);
-    (this.slice.units as ReferenceUnit[]).push(...reindexedUnits);
+    const nextAyahs = [...this.slice.ayahs];
     const seenAyahs = new Set(
-      this.slice.ayahs.map((a) => `${a.surah}:${a.ayah}`),
+      nextAyahs.map((a) => `${a.surah}:${a.ayah}`),
     );
     for (const ayah of extraSlice.ayahs) {
       const key = `${ayah.surah}:${ayah.ayah}`;
       if (!seenAyahs.has(key)) {
         seenAyahs.add(key);
-        (this.slice.ayahs as TasmeeReferenceSlice["ayahs"][number][]).push(ayah);
+        nextAyahs.push(ayah);
       }
     }
+    this.slice = {
+      ...this.slice,
+      words: [...this.slice.words, ...reindexedWords],
+      units: [...this.slice.units, ...reindexedUnits],
+      ayahs: nextAyahs,
+    };
     this.stateMachine.appendWords(reindexedWords);
+  }
+
+  getSlice(): TasmeeReferenceSlice {
+    return this.slice;
   }
 
   snapshot(): DefensiveTrackerSnapshot {
@@ -1502,9 +1511,13 @@ export class TasmeeDefensiveTracker {
     if (!first || !last) {
       return undefined;
     }
+    const startMs = this.takeTimeOffsetMs + first.firstMs;
+    const endMs = this.takeTimeOffsetMs + last.lastMs;
     const span: WordTimingSpan = {
-      startMs: this.takeTimeOffsetMs + first.firstMs,
-      endMs: this.takeTimeOffsetMs + last.lastMs,
+      startMs,
+      endMs,
+      cutStartMs: Math.max(0, startMs - 120),
+      cutEndMs: endMs + 220,
     };
     this.wordTimings[wordKey] = span;
     return span;

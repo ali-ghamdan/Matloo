@@ -5,6 +5,7 @@ import { TasmeeDefensiveTracker } from "./tasmee-defensive-tracker.ts";
 import type { CalibratedFlag } from "./tasmee-feedback.ts";
 import {
   classifyWordWithHafsRules,
+  applyLispExemptionsToTokens,
   filterPostTakeFlagsWithHafsRules,
   getLiveThresholdsForSensitivity,
   normalizeHafsPauseTokens,
@@ -150,5 +151,17 @@ describe("tasmee-hafs-rules", () => {
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.uncertainCount, 0);
     assert.equal(snap.lastEvent?.kind, "position_advanced");
+  });
+
+  it("aligns lisp exemptions across a leading CTC insertion", () => {
+    // Expected: ث (5), fatha (31), ب (3); heard has leading fatha (31) and س (13) for ث (5)
+    const aligned = applyLispExemptionsToTokens([31, 13, 31, 3], [5, 31, 3], new Set([5]));
+    assert.deepEqual(aligned, [31, 5, 31, 3]);
+  });
+
+  it("does not wildcard-exempt letters missing from LISP_EQUIVALENCE_GROUPS", () => {
+    // Token 6 (ج) is not in LISP_EQUIVALENCE_GROUPS, so ب (3) must NOT be mapped to ج (6)
+    const aligned = applyLispExemptionsToTokens([3, 31], [6, 31], new Set([6]));
+    assert.deepEqual(aligned, [3, 31]);
   });
 });

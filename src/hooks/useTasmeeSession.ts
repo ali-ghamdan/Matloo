@@ -210,6 +210,7 @@ export function useTasmeeSession(
   const startedAtRef = useRef<number | null>(null);
   const peeksCountRef = useRef<number>(0);
   const abortTakeRef = useRef<boolean>(false);
+  const sessionGenerationRef = useRef<number>(0);
   const isStartingRef = useRef<boolean>(false);
   const recorderRef = useRef<TasmeeVoiceRecorder | null>(null);
   const sessionStartedAtRef = useRef<number>(0);
@@ -306,6 +307,7 @@ export function useTasmeeSession(
         return;
       }
 
+      const takeGeneration = ++sessionGenerationRef.current;
       isStartingRef.current = true;
       abortTakeRef.current = false;
       pauseRequestedRef.current = false;
@@ -461,16 +463,17 @@ export function useTasmeeSession(
               model.reference,
               buildRollingRangeFromAyah(next.surah, next.ayah, 40),
             );
+            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+              return;
+            }
             await populateMapsForSlice(nextSlice);
+            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+              return;
+            }
             const activeTracker = defensiveTrackerRef.current;
             if (activeTracker) {
               activeTracker.appendSlice(nextSlice);
-              const mergedSlice: TasmeeReferenceSlice = {
-                ...sliceNow,
-                ayahs: [...sliceNow.ayahs],
-                units: [...sliceNow.units],
-                words: [...sliceNow.words],
-              };
+              const mergedSlice = activeTracker.getSlice();
               currentSlice = mergedSlice;
               sliceRef.current = mergedSlice;
               setSlice(mergedSlice);
@@ -544,7 +547,13 @@ export function useTasmeeSession(
               model.reference,
               buildRollingRangeFromAyah(match.surah, match.ayah, 40),
             );
+            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+              break;
+            }
             await populateMapsForSlice(initialSlice);
+            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+              break;
+            }
             const nextTracker = new TasmeeDefensiveTracker(initialSlice, {
               holdOnMistake: config.holdOnMistake,
               sensitivity: config.sensitivity,
@@ -1107,7 +1116,18 @@ export function useTasmeeSession(
         if (!(await isNativeTajweedBackend())) {
           const recorder = new TasmeeVoiceRecorder();
           recorderRef.current = recorder;
-          void recorder.start();
+          void recorder
+            .start()
+            .then((started) => {
+              if (!started && recorderRef.current === recorder) {
+                recorderRef.current = null;
+              }
+            })
+            .catch(() => {
+              if (recorderRef.current === recorder) {
+                recorderRef.current = null;
+              }
+            });
         }
 
         const resolvedStartPage =
@@ -1343,6 +1363,7 @@ export function useTasmeeSession(
         }
       } else {
         abortTakeRef.current = true;
+        sessionGenerationRef.current += 1;
         if (activeTake) {
           sdkSessionRef.current = null;
           await activeTake.cancel().catch(() => {});
@@ -1540,6 +1561,7 @@ export function useTasmeeSession(
 
   const cancelSession = useCallback(async () => {
     abortTakeRef.current = true;
+    sessionGenerationRef.current += 1;
     stopRequestedRef.current = true;
     transitionLifecycle("cancelled");
 

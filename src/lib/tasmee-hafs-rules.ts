@@ -10,8 +10,6 @@ import {
   TOKEN_IKHFA_NASAL,
   TOKEN_LONG_VOWEL_MAX,
   TOKEN_LONG_VOWEL_MIN,
-  TOKEN_SHORT_VOWEL_MAX,
-  TOKEN_SHORT_VOWEL_MIN,
   type TasmeeReferenceSlice,
 } from "./tasmee-reference.ts";
 import type { WindowSnrSummary } from "./tasmee-vad.ts";
@@ -96,9 +94,11 @@ const FATHA_TOKEN_ID = 31;
 const NOON_TOKEN_ID = 26;
 const ALIF_MADD_TOKEN_ID = 34;
 
-function isShortVowel(id: number): boolean {
-  return id >= TOKEN_SHORT_VOWEL_MIN && id <= TOKEN_SHORT_VOWEL_MAX;
-}
+const LONG_TO_SHORT_VOWEL_MAP: Readonly<Record<number, number>> = {
+  34: 31, // alif madd -> fatha
+  35: 32, // ya madd -> kasra
+  36: 33, // waw madd -> damma
+};
 
 function isLongVowel(id: number): boolean {
   return id >= TOKEN_LONG_VOWEL_MIN && id <= TOKEN_LONG_VOWEL_MAX;
@@ -202,20 +202,59 @@ export function applyLispExemptionsToTokens(
   expectedIds: readonly number[],
   exemptConsonantIds: ReadonlySet<number>,
 ): number[] {
-  if (exemptConsonantIds.size === 0) {
+  if (exemptConsonantIds.size === 0 || heardIds.length === 0 || expectedIds.length === 0) {
     return heardIds.slice();
   }
-  const out = heardIds.slice();
-  const limit = Math.min(out.length, expectedIds.length);
-  for (let i = 0; i < limit; i += 1) {
-    const exp = expectedIds[i];
-    const heard = out[i];
-    if (exp === heard || !exemptConsonantIds.has(exp) || !isConsonant(heard)) {
-      continue;
+
+  const m = heardIds.length;
+  const n = expectedIds.length;
+  const cols = n + 1;
+  const dp = new Int32Array((m + 1) * cols);
+
+  for (let i = 1; i <= m; i += 1) dp[i * cols] = i;
+  for (let j = 1; j <= n; j += 1) dp[j] = j;
+
+  for (let i = 1; i <= m; i += 1) {
+    const heard = heardIds[i - 1];
+    for (let j = 1; j <= n; j += 1) {
+      const exp = expectedIds[j - 1];
+      const isEquivalent =
+        heard === exp ||
+        (exemptConsonantIds.has(exp) &&
+          isConsonant(heard) &&
+          Boolean(LISP_EQUIVALENCE_GROUPS[exp]?.includes(heard)));
+      const subCost = dp[(i - 1) * cols + (j - 1)] + (isEquivalent ? 0 : 1);
+      const delCost = dp[(i - 1) * cols + j] + 1;
+      const insCost = dp[i * cols + (j - 1)] + 1;
+      dp[i * cols + j] = Math.min(subCost, delCost, insCost);
     }
+  }
+
+  const out = heardIds.slice();
+  let i = m;
+  let j = n;
+  while (i > 0 && j > 0) {
+    const heard = heardIds[i - 1];
+    const exp = expectedIds[j - 1];
     const equivalents = LISP_EQUIVALENCE_GROUPS[exp];
-    if (!equivalents || equivalents.includes(heard)) {
-      out[i] = exp;
+    const isExemptMatch =
+      heard !== exp &&
+      exemptConsonantIds.has(exp) &&
+      isConsonant(heard) &&
+      Boolean(equivalents?.includes(heard));
+    const cur = dp[i * cols + j];
+    const diagCost = dp[(i - 1) * cols + (j - 1)] + (heard === exp || isExemptMatch ? 0 : 1);
+
+    if (cur === diagCost) {
+      if (isExemptMatch) {
+        out[i - 1] = exp;
+      }
+      i -= 1;
+      j -= 1;
+    } else if (cur === dp[(i - 1) * cols + j] + 1) {
+      i -= 1;
+    } else {
+      j -= 1;
     }
   }
   return out;
@@ -292,12 +331,10 @@ export function classifyWordWithHafsRules(
 
   // If the only difference is short vs long vowel at a Madd Arid pause in memorization mode
   if (allowMaddArid && longMismatch && consSim >= thresholds.consSimThreshold) {
-    const heardNoLongLen = normHeard.map((id) =>
-      isLongVowel(id) ? id - 3 : isShortVowel(id) ? id : id,
-    );
-    const expNoLongLen = normExpected.map((id) =>
-      isLongVowel(id) ? id - 3 : isShortVowel(id) ? id : id,
-    );
+    const normalizeVowelLen = (id: number): number =>
+      isLongVowel(id) ? (LONG_TO_SHORT_VOWEL_MAP[id] ?? id) : id;
+    const heardNoLongLen = normHeard.map(normalizeVowelLen);
+    const expNoLongLen = normExpected.map(normalizeVowelLen);
     if (tokenSimilarity(heardNoLongLen, expNoLongLen) >= thresholds.fullSimThreshold) {
       return { verdict: "correct", consSim, fullSim };
     }

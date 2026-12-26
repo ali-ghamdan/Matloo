@@ -327,12 +327,16 @@ export function getTajweedModel(): Promise<TajweedModel> {
           };
 
           try {
+            const MAX_PENDING_CHUNKS = 64;
             unlistenChunk = await listen<TajweedChunk>("tasmee:chunk", (ev) => {
               if (resolver) {
                 const r = resolver;
                 resolver = null;
                 r({ value: ev.payload, done: false });
               } else {
+                if (queue.length >= MAX_PENDING_CHUNKS) {
+                  queue.shift();
+                }
                 queue.push(ev.payload);
               }
             });

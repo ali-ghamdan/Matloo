@@ -208,7 +208,6 @@ export function computeFairAccuracy(
 }
 
 export class TasmeeStateMachine {
-  private readonly slice: TasmeeReferenceSlice;
   private readonly weights: AccuracyWeights;
   private readonly wordIndexByKey: Map<string, number>;
 
@@ -216,6 +215,7 @@ export class TasmeeStateMachine {
   private cursorWordIndex = 0;
   private isBacktracking = false;
   private tempUnmaskedAyahKey: string | null = null;
+  private words: ReferenceWord[];
   private records: WordEvaluationRecord[];
   private activeDurationMs = 0;
   private listeningStartedAtMs: number | null = null;
@@ -224,7 +224,7 @@ export class TasmeeStateMachine {
     slice: TasmeeReferenceSlice,
     options: TasmeeStateMachineOptions = {},
   ) {
-    this.slice = slice;
+    this.words = slice.words.slice();
     this.weights = {
       ...DEFAULT_ACCURACY_WEIGHTS,
       ...(options.accuracyWeights ?? {}),
@@ -262,6 +262,7 @@ export class TasmeeStateMachine {
   appendWords(words: readonly ReferenceWord[]): void {
     for (const word of words) {
       const idx = this.records.length;
+      this.words.push(word);
       this.wordIndexByKey.set(word.wordKey, idx);
       this.records.push({
         wordKey: word.wordKey,
@@ -350,7 +351,7 @@ export class TasmeeStateMachine {
     this.tempUnmaskedAyahKey = null;
     this.activeDurationMs = 0;
     this.listeningStartedAtMs = null;
-    this.records = this.slice.words.map((word) => ({
+    this.records = this.words.map((word) => ({
       wordKey: word.wordKey,
       surah: word.surah,
       ayah: word.ayah,
@@ -453,16 +454,16 @@ export class TasmeeStateMachine {
   }
 
   getNextAyahFirstWord(fromWordIndex = this.cursorWordIndex): ReferenceWord | null {
-    if (this.slice.words.length === 0) {
+    if (this.words.length === 0) {
       return null;
     }
     const safeIndex = Math.max(
       0,
-      Math.min(this.slice.words.length - 1, fromWordIndex),
+      Math.min(this.words.length - 1, fromWordIndex),
     );
-    const currentWord = this.slice.words[safeIndex];
-    for (let i = safeIndex + 1; i < this.slice.words.length; i += 1) {
-      const candidate = this.slice.words[i];
+    const currentWord = this.words[safeIndex];
+    for (let i = safeIndex + 1; i < this.words.length; i += 1) {
+      const candidate = this.words[i];
       if (
         candidate.surah !== currentWord.surah ||
         candidate.ayah !== currentWord.ayah

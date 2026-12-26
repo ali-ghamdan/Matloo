@@ -210,6 +210,8 @@ export type LiveWordStatus = "located" | "peeked" | "correct" | "warning" | "err
 export interface WordTimingSpan {
   readonly startMs: number;
   readonly endMs: number;
+  readonly cutStartMs?: number;
+  readonly cutEndMs?: number;
 }
 
 export interface LiveRecitationEvent {

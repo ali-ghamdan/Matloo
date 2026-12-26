@@ -214,4 +214,18 @@ describe("tasmee-state-machine", () => {
     assert.equal(testing.accuracyPercent, 98);
     assert.equal(testing.selfCorrectedCount, 1);
   });
+
+  it("keeps internal words in sync across appendWords, getNextAyahFirstWord, and reset", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+    const initialTotal = sm.getSnapshot().words.length;
+
+    sm.appendWords([makeWord(99, 99, 1, initialTotal)]);
+
+    const nextAyahFirst = sm.getNextAyahFirstWord(initialTotal - 1);
+    assert.equal(nextAyahFirst?.wordKey, "99:99:1");
+
+    sm.reset();
+    assert.equal(sm.getWordRecord("99:99:1")?.status, "hidden");
+    assert.equal(sm.getSnapshot().words.length, initialTotal + 1);
+  });
 });
