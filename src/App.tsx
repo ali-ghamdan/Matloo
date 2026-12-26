@@ -97,6 +97,9 @@ import {
 import {
   DEFAULT_HAFS_OPTION,
   EMPTY_REVEALED_WORD_SET,
+  TAFSIR_DOCKED_KEY,
+  TAFSIR_DOCKED_WIDTH,
+  readStoredTafsirDocked,
   writeTextToClipboard,
 } from "@/lib/app-shell";
 
@@ -217,7 +220,20 @@ function App() {
   const { stepUiZoom, resetUiZoom } = display;
 
   const [isTafsirOpen, setIsTafsirOpen] = useState<boolean>(false);
+  const [isTafsirDocked, setIsTafsirDocked] = useState<boolean>(
+    readStoredTafsirDocked,
+  );
   const [tafsirTargetAyahs, setTafsirTargetAyahs] = useState<TafsirAyahTarget[]>([]);
+
+  const handleToggleTafsirDocked = useCallback(() => {
+    setIsTafsirDocked((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(TAFSIR_DOCKED_KEY, String(next));
+      }
+      return next;
+    });
+  }, []);
   const [tafsirRefreshToken, setTafsirRefreshToken] = useState<number>(0);
   const [isQiraatInspectorOpen, setIsQiraatInspectorOpen] = useState<boolean>(false);
   const [qiraatInspectorTargetAyahs, setQiraatInspectorTargetAyahs] = useState<QiraatInspectorAyahTarget[]>([]);
@@ -356,6 +372,13 @@ function App() {
 
   const tasmee = useTasmeeSession(handleJumpToAyah);
   const isReviewSidebarVisible = tasmee.summary !== null && !tasmee.isActive;
+  const isTafsirDockedVisible =
+    isTafsirOpen && !isAndroid && isTafsirDocked && !isReviewSidebarVisible;
+  const reservedSidebarWidth = isReviewSidebarVisible
+    ? reviewSidebarWidth
+    : isTafsirDockedVisible
+      ? TAFSIR_DOCKED_WIDTH
+      : 0;
   const {
     mode,
     spreadPageWidth,
@@ -364,10 +387,10 @@ function App() {
     singlePageHeight,
     mobilePageWidth,
     mobilePageHeight,
-  } = useReadingMode(
-    isFocusMode,
-    isReviewSidebarVisible ? reviewSidebarWidth : 0,
-  );
+  } = useReadingMode(isFocusMode, reservedSidebarWidth);
+  const canDockTafsir =
+    !isAndroid && mode === "spread" && !isReviewSidebarVisible;
+  const showDockedTafsir = isTafsirDockedVisible && canDockTafsir;
 
   const handleReviewVerseChange = useCallback(
     (target: AyahTeleportTarget) => {
@@ -1365,10 +1388,13 @@ function App() {
             />
           )}
 
-          {isTafsirOpen && (
+          {isTafsirOpen && !showDockedTafsir && (
           <Suspense fallback={null}>
           <TafsirDialog
             open={isTafsirOpen}
+            docked={false}
+            canDock={canDockTafsir}
+            onToggleDocked={handleToggleTafsirDocked}
             activeMushafId={activeMushafId}
             targetAyahs={tafsirTargetAyahs}
             refreshToken={tafsirRefreshToken}
@@ -1569,6 +1595,23 @@ function App() {
             </div>
           )}
           </div>
+
+          {isTafsirOpen && showDockedTafsir && (
+          <Suspense fallback={null}>
+          <TafsirDialog
+            open={isTafsirOpen}
+            docked={true}
+            canDock={canDockTafsir}
+            onToggleDocked={handleToggleTafsirDocked}
+            activeMushafId={activeMushafId}
+            targetAyahs={tafsirTargetAyahs}
+            refreshToken={tafsirRefreshToken}
+            onOpenChange={setIsTafsirOpen}
+            onSelectAyahs={setTafsirTargetAyahs}
+            onJumpToAyah={handleJumpToAyah}
+          />
+          </Suspense>
+          )}
 
           {tasmee.summary !== null && (
           <Suspense fallback={null}>

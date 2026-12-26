@@ -5,6 +5,9 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   Loader2Icon,
+  Maximize2Icon,
+  PanelLeftIcon,
+  XIcon,
 } from "lucide-react";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
 import { QvpTafsirVerseCanvas } from "@/components/tafsir/QvpTafsirVerseCanvas";
@@ -55,6 +58,9 @@ export interface TafsirAyahTarget {
 
 export interface TafsirDialogProps {
   open: boolean;
+  docked?: boolean;
+  canDock?: boolean;
+  onToggleDocked?: () => void;
   activeMushafId: string;
   targetAyahs: readonly TafsirAyahTarget[];
   refreshToken: number;
@@ -71,6 +77,9 @@ interface TafsirEntrySection {
 
 export function TafsirDialog({
   open,
+  docked = false,
+  canDock = false,
+  onToggleDocked,
   activeMushafId,
   targetAyahs,
   refreshToken,
@@ -577,65 +586,82 @@ export function TafsirDialog({
     : groupedSections.findIndex((s) => s.key === activeSectionKey) >=
       groupedSections.length - 1;
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[85vh] max-h-[85vh] flex-col gap-3 overflow-hidden sm:max-w-[1080px]">
-        <DialogHeader className="shrink-0 pe-6">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <BookOpenTextIcon
-                aria-hidden="true"
-                className="size-4 text-primary"
+  const isDockedView = docked && canDock;
+
+  const headerActionButtons = (
+    <div className="flex items-center gap-1">
+      {targetAyahs.length > 0 && (
+        <>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={isPrevDisabled}
+                  onClick={() => void handleStepVerse("prev")}
+                  aria-label="الآية السابقة"
+                  className="text-muted-foreground hover:text-foreground"
+                />
+              }
+            >
+              <ChevronRightIcon />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">الآية السابقة</TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={isNextDisabled}
+                  onClick={() => void handleStepVerse("next")}
+                  aria-label="الآية التالية"
+                  className="text-muted-foreground hover:text-foreground"
+                />
+              }
+            >
+              <ChevronLeftIcon />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">الآية التالية</TooltipContent>
+          </Tooltip>
+        </>
+      )}
+
+      {canDock && onToggleDocked && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={onToggleDocked}
+                aria-label={
+                  isDockedView
+                    ? "فتح التفسير في نافذة"
+                    : "عرض التفسير جانبياً"
+                }
+                className="text-muted-foreground hover:text-foreground"
               />
-              <DialogTitle>التفسير</DialogTitle>
-            </div>
+            }
+          >
+            {isDockedView ? <Maximize2Icon /> : <PanelLeftIcon />}
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {isDockedView ? "فتح في نافذة" : "عرض جانبي"}
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  );
 
-            {targetAyahs.length > 0 && (
-              <div className="flex items-center gap-1">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={isPrevDisabled}
-                        onClick={() => void handleStepVerse("prev")}
-                        aria-label="الآية السابقة"
-                        className="text-muted-foreground hover:text-foreground"
-                      />
-                    }
-                  >
-                    <ChevronRightIcon />
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">الآية السابقة</TooltipContent>
-                </Tooltip>
-
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={isNextDisabled}
-                        onClick={() => void handleStepVerse("next")}
-                        aria-label="الآية التالية"
-                        className="text-muted-foreground hover:text-foreground"
-                      />
-                    }
-                  >
-                    <ChevronLeftIcon />
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">الآية التالية</TooltipContent>
-                </Tooltip>
-              </div>
-            )}
-          </div>
-          <DialogDescription className="tabular-nums">
-            {headerSubtitle}
-          </DialogDescription>
-        </DialogHeader>
+  const tafsirBody = (
+    <>
 
         {!isTauri() ? (
           <Empty className="border-0 py-8">
@@ -936,6 +962,73 @@ export function TafsirDialog({
             )}
           </>
         )}
+    </>
+  );
+
+  if (isDockedView) {
+    if (!open) {
+      return null;
+    }
+    return (
+      <aside
+        dir="rtl"
+        aria-label="التفسير"
+        data-testid="tafsir-docked-panel"
+        className="flex h-full w-[420px] shrink-0 flex-col gap-3 overflow-hidden border-s border-border bg-card p-4 text-card-foreground"
+      >
+        <div className="shrink-0 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BookOpenTextIcon
+                aria-hidden="true"
+                className="size-4 text-primary"
+              />
+              <h2 className="text-base font-semibold leading-none tracking-tight">
+                التفسير
+              </h2>
+            </div>
+            <div className="flex items-center gap-1">
+              {headerActionButtons}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => onOpenChange(false)}
+                aria-label="إغلاق التفسير"
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <XIcon />
+              </Button>
+            </div>
+          </div>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {headerSubtitle}
+          </p>
+        </div>
+        {tafsirBody}
+      </aside>
+    );
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex h-[85vh] max-h-[85vh] flex-col gap-3 overflow-hidden sm:max-w-[1080px]">
+        <DialogHeader className="shrink-0 pe-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <BookOpenTextIcon
+                aria-hidden="true"
+                className="size-4 text-primary"
+              />
+              <DialogTitle>التفسير</DialogTitle>
+            </div>
+            {headerActionButtons}
+          </div>
+          <DialogDescription className="tabular-nums">
+            {headerSubtitle}
+          </DialogDescription>
+        </DialogHeader>
+        {tafsirBody}
       </DialogContent>
     </Dialog>
   );

@@ -30,6 +30,8 @@ export async function writeTextToClipboard(text: string): Promise<void> {
 
 export const REVIEW_SIDEBAR_WIDTH_KEY = "matloo_tasmee_review_width";
 export const REVIEW_SIDEBAR_DEFAULT_WIDTH = 440;
+export const TAFSIR_DOCKED_KEY = "matloo_tafsir_docked";
+export const TAFSIR_DOCKED_WIDTH = 420;
 export const EMPTY_REVEALED_WORD_SET: ReadonlySet<string> = new Set<string>();
 
 export function readStoredReviewSidebarWidth(): number {
@@ -41,4 +43,11 @@ export function readStoredReviewSidebarWidth(): number {
     return REVIEW_SIDEBAR_DEFAULT_WIDTH;
   }
   return Math.round(raw);
+}
+
+export function readStoredTafsirDocked(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  return window.localStorage.getItem(TAFSIR_DOCKED_KEY) === "true";
 }
