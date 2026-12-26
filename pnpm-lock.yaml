@@ -15,8 +15,11 @@ importers:
         specifier: 4.1.2
         version: 4.1.2
       '@quran.ws/engine':
-        specifier: ^0.11.0
-        version: 0.11.0
+        specifier: 0.12.0
+        version: 0.12.0
+      '@quran.ws/tajweed-schemes':
+        specifier: 0.3.0
+        version: 0.3.0
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.0)
@@ -553,9 +556,12 @@ packages:
     resolution: {integrity: sha512-MafemX1ukNxYw/rJD0a23RVIYSahhzKL+gtru6zFK47zcqnYZ2vvTKYkWExCpkxdx48HOD+9i6yiCzcnAy8Ksg==}
     engines: {node: '>=20'}
 
-  '@quran.ws/engine@0.11.0':
-    resolution: {integrity: sha512-qwMN/7TnX4ZVFY1UB/sNpn1eWrhZqR7sGPTyQxm4my7g7xdbLavLr7p9kDn4bT4ozfkEu6sN1HYCgMRN2eJnKw==}
+  '@quran.ws/engine@0.12.0':
+    resolution: {integrity: sha512-9Wk56ce/BWlG2IktmBI108r7bJ1ZMCzBFHmJLDL059ZfJPPsExPpew5PpZNeCsTfXC28yIXOIfRnCUqnPwZMBg==}
     engines: {node: '>=18'}
+
+  '@quran.ws/tajweed-schemes@0.3.0':
+    resolution: {integrity: sha512-PCfwvH+VsWRdOEw66s1YEIAyHMnKGr3nlx+JzK3AwLH3YBdHogM+bbVU/y0SPROzw6k37Jawi3nwOZuN3EfEGA==}
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     resolution: {integrity: sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==}
@@ -3017,7 +3023,9 @@ snapshots:
 
   '@quran-lab/tajweedformer@4.1.2': {}
 
-  '@quran.ws/engine@0.11.0': {}
+  '@quran.ws/engine@0.12.0': {}
+
+  '@quran.ws/tajweed-schemes@0.3.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     optional: true
