@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { CalibrationContextSummary } from "@/lib/tasmee-feedback";
+import { isAndroidRuntime } from "@/lib/platform";
 import {
   getTajweedModel,
   getTajweedStorage,
@@ -35,7 +36,9 @@ export function useTasmeeModel() {
               JSON.stringify({
                 code: "invalid_key",
                 message: "مفتاح Quran Lab غير مُعدّ",
-                fix: "أضف QURANLAB_KEY في ملف .env.quranlab.",
+                fix: isAndroidRuntime()
+                  ? "أضف QURANLAB_KEY_MOBILE في ملف .env.quranlab."
+                  : "أضف QURANLAB_KEY في ملف .env.quranlab.",
                 docs: null,
                 needs: null,
               }),

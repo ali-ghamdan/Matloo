@@ -150,19 +150,7 @@ export function classifyManifestError(error: unknown): {
     return {
       isOffline: false,
       message:
-        "تعذّر العثور على قائمة الموارد أو ملف التوقيع على الخادم (٤٠٤) — تُعرض الموارد المثبتة محلياً فقط.",
-    };
-  }
-
-  if (
-    raw.includes("signature") ||
-    raw.includes("minisig") ||
-    raw.includes("validation error:")
-  ) {
-    return {
-      isOffline: false,
-      message:
-        "تعذّر التحقق من توقيع قائمة الموارد من الخادم — تُعرض الموارد المثبتة محلياً فقط.",
+        "تعذّر العثور على قائمة الموارد على الخادم (٤٠٤) — تُعرض الموارد المثبتة محلياً فقط.",
     };
   }
 

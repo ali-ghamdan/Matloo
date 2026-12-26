@@ -42,7 +42,7 @@ test("resolves Al-Fatihah and Al-Baqarah segments accurately in Hafs", () => {
   assert.equal(fatihah1.category, fatihah5.category);
   assert.equal(fatihah1.bandColor, fatihah5.bandColor);
   assert.ok(fatihah1.theme.length > 0);
-  assert.ok(fatihah1.bandColor.endsWith("26"));
+  assert.ok(fatihah1.bandColor.endsWith("4D"));
 
   const baqarah1 = resolveSegmentForHafsAyah(index, 2, 1);
   const baqarah6 = resolveSegmentForHafsAyah(index, 2, 6);
@@ -120,6 +120,6 @@ test("getDarkCategoryPalette provides safe fallback for unknown category", () =>
   const palette = getDarkCategoryPalette("unknown_cat", "فئة مخصصة");
   assert.equal(palette.nameAr, "فئة مخصصة");
   assert.equal(palette.swatchColor, "#7E7A72");
-  assert.equal(palette.bandHexEven, "#7E7A7226");
-  assert.equal(palette.bandHexOdd, "#7E7A7226");
+  assert.equal(palette.bandHexEven, "#7E7A724D");
+  assert.equal(palette.bandHexOdd, "#7E7A724D");
 });

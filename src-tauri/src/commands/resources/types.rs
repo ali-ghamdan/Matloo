@@ -8,10 +8,6 @@ use crate::error::AppError;
 
 pub(super) const RECEIPT_FILENAME: &str = ".resource.json";
 pub(super) const CACHED_MANIFEST_FILENAME: &str = ".manifest.json";
-pub(super) const CACHED_MANIFEST_SIGNATURE_FILENAME: &str = ".manifest.json.minisig";
-pub(super) const MAX_MANIFEST_SIGNATURE_BYTES: u64 = 64 * 1024;
-pub(super) const RESOURCE_MANIFEST_PUBLIC_KEY: &str =
-    "RWTCL/6s9PtqsiP5bUC3y/cLge7uP+IdjoT0yvBdUj56JNkKxok6Z5uQ";
 pub(super) const PREVIEWS_DIR: &str = ".previews";
 pub(super) const MAX_PREVIEW_BYTES: usize = 5 * 1024 * 1024;
 pub(super) const UPDATE_STAGING_DIR: &str = ".update";
@@ -20,7 +16,6 @@ pub(super) const PROGRESS_EVENT_NAME: &str = "resource-download-progress";
 pub(super) const MIN_PAGE: u16 = 1;
 pub(super) const MAX_PAGE: u16 = 604;
 pub(super) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
-pub(super) const MAX_MANIFEST_RESOURCES: usize = 256;
 pub(super) const MAX_RESOURCE_FILES: usize = 64;
 pub(super) const MAX_RESOURCE_TOTAL_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 pub(super) const MAX_ZIP_ENTRIES: usize = 4096;

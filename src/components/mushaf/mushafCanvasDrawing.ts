@@ -85,7 +85,7 @@ export function drawAyahMarkHighlights(
     }
     const bookmarkColor = bookmarkColorsByAyah.get(key);
     if (bookmarkColor) {
-      drawPill(mark.cx, mark.cy, mark.r, withHexAlpha(bookmarkColor, "2B"));
+      drawPill(mark.cx, mark.cy, mark.r, withHexAlpha(bookmarkColor, "59"));
     }
     if (qiraatAyahKeySet?.has(key)) {
       const vx = (view.offsetX + view.scale * mark.cx) * dpr;

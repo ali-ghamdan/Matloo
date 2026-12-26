@@ -532,11 +532,11 @@ export function MushafPageCanvas({
       audioStyleHandlesRef.current = [];
     }
 
-    // Layer 0: Subtle translucent tint (16.9% alpha) for bookmarked ayahs.
+    // Layer 0: Translucent tint (34.9% alpha) for bookmarked ayahs.
     for (const bookmarkHighlight of pageBookmarkHighlights) {
       page.highlight(bookmarkHighlight.ayahKey, {
         mode: "band",
-        band: withHexAlpha(bookmarkHighlight.color, "2B"),
+        band: withHexAlpha(bookmarkHighlight.color, "59"),
         layer: 0,
       });
     }

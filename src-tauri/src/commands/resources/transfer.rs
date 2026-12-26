@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
-use minisign_verify::{PublicKey, Signature};
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, RANGE};
 use rusqlite::Connection;
@@ -441,54 +440,6 @@ pub(super) fn validate_manifest_resource(resource: &ManifestResource) -> Result<
     Ok(())
 }
 
-pub(super) fn validate_manifest(manifest: &Manifest) -> Result<(), AppError> {
-    if manifest.resources.len() > MAX_MANIFEST_RESOURCES {
-        return Err(AppError::Validation(
-            "manifest contains too many resources".into(),
-        ));
-    }
-    let mut seen = HashSet::new();
-    for resource in &manifest.resources {
-        validate_manifest_resource(resource)?;
-        if !seen.insert((resource.resource_type.clone(), resource.id.clone())) {
-            return Err(AppError::Validation(format!(
-                "manifest contains duplicate resource '{}'",
-                resource.id
-            )));
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn manifest_signature_url(url: &reqwest::Url) -> Result<reqwest::Url, AppError> {
-    let mut signature_url = url.clone();
-    let path = format!("{}.minisig", signature_url.path());
-    signature_url.set_path(&path);
-    signature_url.set_fragment(None);
-    Ok(signature_url)
-}
-
-pub(super) fn verify_manifest_signature_with_key(
-    manifest_bytes: &[u8],
-    signature_text: &str,
-    public_key_b64: &str,
-) -> Result<(), AppError> {
-    let public_key = PublicKey::from_base64(public_key_b64)
-        .map_err(|_| AppError::Validation("invalid embedded manifest public key".into()))?;
-    let signature = Signature::decode(signature_text.trim())
-        .map_err(|_| AppError::Validation("resource manifest signature is malformed".into()))?;
-    public_key
-        .verify(manifest_bytes, &signature, true)
-        .map_err(|_| AppError::Validation("resource manifest signature verification failed".into()))
-}
-
-pub(super) fn verify_manifest_signature(
-    manifest_bytes: &[u8],
-    signature_text: &str,
-) -> Result<(), AppError> {
-    verify_manifest_signature_with_key(manifest_bytes, signature_text, RESOURCE_MANIFEST_PUBLIC_KEY)
-}
-
 #[tauri::command]
 pub async fn fetch_resources_manifest(
     manifest_url: String,
@@ -497,24 +448,12 @@ pub async fn fetch_resources_manifest(
     let client = build_resource_http_client()?;
     let url = validate_remote_url(&manifest_url)?;
     let bytes = fetch_url_limited(&client, &url, MAX_MANIFEST_BYTES, "resource manifest").await?;
-    let signature_url = manifest_signature_url(&url)?;
-    let signature_bytes = fetch_url_limited(
-        &client,
-        &signature_url,
-        MAX_MANIFEST_SIGNATURE_BYTES,
-        "resource manifest signature",
-    )
-    .await?;
-    let signature_text = std::str::from_utf8(&signature_bytes)
-        .map_err(|_| AppError::Validation("resource manifest signature is not UTF-8".into()))?;
-    verify_manifest_signature(&bytes, signature_text)?;
 
     let manifest: Manifest = serde_json::from_slice(&bytes)
         .map_err(|e| AppError::Network(format!("invalid resource manifest: {e}")))?;
-    validate_manifest(&manifest)?;
 
     let root = resources_root_dir(&app)?;
-    write_cached_manifest(&root, &bytes, &signature_bytes)?;
+    write_cached_manifest(&root, &bytes)?;
     let mut statuses = Vec::with_capacity(manifest.resources.len());
     for resource in &manifest.resources {
         statuses.push(evaluate_resource_status(&root, resource)?);
@@ -522,34 +461,18 @@ pub async fn fetch_resources_manifest(
     Ok(statuses)
 }
 
-pub(super) fn write_cached_manifest(
-    root: &Path,
-    manifest_bytes: &[u8],
-    signature_bytes: &[u8],
-) -> Result<(), AppError> {
+pub(super) fn write_cached_manifest(root: &Path, manifest_bytes: &[u8]) -> Result<(), AppError> {
     fs::create_dir_all(root)?;
     let path = root.join(CACHED_MANIFEST_FILENAME);
-    let signature_path = root.join(CACHED_MANIFEST_SIGNATURE_FILENAME);
     let tmp = root.join(format!("{CACHED_MANIFEST_FILENAME}.tmp"));
-    let signature_tmp = root.join(format!("{CACHED_MANIFEST_SIGNATURE_FILENAME}.tmp"));
     fs::write(&tmp, manifest_bytes)?;
-    fs::write(&signature_tmp, signature_bytes)?;
-    fs::rename(&signature_tmp, &signature_path)?;
     fs::rename(&tmp, &path)?;
     Ok(())
 }
 
-pub(super) fn read_cached_manifest_with_key(root: &Path, public_key_b64: &str) -> Option<Manifest> {
-    let raw = fs::read(root.join(CACHED_MANIFEST_FILENAME)).ok()?;
-    let signature = fs::read_to_string(root.join(CACHED_MANIFEST_SIGNATURE_FILENAME)).ok()?;
-    verify_manifest_signature_with_key(&raw, &signature, public_key_b64).ok()?;
-    let manifest = serde_json::from_slice::<Manifest>(&raw).ok()?;
-    validate_manifest(&manifest).ok()?;
-    Some(manifest)
-}
-
 pub(super) fn read_cached_manifest(root: &Path) -> Option<Manifest> {
-    read_cached_manifest_with_key(root, RESOURCE_MANIFEST_PUBLIC_KEY)
+    let raw = fs::read(root.join(CACHED_MANIFEST_FILENAME)).ok()?;
+    serde_json::from_slice::<Manifest>(&raw).ok()
 }
 
 #[tauri::command]

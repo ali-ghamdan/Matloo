@@ -45,10 +45,10 @@ export function compareAyahs(a: SelectedAyah, b: SelectedAyah): number {
 }
 
 /**
- * Applies a two-digit hex alpha suffix (default `"2B"`, ~16.9%, within
- * DESIGN.md's 14%–20% range) to a hex color for subtle canvas band tints.
+ * Applies a two-digit hex alpha suffix (default `"59"`, ~34.9%) to a hex color
+ * for bookmark canvas band tints.
  */
-export function withHexAlpha(hex: string, alphaHex = "2B"): string {
+export function withHexAlpha(hex: string, alphaHex = "59"): string {
   const trimmed = hex.trim();
   if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
     return `${trimmed}${alphaHex}`;

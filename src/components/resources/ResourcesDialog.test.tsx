@@ -116,23 +116,14 @@ describe("ResourcesDialog storage summary & Wi-Fi preference", () => {
     ).toEqual({
       isOffline: false,
       message:
-        "تعذّر العثور على قائمة الموارد أو ملف التوقيع على الخادم (٤٠٤) — تُعرض الموارد المثبتة محلياً فقط.",
-    });
-    expect(
-      classifyManifestError(
-        new Error("validation error: resource manifest signature verification failed"),
-      ),
-    ).toEqual({
-      isOffline: false,
-      message:
-        "تعذّر التحقق من توقيع قائمة الموارد من الخادم — تُعرض الموارد المثبتة محلياً فقط.",
+        "تعذّر العثور على قائمة الموارد على الخادم (٤٠٤) — تُعرض الموارد المثبتة محلياً فقط.",
     });
   });
 
-  it("shows a 404 server error instead of offline banner when manifest signature is missing", async () => {
+  it("shows a 404 server error instead of offline banner when manifest is missing", async () => {
     vi.mocked(fetchResourcesManifest).mockRejectedValueOnce(
       new Error(
-        "network error: HTTP status client error (404 Not Found) for url (https://huggingface.co/datasets/ali-ghamdan/matloo-resources/resolve/main/resources/manifest.json.minisig)",
+        "network error: HTTP status client error (404 Not Found) for url (https://huggingface.co/datasets/ali-ghamdan/matloo-resources/resolve/main/resources/manifest.json)",
       ),
     );
 

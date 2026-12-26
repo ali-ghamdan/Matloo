@@ -872,7 +872,11 @@ export function useTasmeeSession(
           setIsPaused(true);
         }
       } catch (error: unknown) {
+        const orphanedTake = sdkSessionRef.current;
         sdkSessionRef.current = null;
+        if (orphanedTake && !finishPromiseRef.current) {
+          void orphanedTake.cancel().catch(() => {});
+        }
         setIsStarting(false);
         setIsListening(false);
         setSpeechDetected(false);

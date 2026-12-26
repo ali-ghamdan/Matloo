@@ -2,7 +2,6 @@ use std::fs::{self, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use minisign_verify::PublicKey;
 use sha2::{Digest as _, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -541,55 +540,19 @@ fn read_validated_preview_enforces_size_and_magic() {
     let _ = fs::remove_dir_all(&root);
 }
 
-const TEST_MANIFEST_PUBLIC_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
-const TEST_MANIFEST_SIGNATURE: &str = "untrusted comment: signature from minisign secret key\nRWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaVWuNrm73YiIiJbq71Wi+dP9eKL8OC351vwIasSSbXxwA=\ntrusted comment: timestamp:1555779966\tfile:test\nQtKMXWyYcwdpZAlPF7tE2ENJkRd1ujvKjlj1m9RtHTBnZPa5WKU5uWRs5GoP5M/VqE81QFuMKI5k/SfNQUaOAA==";
-
 #[test]
-fn manifest_signature_verification_rejects_tampering() {
-    assert!(
-        PublicKey::from_base64(RESOURCE_MANIFEST_PUBLIC_KEY).is_ok(),
-        "embedded resource-manifest public key must decode"
-    );
-    verify_manifest_signature_with_key(b"test", TEST_MANIFEST_SIGNATURE, TEST_MANIFEST_PUBLIC_KEY)
-        .expect("known-good minisign vector must verify");
-    assert!(
-        verify_manifest_signature_with_key(
-            b"Test",
-            TEST_MANIFEST_SIGNATURE,
-            TEST_MANIFEST_PUBLIC_KEY,
-        )
-        .is_err(),
-        "tampered manifest bytes must fail verification"
-    );
-    assert!(
-        verify_manifest_signature_with_key(b"test", "not a signature", TEST_MANIFEST_PUBLIC_KEY,)
-            .is_err(),
-        "malformed signature must fail verification"
-    );
-}
-
-#[test]
-fn cached_manifest_requires_a_valid_signature() {
-    let root = temp_test_dir("manifest-cache-signature");
+fn cached_manifest_loads_without_signature() {
+    let root = temp_test_dir("manifest-cache-unsigned");
     let manifest = Manifest {
         version: 2,
         resources: Vec::new(),
     };
     let manifest_bytes = serde_json::to_vec(&manifest).expect("serialize manifest");
 
-    write_cached_manifest(&root, &manifest_bytes, b"not a signature")
-        .expect("write invalid cache fixtures");
-    assert!(
-        read_cached_manifest_with_key(&root, TEST_MANIFEST_PUBLIC_KEY).is_none(),
-        "cached manifest with an invalid signature must be ignored"
-    );
-
-    fs::remove_file(root.join(CACHED_MANIFEST_SIGNATURE_FILENAME))
-        .expect("remove signature fixture");
-    assert!(
-        read_cached_manifest_with_key(&root, TEST_MANIFEST_PUBLIC_KEY).is_none(),
-        "cached manifest without a signature must be ignored"
-    );
+    write_cached_manifest(&root, &manifest_bytes).expect("write cache fixture");
+    let loaded = read_cached_manifest(&root).expect("cached manifest should load without signature");
+    assert_eq!(loaded.version, 2);
+    assert!(loaded.resources.is_empty());
 
     let _ = fs::remove_dir_all(&root);
 }

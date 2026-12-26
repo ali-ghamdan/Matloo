@@ -228,10 +228,44 @@ class TasmeeEngine(context: Context) {
     onEvent: (JSONObject) -> Unit,
   ) {
     val opened = model ?: throw EngineError("model_missing", "Model is not open")
-    synchronized(this) {
-      if (activeSession != null || !sessionStartGate.tryBegin()) {
-        throw EngineError("session_open", "A Tasmee session is already open or starting")
+    val staleTake: Boolean = synchronized(this) {
+      if (!sessionStartGate.tryBegin()) {
+        throw EngineError("session_open", "A Tasmee session is already starting")
       }
+      if (finishInProgress) {
+        sessionStartGate.abort()
+        throw EngineError("session_closing", "The previous Tasmee session is still finishing")
+      }
+      activeSession != null
+    }
+    if (staleTake) {
+      // Reclaim an orphaned session (e.g. after pause/error or WebView reload)
+      // instead of permanently blocking future starts.
+      var prevTake: TajweedSession? = null
+      var prevCapture: Job? = null
+      var prevChunks: Job? = null
+      var prevEvents: Job? = null
+      var prevCleanup: CaptureCleanup? = null
+      synchronized(this) {
+        prevTake = activeSession
+        activeSession = null
+        finishedSession = null
+        sessionError = null
+        prevCapture = captureJob
+        prevChunks = chunkJob
+        prevEvents = eventsJob
+        prevCleanup = activeCaptureCleanup
+        captureJob = null
+        chunkJob = null
+        eventsJob = null
+        activeCaptureCleanup = null
+      }
+      prevCapture?.cancel()
+      prevCleanup?.stop()
+      prevCleanup?.release()
+      prevChunks?.cancel()
+      prevEvents?.cancel()
+      runCatching { prevTake?.cancel() }
     }
 
     var take: TajweedSession? = null
@@ -681,7 +715,7 @@ class TasmeeEngine(context: Context) {
   }
 
   private companion object {
-    const val END_ON_SILENCE_MS = 15_000
+    const val END_ON_SILENCE_MS = 0
     const val CAPTURE_SAMPLE_RATE = 16_000
     const val CAPTURE_FRAME_SAMPLES = 320
     const val FINISH_JOIN_TIMEOUT_MS = 10_000L

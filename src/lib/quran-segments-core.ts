@@ -104,7 +104,7 @@ const DARK_CATEGORY_SWATCHES: Record<
 };
 
 const FALLBACK_SWATCH = "#7E7A72";
-const BAND_ALPHA_UNIFORM = "26";
+const BAND_ALPHA_UNIFORM = "4D";
 
 function withHexAlpha(hexColor: string, alphaHex: string): string {
   const normalized = hexColor.trim();

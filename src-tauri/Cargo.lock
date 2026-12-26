@@ -101,7 +101,6 @@ dependencies = [
  "futures-util",
  "hex",
  "log",
- "minisign-verify",
  "nnnoiseless",
  "reqwest 0.12.28",
  "rusqlite",
