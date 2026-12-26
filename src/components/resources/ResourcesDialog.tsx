@@ -427,6 +427,7 @@ export function ResourcesDialog({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="min-h-11 sm:min-h-8"
                 onClick={() => setSearchQuery("")}
               >
                 مسح البحث
@@ -524,6 +525,7 @@ export function ResourcesDialog({
                           type="button"
                           variant="outline"
                           size="sm"
+                          className="min-h-11 sm:min-h-8"
                           onClick={() => void handlePause(item)}
                           aria-label="إيقاف التنزيل مؤقتاً"
                         >
@@ -534,6 +536,7 @@ export function ResourcesDialog({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
                           onClick={() => void handleCancel(item)}
                           aria-label="إلغاء التنزيل"
                         >
@@ -547,6 +550,7 @@ export function ResourcesDialog({
                             type="button"
                             variant={isActiveMushaf ? "secondary" : "default"}
                             size="sm"
+                            className="min-h-11 sm:min-h-8"
                             disabled={isBusy}
                             onClick={() =>
                               void onActivateMushaf(
@@ -564,7 +568,7 @@ export function ResourcesDialog({
                           disabled={isBusy}
                           onClick={() => void handleDelete(item)}
                           aria-label={`حذف ${item.name}`}
-                          className="text-muted-foreground hover:text-destructive"
+                          className="min-h-11 min-w-11 text-muted-foreground hover:text-destructive sm:min-h-8 sm:min-w-8"
                         >
                           <Trash2Icon className="size-3.5" />
                         </Button>
@@ -576,6 +580,7 @@ export function ResourcesDialog({
                             type="button"
                             variant={isActiveMushaf ? "secondary" : "outline"}
                             size="sm"
+                            className="min-h-11 sm:min-h-8"
                             disabled={isBusy}
                             onClick={() =>
                               void onActivateMushaf(
@@ -590,6 +595,7 @@ export function ResourcesDialog({
                           type="button"
                           variant="default"
                           size="sm"
+                          className="min-h-11 sm:min-h-8"
                           disabled={isBusy || isOffline}
                           onClick={() => void handleDownload(item)}
                         >
@@ -603,7 +609,7 @@ export function ResourcesDialog({
                           disabled={isBusy}
                           onClick={() => void handleDelete(item)}
                           aria-label={`حذف ${item.name}`}
-                          className="text-muted-foreground hover:text-destructive"
+                          className="min-h-11 min-w-11 text-muted-foreground hover:text-destructive sm:min-h-8 sm:min-w-8"
                         >
                           <Trash2Icon className="size-3.5" />
                         </Button>
@@ -614,6 +620,7 @@ export function ResourcesDialog({
                           type="button"
                           variant="default"
                           size="sm"
+                          className="min-h-11 sm:min-h-8"
                           disabled={isBusy || isOffline}
                           onClick={() => void handleDownload(item)}
                         >
@@ -627,7 +634,7 @@ export function ResourcesDialog({
                           disabled={isBusy}
                           onClick={() => void handleCancel(item)}
                           aria-label={`إلغاء وحذف الملفات الجزئية لـ ${item.name}`}
-                          className="text-muted-foreground hover:text-destructive"
+                          className="min-h-11 min-w-11 text-muted-foreground hover:text-destructive sm:min-h-8 sm:min-w-8"
                         >
                           <Trash2Icon className="size-3.5" />
                         </Button>
@@ -637,6 +644,7 @@ export function ResourcesDialog({
                         type="button"
                         variant="default"
                         size="sm"
+                        className="min-h-11 sm:min-h-8"
                         disabled={isBusy || isOffline}
                         onClick={() => void handleDownload(item)}
                       >
@@ -802,14 +810,14 @@ export function ResourcesDialog({
                       variant="outline"
                       size="sm"
                       onClick={onRemoveTasmeeModel}
-                      className="text-destructive hover:text-destructive"
+                      className="min-h-11 text-destructive hover:text-destructive sm:min-h-8"
                     >
                       <Trash2Icon className="size-3.5" />
                       حذف النموذج
                     </Button>
                   ) : tasmeeModelStatus === "downloading" ||
                     tasmeeModelStatus === "checking" ? (
-                    <Button type="button" variant="secondary" size="sm" disabled>
+                    <Button type="button" variant="secondary" size="sm" disabled className="min-h-11 sm:min-h-8">
                       <Loader2Icon className="size-3.5 animate-spin" />
                       جارٍ التجهيز...
                     </Button>
@@ -818,6 +826,7 @@ export function ResourcesDialog({
                       type="button"
                       variant="default"
                       size="sm"
+                      className="min-h-11 sm:min-h-8"
                       onClick={onDownloadTasmeeModel}
                     >
                       <ArrowDownToLineIcon className="size-3.5" />
@@ -851,7 +860,7 @@ export function ResourcesDialog({
               <div className="relative min-w-[200px] flex-1">
                 <SearchIcon
                   aria-hidden="true"
-                  className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground sm:size-3.5"
                 />
                 <Input
                   type="search"
