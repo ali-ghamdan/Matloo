@@ -414,10 +414,30 @@ function App() {
     [activeMushafId, currentPage],
   );
 
+  const currentPageRef = useRef(currentPage);
+  const lastRecitedPageRef = useRef<number | null>(null);
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
+
   const handlePlayerJumpToAyah = useCallback(
     (target: { surah: number; ayah: number }) => {
       void resolveMushafAyahPage(target.surah, target.ayah)
-        .then((page) => handlePageJump(page))
+        .then((page) => {
+          const prevRecitedPage = lastRecitedPageRef.current;
+          lastRecitedPageRef.current = page;
+          // Do not force-switch pages when the user has navigated away from
+          // the currently recited page during playback.
+          if (
+            prevRecitedPage !== null &&
+            currentPageRef.current !== prevRecitedPage
+          ) {
+            return;
+          }
+          if (page !== currentPageRef.current) {
+            handlePageJump(page);
+          }
+        })
         .catch(() => {});
     },
     [handlePageJump, resolveMushafAyahPage],
