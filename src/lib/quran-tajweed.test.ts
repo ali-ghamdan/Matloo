@@ -44,9 +44,12 @@ register(`data:text/javascript,${encodeURIComponent(loaderSource)}`, import.meta
 });
 
 const {
+  DAR_AL_MAARIFA_FAMILIES,
   TAJWEED_FAMILIES,
   applyQiraatTajweedToPage,
+  findDarAlMaarifaFamilyByClassIndex,
   findTajweedFamilyAtLetter,
+  getHafsTajweedFamilies,
   getActiveTajweedFamilyCues,
   getTajweedFamiliesForMushaf,
   getTajweedFamilyMapForMushaf,
@@ -299,4 +302,27 @@ test("TAJWEED_FAMILIES define unique non-color cues and disabling removes them",
   assert.equal(withoutGhn.length, TAJWEED_FAMILIES.length - 2);
   assert.ok(!withoutGhn.some((entry: { id: string }) => entry.id === "ghn"));
   assert.ok(!withoutGhn.some((entry: { id: string }) => entry.id === "qlq"));
+});
+
+test("DAR_AL_MAARIFA_FAMILIES covers all 21 QTD1 class indices once with unique cues", () => {
+  const seenClasses = new Set<number>();
+  const seenSymbols = new Set<string>();
+  for (const family of DAR_AL_MAARIFA_FAMILIES) {
+    assert.ok(family.labelAr.trim().length > 0, `missing labelAr for ${family.id}`);
+    assert.ok(family.cueSymbol.trim().length > 0, `missing cueSymbol for ${family.id}`);
+    assert.ok(!seenSymbols.has(family.cueSymbol), `duplicate cueSymbol ${family.cueSymbol}`);
+    seenSymbols.add(family.cueSymbol);
+    for (const idx of family.classIndices) {
+      assert.ok(!seenClasses.has(idx), `duplicate class index ${idx}`);
+      seenClasses.add(idx);
+    }
+  }
+  assert.equal(seenClasses.size, 21);
+  for (let i = 0; i <= 20; i += 1) {
+    assert.ok(seenClasses.has(i), `missing class index ${i}`);
+  }
+  assert.equal(findDarAlMaarifaFamilyByClassIndex(18)?.id, "qalqalah");
+  assert.equal(findDarAlMaarifaFamilyByClassIndex(999), null);
+  assert.equal(getHafsTajweedFamilies("dar-al-maarifa"), DAR_AL_MAARIFA_FAMILIES);
+  assert.equal(getHafsTajweedFamilies("classic"), TAJWEED_FAMILIES);
 });

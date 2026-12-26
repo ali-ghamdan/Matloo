@@ -1,12 +1,13 @@
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import { getQiraatLegend } from "@/lib/qiraat-tajweed";
-import { TAJWEED_FAMILIES } from "@/lib/quran-tajweed";
-import { resolveFamilyColor } from "@/lib/tajweed-settings";
+import { getHafsTajweedFamilies } from "@/lib/quran-tajweed";
+import { resolveFamilyColor, type TajweedSchemeId } from "@/lib/tajweed-settings";
 import { cn } from "@/lib/utils";
 
 export interface TajweedPageLegendProps {
   pageNumber: number;
   activeMushafId?: string;
+  tajweedScheme?: TajweedSchemeId;
   disabledFamilies: ReadonlySet<string>;
   onToggleFamily: (familyId: string) => void;
   isDarkTheme?: boolean;
@@ -27,6 +28,7 @@ interface LegendBarEntry {
 export function TajweedPageLegend({
   pageNumber,
   activeMushafId = "hafs",
+  tajweedScheme = "classic",
   disabledFamilies,
   onToggleFamily,
   isDarkTheme = true,
@@ -39,7 +41,7 @@ export function TajweedPageLegend({
 
   const allEntries: readonly LegendBarEntry[] =
     activeMushafId === "hafs"
-      ? TAJWEED_FAMILIES
+      ? getHafsTajweedFamilies(tajweedScheme)
       : getQiraatLegend(activeMushafId).map((item) => ({
           id: item.rule,
           labelAr: item.arabic,

@@ -1,5 +1,6 @@
-import { LAYER, Sel, type QvpPage } from "@quran.ws/engine";
-import { clampMushafPage } from "@/lib/quran-engine";
+import { LAYER, Sel, type QvpPage, type QvpTajweed } from "@quran.ws/engine";
+import darAlMaarifaQtdUrl from "@quran.ws/tajweed-schemes/draws/dar-al-maarifa?url";
+import { clampMushafPage, getQuranEngine } from "@/lib/quran-engine";
 import {
   getQiraatLegend,
   getQiraatRiwayahForMushaf,
@@ -11,6 +12,7 @@ import {
   readResourcePageWords,
 } from "@/lib/ipc";
 import { computeTajweedWordStarts, detectSilentJoiningSpans } from "@/lib/quran-tajweed-offsets";
+import type { TajweedSchemeId } from "@/lib/tajweed-settings";
 
 export { computeTajweedWordStarts };
 
@@ -223,6 +225,215 @@ export const TAJWEED_FAMILIES: readonly TajweedFamilyDef[] = [
     cueLabelAr: "علامة: دائرة مفرغة",
   },
 ];
+
+export interface DarAlMaarifaLegendFamily extends TajweedFamilyDef {
+  readonly classIndices: readonly number[];
+}
+
+/**
+ * Audited Dar Al-Ma'rifah printed mushaf legend groups mapped to the 21 class
+ * indices inside `@quran.ws/tajweed-schemes/draws/dar-al-maarifa.qtd`.
+ */
+export const DAR_AL_MAARIFA_FAMILIES: readonly DarAlMaarifaLegendFamily[] = [
+  {
+    id: "madd-lazim",
+    labelAr: "مدّ ٦ حركات لزوماً",
+    descriptionAr: "مدّ لازم بمقدار ست حركات لزوماً",
+    lightColor: "#9A1040",
+    darkColor: "#F43F5E",
+    sepiaColor: "#7D0016",
+    prefixes: [],
+    verbosityTier: 1,
+    cueSymbol: "═",
+    cueLabelAr: "علامة: خطان متوازيان",
+    classIndices: [0],
+  },
+  {
+    id: "madd-wajib",
+    labelAr: "مدّ واجب ٤ أو ٥ حركات",
+    descriptionAr: "مدّ متصل أو منفصل أو صلة كبرى بمقدار ٤ أو ٥ حركات",
+    lightColor: "#FF1F3A",
+    darkColor: "#FB7185",
+    sepiaColor: "#B81420",
+    prefixes: [],
+    verbosityTier: 1,
+    cueSymbol: "≈",
+    cueLabelAr: "علامة: موجتان",
+    classIndices: [1],
+  },
+  {
+    id: "madd-jaiz",
+    labelAr: "مدّ ٢ أو ٤ أو ٦ جوازاً",
+    descriptionAr: "مدّ عارض للسكون يجوز فيه القصر والتوسط والطول",
+    lightColor: "#FF7A1A",
+    darkColor: "#FB923C",
+    sepiaColor: "#A84200",
+    prefixes: [],
+    verbosityTier: 2,
+    cueSymbol: "~",
+    cueLabelAr: "علامة: موجة",
+    classIndices: [2],
+  },
+  {
+    id: "madd-2",
+    labelAr: "مدّ حركتان",
+    descriptionAr: "مدّ طبيعي أو صلة صغرى بمقدار حركتين",
+    lightColor: "#E8B830",
+    darkColor: "#FACC15",
+    sepiaColor: "#8A5E00",
+    prefixes: [],
+    verbosityTier: 3,
+    cueSymbol: "─",
+    cueLabelAr: "علامة: خط مستقيم",
+    classIndices: [3, 4, 6],
+  },
+  {
+    id: "idgham-silent",
+    labelAr: "إدغام، وما لا يُلفَظ",
+    descriptionAr: "الحروف المدغمة أو المكتوبة التي لا تُلفظ عند الوصل",
+    lightColor: "#A5A3A4",
+    darkColor: "#9CA3AF",
+    sepiaColor: "#6B6155",
+    prefixes: [],
+    verbosityTier: 2,
+    cueSymbol: "○",
+    cueLabelAr: "علامة: دائرة مفرغة",
+    classIndices: [5, 7, 8, 9, 15, 10, 11, 12],
+  },
+  {
+    id: "ghunnah-ikhfa",
+    labelAr: "إخفاء، ومواقع الغُنَّة (حركتان)",
+    descriptionAr: "الإخفاء ومواقع الغنّة بمقدار حركتين",
+    lightColor: "#5E996E",
+    darkColor: "#4ADE80",
+    sepiaColor: "#0E6E47",
+    prefixes: [],
+    verbosityTier: 1,
+    cueSymbol: "●",
+    cueLabelAr: "علامة: نقطة ممتلئة",
+    classIndices: [13, 14, 16, 19, 20],
+  },
+  {
+    id: "raa-tafkheem",
+    labelAr: "تفخيم الراء",
+    descriptionAr: "الراء المفخّمة",
+    lightColor: "#264F86",
+    darkColor: "#60A5FA",
+    sepiaColor: "#1E3A8A",
+    prefixes: [],
+    verbosityTier: 2,
+    cueSymbol: "▼",
+    cueLabelAr: "علامة: مثلث مقلوب",
+    classIndices: [17],
+  },
+  {
+    id: "qalqalah",
+    labelAr: "قلقلة",
+    descriptionAr: "اضطراب الحرف الساكن في حروف (قطب جد)",
+    lightColor: "#12A8F0",
+    darkColor: "#38BDF8",
+    sepiaColor: "#00698F",
+    prefixes: [],
+    verbosityTier: 1,
+    cueSymbol: "▲",
+    cueLabelAr: "علامة: مثلث",
+    classIndices: [18],
+  },
+];
+
+const DAR_AL_MAARIFA_CLASS_TO_FAMILY = new Map<number, DarAlMaarifaLegendFamily>(
+  DAR_AL_MAARIFA_FAMILIES.flatMap((fam) =>
+    fam.classIndices.map((idx) => [idx, fam] as const),
+  ),
+);
+
+export function getHafsTajweedFamilies(
+  scheme: TajweedSchemeId = "classic",
+): readonly TajweedFamilyDef[] {
+  return scheme === "dar-al-maarifa" ? DAR_AL_MAARIFA_FAMILIES : TAJWEED_FAMILIES;
+}
+
+export function findDarAlMaarifaFamilyByClassIndex(
+  classIndex: number,
+): DarAlMaarifaLegendFamily | null {
+  return DAR_AL_MAARIFA_CLASS_TO_FAMILY.get(classIndex) ?? null;
+}
+
+let darAlMaarifaSchemePromise: Promise<QvpTajweed> | null = null;
+let darAlMaarifaSchemeLoaded: QvpTajweed | null = null;
+
+export function getLoadedDarAlMaarifaScheme(): QvpTajweed | null {
+  return darAlMaarifaSchemeLoaded;
+}
+
+async function loadDarAlMaarifaScheme(): Promise<QvpTajweed> {
+  if (!darAlMaarifaSchemePromise) {
+    darAlMaarifaSchemePromise = (async () => {
+      const [engine, res] = await Promise.all([
+        getQuranEngine(),
+        fetch(darAlMaarifaQtdUrl),
+      ]);
+      if (!res.ok) {
+        throw new Error(`Failed to load dar-al-maarifa.qtd (${res.status})`);
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const scheme = engine.loadTajweed(bytes);
+      darAlMaarifaSchemeLoaded = scheme;
+      return scheme;
+    })().catch((error: unknown) => {
+      darAlMaarifaSchemePromise = null;
+      throw error;
+    });
+  }
+  return darAlMaarifaSchemePromise;
+}
+
+export async function applyDarAlMaarifaTajweedToPage(
+  page: QvpPage,
+  pageNumber: number,
+  isDarkBackground: boolean,
+  options?: ApplyTajweedOptions,
+): Promise<ApplyTajweedResult> {
+  const scheme = await loadDarAlMaarifaScheme();
+  if (!(await ensurePageLettersAttached(page, pageNumber, "hafs"))) {
+    return { applied: false, handles: [], usedFamilyIds: [], spansByWord: new Map() };
+  }
+
+  const disabledFamilies = options?.disabledFamilies;
+  const handles: number[] = [];
+  const usedFamilyIds: string[] = [];
+
+  for (const fam of DAR_AL_MAARIFA_FAMILIES) {
+    if (disabledFamilies?.has(fam.id)) {
+      continue;
+    }
+    const color =
+      options?.colorOverrides?.[fam.id] ??
+      (isDarkBackground
+        ? fam.darkColor
+        : options?.isSepiaTheme && fam.sepiaColor
+          ? fam.sepiaColor
+          : fam.lightColor);
+    let appliedAny = false;
+    for (const classIndex of fam.classIndices) {
+      const handle = page.styleTajweed(scheme, {
+        classIndex,
+        color,
+        ms: 0,
+        layer: LAYER.THEME,
+      });
+      if (handle > 0) {
+        handles.push(handle);
+        appliedAny = true;
+      }
+    }
+    if (appliedAny) {
+      usedFamilyIds.push(fam.id);
+    }
+  }
+
+  return { applied: true, handles, usedFamilyIds, spansByWord: new Map() };
+}
 
 export function getActiveTajweedFamilyCues(
   disabledFamilies: ReadonlySet<string>,

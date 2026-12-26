@@ -102,4 +102,50 @@ describe("TajweedSettingsDialog", () => {
 
     expect(screen.getByLabelText("تغيير لون غنّة")).toHaveValue("#0e6e47");
   });
+
+  it("switches to Dar Al-Ma'rifah preset and renders its legend rows", async () => {
+    const user = userEvent.setup();
+    const onChangeTajweedScheme = vi.fn();
+    const { rerender } = render(
+      <TajweedSettingsDialog
+        open
+        onOpenChange={vi.fn()}
+        isTajweedEnabled
+        disabledTajweedFamilies={new Set()}
+        onToggleTajweed={vi.fn()}
+        onToggleTajweedFamily={vi.fn()}
+        isDarkTheme={false}
+        colorOverrides={{}}
+        onChangeFamilyColor={vi.fn()}
+        onResetFamilyColor={vi.fn()}
+        onResetAllColors={vi.fn()}
+        tajweedScheme="classic"
+        onChangeTajweedScheme={onChangeTajweedScheme}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "دار المعرفة (مطبوع)" }));
+    expect(onChangeTajweedScheme).toHaveBeenCalledWith("dar-al-maarifa");
+
+    rerender(
+      <TajweedSettingsDialog
+        open
+        onOpenChange={vi.fn()}
+        isTajweedEnabled
+        disabledTajweedFamilies={new Set()}
+        onToggleTajweed={vi.fn()}
+        onToggleTajweedFamily={vi.fn()}
+        isDarkTheme={false}
+        colorOverrides={{}}
+        onChangeFamilyColor={vi.fn()}
+        onResetFamilyColor={vi.fn()}
+        onResetAllColors={vi.fn()}
+        tajweedScheme="dar-al-maarifa"
+        onChangeTajweedScheme={onChangeTajweedScheme}
+      />,
+    );
+
+    expect(screen.getByText("مدّ ٦ حركات لزوماً")).toBeInTheDocument();
+    expect(screen.getByText("تفخيم الراء")).toBeInTheDocument();
+  });
 });

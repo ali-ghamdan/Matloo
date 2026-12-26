@@ -8,8 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { TAJWEED_FAMILIES } from "@/lib/quran-tajweed";
-import { resolveFamilyColor } from "@/lib/tajweed-settings";
+import { getHafsTajweedFamilies } from "@/lib/quran-tajweed";
+import { resolveFamilyColor, type TajweedSchemeId } from "@/lib/tajweed-settings";
 
 export interface TajweedSettingsDialogProps {
   open: boolean;
@@ -24,6 +24,8 @@ export interface TajweedSettingsDialogProps {
   onChangeFamilyColor?: (familyId: string, color: string) => void;
   onResetFamilyColor?: (familyId: string) => void;
   onResetAllColors?: () => void;
+  tajweedScheme?: TajweedSchemeId;
+  onChangeTajweedScheme?: (scheme: TajweedSchemeId) => void;
 }
 
 export function TajweedSettingsDialog({
@@ -39,7 +41,10 @@ export function TajweedSettingsDialog({
   onChangeFamilyColor,
   onResetFamilyColor,
   onResetAllColors,
+  tajweedScheme = "classic",
+  onChangeTajweedScheme,
 }: TajweedSettingsDialogProps) {
+  const families = getHafsTajweedFamilies(tajweedScheme);
   const allEnabled =
     isTajweedEnabled && disabledTajweedFamilies.size === 0;
   const hasOverrides = Object.keys(colorOverrides ?? {}).length > 0;
@@ -84,9 +89,38 @@ export function TajweedSettingsDialog({
           </div>
         </DialogHeader>
 
+        {onChangeTajweedScheme && (
+          <div
+            role="group"
+            aria-label="نمط ألوان التجويد"
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-border bg-muted/30 p-1"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant={tajweedScheme === "classic" ? "secondary" : "ghost"}
+              aria-pressed={tajweedScheme === "classic"}
+              className="flex-1"
+              onClick={() => onChangeTajweedScheme("classic")}
+            >
+              كلاسيكي (١٥ حكماً)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={tajweedScheme === "dar-al-maarifa" ? "secondary" : "ghost"}
+              aria-pressed={tajweedScheme === "dar-al-maarifa"}
+              className="flex-1"
+              onClick={() => onChangeTajweedScheme("dar-al-maarifa")}
+            >
+              دار المعرفة (مطبوع)
+            </Button>
+          </div>
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto pe-1">
           <div className="flex flex-col divide-y divide-border/60 rounded-lg border border-border bg-card">
-            {TAJWEED_FAMILIES.map((family) => {
+            {families.map((family) => {
               const enabled =
                 isTajweedEnabled && !disabledTajweedFamilies.has(family.id);
               const currentColor = resolveFamilyColor(

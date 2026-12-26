@@ -1,12 +1,20 @@
+export type TajweedSchemeId = "classic" | "dar-al-maarifa";
+
 export interface TajweedSettings {
   readonly colorOverrides: Readonly<Record<string, string>>;
+  readonly scheme?: TajweedSchemeId;
 }
 
 export const TAJWEED_SETTINGS_STORAGE_KEY = "matloo.tajweedSettings.v1";
 
 export const DEFAULT_TAJWEED_SETTINGS: TajweedSettings = {
   colorOverrides: {},
+  scheme: "classic",
 };
+
+export function isTajweedSchemeId(value: unknown): value is TajweedSchemeId {
+  return value === "classic" || value === "dar-al-maarifa";
+}
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -21,6 +29,7 @@ export function parseTajweedSettings(raw: string | null): TajweedSettings {
   try {
     const parsed = JSON.parse(raw) as {
       colorOverrides?: unknown;
+      scheme?: unknown;
     } | null;
     if (!parsed || typeof parsed !== "object") {
       return { colorOverrides: {} };
@@ -39,8 +48,12 @@ export function parseTajweedSettings(raw: string | null): TajweedSettings {
         }
       }
     }
+    const scheme = isTajweedSchemeId(parsed.scheme)
+      ? parsed.scheme
+      : undefined;
     return {
       colorOverrides: overrides,
+      ...(scheme ? { scheme } : {}),
     };
   } catch {
     return { colorOverrides: {} };
@@ -114,4 +127,14 @@ export function clearAllColorOverrides(
     ...settings,
     colorOverrides: {},
   };
+}
+
+export function setTajweedScheme(
+  settings: TajweedSettings,
+  scheme: TajweedSchemeId,
+): TajweedSettings {
+  if (settings.scheme === scheme) {
+    return settings;
+  }
+  return { ...settings, scheme };
 }

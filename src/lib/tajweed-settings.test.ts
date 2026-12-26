@@ -7,6 +7,7 @@ import {
   parseTajweedSettings,
   resolveFamilyColor,
   setColorOverride,
+  setTajweedScheme,
 } from "./tajweed-settings.ts";
 
 test("parseTajweedSettings returns defaults for invalid input", () => {
@@ -85,4 +86,26 @@ test("clearAllColorOverrides resets all overrides safely", () => {
   assert.deepEqual(clearAllColorOverrides(populated), { colorOverrides: {} });
   const empty = { colorOverrides: {} };
   assert.equal(clearAllColorOverrides(empty), empty);
+});
+
+test("parseTajweedSettings preserves valid scheme and ignores invalid values", () => {
+  assert.deepEqual(
+    parseTajweedSettings(JSON.stringify({ colorOverrides: {}, scheme: "dar-al-maarifa" })),
+    { colorOverrides: {}, scheme: "dar-al-maarifa" },
+  );
+  assert.deepEqual(
+    parseTajweedSettings(JSON.stringify({ colorOverrides: {}, scheme: "unknown" })),
+    { colorOverrides: {} },
+  );
+});
+
+test("setTajweedScheme updates immutably", () => {
+  const initial = { colorOverrides: { ghn: "#ABCDEF" } };
+  const next = setTajweedScheme(initial, "dar-al-maarifa");
+  assert.deepEqual(next, {
+    colorOverrides: { ghn: "#ABCDEF" },
+    scheme: "dar-al-maarifa",
+  });
+  assert.deepEqual(initial, { colorOverrides: { ghn: "#ABCDEF" } });
+  assert.equal(setTajweedScheme(next, "dar-al-maarifa"), next);
 });

@@ -243,6 +243,13 @@ declare module "@quran.ws/engine" {
     ayahMarkDecoration: number;
   }
 
+  export class QvpTajweed {
+    readonly classCount: number;
+    readonly classes: ReadonlyArray<{ index: number; rgba: number } & Record<string, unknown>>;
+    classColor(index: number): number;
+    free(): void;
+  }
+
   export class QvpPage {
     readonly width: number;
     readonly height: number;
@@ -275,6 +282,20 @@ declare module "@quran.ws/engine" {
       color: string | number,
       options?: { ms?: number; layer?: number },
     ): number;
+    styleTajweed(
+      tajweed: QvpTajweed,
+      options?: {
+        classIndex?: number | null;
+        color?: string | number | null;
+        ms?: number;
+        layer?: number;
+      },
+    ): number;
+    tajweedClassAt(
+      tajweed: QvpTajweed,
+      word: number,
+      at: number,
+    ): number | null;
     removeStyle(handle: number): boolean;
     layoutDrawList(top: number, bottom: number): Uint32Array;
     layout(spec: QvpLayoutSpec): QvpLayout;
@@ -334,6 +355,7 @@ declare module "@quran.ws/engine" {
     version(): string;
     formatVersion(): number;
     loadPage(bytes: Uint8Array): QvpPage;
+    loadTajweed(bytes: Uint8Array): QvpTajweed;
     loadPassage(
       pages: QvpPage[],
       surah: number,

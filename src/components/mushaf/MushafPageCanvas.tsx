@@ -68,13 +68,17 @@ import {
   mapBaseLetterRangeToCodePoints,
 } from "@/lib/qiraat-tajweed";
 import {
+  applyDarAlMaarifaTajweedToPage,
   applyQiraatTajweedToPage,
   applyTajweedToPage,
   ensurePageLettersAttached,
+  findDarAlMaarifaFamilyByClassIndex,
   findTajweedFamilyAtLetter,
+  getLoadedDarAlMaarifaScheme,
   type AppliedTajweedSpan,
   type TajweedFamilyDef,
 } from "@/lib/quran-tajweed";
+import type { TajweedSchemeId } from "@/lib/tajweed-settings";
 import { getAyahSegment } from "@/lib/quran-segments";
 import {
   phonemeIdsToArabic,
@@ -121,6 +125,7 @@ export interface MushafPageCanvasProps {
   disabledTajweedFamilies?: ReadonlySet<string>;
   onToggleTajweedFamily?: (familyId: string) => void;
   tajweedColorOverrides?: Readonly<Record<string, string>>;
+  tajweedScheme?: TajweedSchemeId;
   isSegmentsEnabled?: boolean;
   disabledSegmentCategories?: ReadonlySet<string>;
   resolvedTheme?: ResolvedTheme;
@@ -179,6 +184,7 @@ export function MushafPageCanvas({
   disabledTajweedFamilies,
   onToggleTajweedFamily,
   tajweedColorOverrides,
+  tajweedScheme = "classic",
   isSegmentsEnabled = false,
   disabledSegmentCategories,
   resolvedTheme = "dark",
@@ -372,11 +378,17 @@ export function MushafPageCanvas({
 
     const applyPromise =
       activeMushafId === "hafs"
-        ? applyTajweedToPage(page, safePage, isDarkTheme, {
-            disabledFamilies: disabledTajweedFamilies,
-            colorOverrides: tajweedColorOverrides,
-            isSepiaTheme,
-          })
+        ? tajweedScheme === "dar-al-maarifa"
+          ? applyDarAlMaarifaTajweedToPage(page, safePage, isDarkTheme, {
+              disabledFamilies: disabledTajweedFamilies,
+              colorOverrides: tajweedColorOverrides,
+              isSepiaTheme,
+            })
+          : applyTajweedToPage(page, safePage, isDarkTheme, {
+              disabledFamilies: disabledTajweedFamilies,
+              colorOverrides: tajweedColorOverrides,
+              isSepiaTheme,
+            })
         : getQiraatRiwayahForMushaf(activeMushafId) !== null
           ? applyQiraatTajweedToPage(page, safePage, activeMushafId, isDarkTheme, {
               disabledFamilies: disabledTajweedFamilies,
@@ -433,7 +445,7 @@ export function MushafPageCanvas({
         tajweedSpansRef.current = new Map();
       }
     };
-  }, [status, safePage, activeMushafId, isTajweedEnabled, disabledTajweedFamilies, tajweedColorOverrides, isDarkTheme, isSepiaTheme]);
+  }, [status, safePage, activeMushafId, isTajweedEnabled, tajweedScheme, disabledTajweedFamilies, tajweedColorOverrides, isDarkTheme, isSepiaTheme]);
 
   // Ensure letter data is attached during audio playback even when Tajweed is off.
   useEffect(() => {
@@ -1379,15 +1391,34 @@ export function MushafPageCanvas({
         let targetWord = -1;
         let family: TajweedFamilyDef | null = null;
 
-        if (page.hasLetters() && tajweedSpansRef.current.size > 0) {
+        if (
+          page.hasLetters() &&
+          ((activeMushafId === "hafs" && tajweedScheme === "dar-al-maarifa") ||
+            tajweedSpansRef.current.size > 0)
+        ) {
           const letterHit = page.hitTestLetterView(x, y, { maxDistance: 6 });
           if (letterHit && letterHit.word >= 0 && letterHit.at >= 0) {
-            family = findTajweedFamilyAtLetter(
-              tajweedSpansRef.current,
-              letterHit.word,
-              letterHit.at,
-              activeMushafId,
-            );
+            if (activeMushafId === "hafs" && tajweedScheme === "dar-al-maarifa") {
+              const scheme = getLoadedDarAlMaarifaScheme();
+              const classIndex = scheme
+                ? page.tajweedClassAt(scheme, letterHit.word, letterHit.at)
+                : null;
+              const matched =
+                classIndex !== null
+                  ? findDarAlMaarifaFamilyByClassIndex(classIndex)
+                  : null;
+              family =
+                matched && !disabledTajweedFamilies?.has(matched.id)
+                  ? matched
+                  : null;
+            } else {
+              family = findTajweedFamilyAtLetter(
+                tajweedSpansRef.current,
+                letterHit.word,
+                letterHit.at,
+                activeMushafId,
+              );
+            }
             targetWord = letterHit.word;
           }
         } else if (
@@ -1468,6 +1499,8 @@ export function MushafPageCanvas({
     },
     [
       isTajweedEnabled,
+      tajweedScheme,
+      disabledTajweedFamilies,
       isSegmentsEnabled,
       tasmeeOverlay?.active,
       disabledSegmentCategories,
@@ -1773,6 +1806,7 @@ export function MushafPageCanvas({
           <TajweedPageLegend
             pageNumber={safePage}
             activeMushafId={activeMushafId}
+            tajweedScheme={tajweedScheme}
             disabledFamilies={disabledTajweedFamilies}
             onToggleFamily={onToggleTajweedFamily}
             isDarkTheme={isDarkTheme}
