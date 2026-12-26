@@ -360,6 +360,10 @@ export function filterPostTakeFlagsWithHafsRules(
   const exemptIds = resolveExemptConsonantIds(options.exemptLetters);
 
   return flags.filter((flag) => {
+    if (flag.kind === "gemination" || flag.ruleClass === "gemination") {
+      return false;
+    }
+
     const word = slice.words[flag.rangeWordIndex];
     if (!word) {
       return true;
@@ -376,6 +380,10 @@ export function filterPostTakeFlagsWithHafsRules(
 
     // Exempt tanween mansoob pause & madd arid at ayah end
     if (isAyahEndWord(slice, flag.rangeWordIndex)) {
+      if (flag.kind === "qalqalah" || flag.ruleClass === "qalqalah") {
+        return false;
+      }
+
       const expLen = word.tokenIds.length;
       const isTanweenMansoobEnd =
         expLen >= 2 &&
@@ -395,8 +403,7 @@ export function filterPostTakeFlagsWithHafsRules(
       if (
         !detectTajweed &&
         (flag.ruleClass === "short_to_long" ||
-          flag.ruleClass === "long_to_short" ||
-          flag.ruleClass === "qalqalah")
+          flag.ruleClass === "long_to_short")
       ) {
         return false;
       }

@@ -148,4 +148,10 @@ describe("experimental tajweed explanations", () => {
     assert.equal(out.comparisonLine, null);
     assert.equal(out.detailLine, "المقدار المقاس: ٤ حركات؛ المقبول: ٢");
   });
+
+  it("labels qalqalah as experimental with waqf tolerance", () => {
+    const out = formatTasmeeFlagExplanation({ ruleClass: "qalqalah" });
+    assert.match(out.detailLine, /تجريبية/);
+    assert.match(out.detailLine, /الوقف/);
+  });
 });

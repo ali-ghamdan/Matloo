@@ -164,4 +164,46 @@ describe("tasmee-hafs-rules", () => {
     const aligned = applyLispExemptionsToTokens([3, 31], [6, 31], new Set([6]));
     assert.deepEqual(aligned, [3, 31]);
   });
+
+  it("gates gemination and tolerates qalqalah at ayah-end waqf positions", () => {
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 2, startAyah: 2, endSurah: 2, endAyah: 2 },
+      ayahs: [{ surah: 2, ayah: 2 }],
+      units: [],
+      words: [
+        { wordKey: "2:2:1", surah: 2, ayah: 2, wordNumber: 1, rangeWordIndex: 0, unitStart: 0, unitEnd: 1, tokenIds: [3] },
+        { wordKey: "2:2:2", surah: 2, ayah: 2, wordNumber: 2, rangeWordIndex: 1, unitStart: 1, unitEnd: 2, tokenIds: [4] },
+      ],
+    };
+    const makeFlag = (
+      kind: "qalqalah" | "gemination",
+      rangeWordIndex: number,
+    ): CalibratedFlag => ({
+      kind,
+      wordKey: rangeWordIndex === 0 ? "2:2:1" : "2:2:2",
+      surah: 2,
+      ayah: 2,
+      wordNumber: rangeWordIndex + 1,
+      rangeWordIndex,
+      ruleClass: kind,
+      status: "unverified",
+      score: 0.2,
+      threshold: 0.4,
+      severity: "amber",
+      expectedUnits: [3],
+      predictedUnits: kind === "gemination" ? [3] : [],
+    });
+    const filtered = filterPostTakeFlagsWithHafsRules(
+      [
+        makeFlag("gemination", 0),
+        makeFlag("qalqalah", 0),
+        makeFlag("qalqalah", 1),
+      ],
+      slice,
+      { detectTajweed: true },
+    );
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].ruleClass, "qalqalah");
+    assert.equal(filtered[0].wordKey, "2:2:1");
+  });
 });

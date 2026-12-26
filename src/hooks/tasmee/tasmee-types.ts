@@ -163,13 +163,13 @@ const RULE_LABELS_AR: Readonly<Record<string, string>> = {
   vowel_ins: "زيادة حركة",
   qalqalah: "قلقلة ناقصة (تجريبي)",
   madd: "تفاوت في مقدار المد (تجريبي)",
-  gemination: "ملاحظة في الشدة (تجريبي)",
+  gemination: "ملاحظة في الشدة (غير مفعّلة)",
   word: "خطأ في الكلمة",
   pending: "تنبيه أثناء التلاوة",
   low_snr_uncertain: "صوت غير واضح — تأكد",
   skipped: "كلمة ساقطة سهواً",
-  tafkheem: "ملاحظة تفخيم/ترقيق (إرشادي)",
-  ghunna: "ملاحظة غنة (إرشادي)",
+  tafkheem: "ملاحظة تفخيم/ترقيق (تجريبي)",
+  ghunna: "ملاحظة غنة (تجريبي)",
 };
 
 export function getRuleLabelAr(ruleClass: string): string {

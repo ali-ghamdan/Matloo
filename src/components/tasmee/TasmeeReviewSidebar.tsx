@@ -1215,9 +1215,10 @@ export function TasmeeReviewSidebar({
                             >
                               {explanation.categoryLabelAr}
                             </span>
-                            {primaryFlag?.status === "unverified" && (
+                            {(primaryFlag?.status === "experimental" ||
+                              primaryFlag?.status === "unverified") && (
                               <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                غير موثّق بعد
+                                تجريبي
                               </span>
                             )}
                           </div>

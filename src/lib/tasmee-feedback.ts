@@ -1321,6 +1321,29 @@ export const ALL_SITE_ERROR_CLASSES: readonly SiteErrorClass[] = [
   "long_to_short",
 ];
 
+export const APP_TAJWEED_OPT_IN_CHECKS: readonly string[] = [
+  "qalqalah",
+  "madd",
+];
+
+export function resolveAppOptInChecks(options: {
+  readonly includeUnverifiedChecks?: boolean;
+  readonly detectTajweed?: boolean;
+}): string[] {
+  const checks = new Set<string>();
+  if (options.includeUnverifiedChecks) {
+    for (const cls of ALL_SITE_ERROR_CLASSES) {
+      checks.add(cls);
+    }
+  }
+  if (options.detectTajweed) {
+    for (const check of APP_TAJWEED_OPT_IN_CHECKS) {
+      checks.add(check);
+    }
+  }
+  return [...checks];
+}
+
 export interface CalibrationContextSummary {
   readonly hasCalibration: boolean;
   readonly hasValidatedSites: boolean;

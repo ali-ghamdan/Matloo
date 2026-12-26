@@ -15,6 +15,7 @@ import {
   toDoubleMatrix,
 } from "./tasmee-ctc.ts";
 import {
+  ALL_SITE_ERROR_CLASSES,
   ALL_TAJWEED_HEADS,
   CORE_TAJWEED_HEADS,
   TasmeeStreamTracker,
@@ -23,6 +24,7 @@ import {
   evaluateTakeWithCalibration,
   generateWindowAlternatives,
   inspectCalibrationContext,
+  resolveAppOptInChecks,
   resolveRequestedHeads,
 } from "./tasmee-feedback.ts";
 import type { WindowSnrSummary } from "./tasmee-vad.ts";
@@ -1321,4 +1323,24 @@ test("evaluateTakeWithCalibration never turns uncalibrated tafkheem/ghunna heads
     notOptedIn.flags.filter((f) => f.ruleClass === "ghunna").length,
     0,
   );
+});
+
+test("resolveAppOptInChecks excludes gemination and uncalibrated raw heads", () => {
+  const both = resolveAppOptInChecks({
+    includeUnverifiedChecks: true,
+    detectTajweed: true,
+  });
+  for (const cls of ALL_SITE_ERROR_CLASSES) {
+    assert.ok(both.includes(cls), `missing site class ${cls}`);
+  }
+  assert.ok(both.includes("qalqalah"));
+  assert.ok(both.includes("madd"));
+  assert.equal(both.includes("gemination"), false);
+  assert.equal(both.includes("tafkheem"), false);
+  assert.equal(both.includes("ghunna"), false);
+  assert.deepEqual(
+    resolveAppOptInChecks({ detectTajweed: true }),
+    ["qalqalah", "madd"],
+  );
+  assert.deepEqual(resolveAppOptInChecks({}), []);
 });

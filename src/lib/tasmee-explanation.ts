@@ -156,6 +156,9 @@ export function formatTasmeeFlagExplanation(
       probability !== undefined
         ? `مؤشر استمرار الشدة: ${toArabicNumbers(Math.round(probability * 100))}٪. قراءة تجريبية للمراجعة وليست حكماً قطعياً.`
         : input.predictedText ?? "مؤشر تجريبي على استمرار الشدة، ويحتاج إلى مراجعة.";
+  } else if (input.ruleClass === "qalqalah") {
+    detailLine =
+      "ملاحظة تجريبية على القلقلة، مع تسامح في مواضع الوقف؛ راجعها يدوياً.";
   } else if (category === "tashkeel") {
     detailLine = "تفاوت في الحركة أو مقدار المد.";
   } else if (category === "tajweed") {

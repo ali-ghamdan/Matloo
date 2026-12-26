@@ -30,9 +30,9 @@ import {
 import { isMicActivityStalled } from "@/lib/tasmee-mic-activity";
 import { isNativeSessionFailure } from "@/lib/tasmee-session-recovery";
 import {
-  ALL_SITE_ERROR_CLASSES,
   extractStreamPhonemes,
   inspectCalibrationContext,
+  resolveAppOptInChecks,
   resolveRequestedHeads,
   type LiveWordStatus,
   type TakeHeadDiagnostics,
@@ -673,13 +673,10 @@ export function useTasmeeSession(
 
         if (evalSlice && evalSlice.words.length > 0) {
           setProcessingStage("evaluating_tajweed");
-          const optInChecks: string[] = [];
-          if (config.includeUnverifiedChecks) {
-            optInChecks.push(...ALL_SITE_ERROR_CLASSES);
-          }
-          if (config.detectTajweed) {
-            optInChecks.push("qalqalah", "madd", "gemination", "tafkheem", "ghunna");
-          }
+          const optInChecks = resolveAppOptInChecks({
+            includeUnverifiedChecks: config.includeUnverifiedChecks,
+            detectTajweed: config.detectTajweed,
+          });
 
           const snrWindows = vadGateRef.current?.exportSnrWindows();
           const evaluation = await evaluateTakeOffThread(

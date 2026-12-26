@@ -298,14 +298,9 @@ export function TasmeeHudBar({
                             غير مؤكد — أعد المحاولة
                           </span>
                         )}
-                        {flag.status === "experimental" && (
+                        {(flag.status === "experimental" || flag.status === "unverified") && (
                           <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
                             تجريبي
-                          </span>
-                        )}
-                        {flag.status === "unverified" && (
-                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] text-amber-300">
-                            غير موثّق بعد
                           </span>
                         )}
                       </div>
