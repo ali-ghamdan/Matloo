@@ -140,6 +140,18 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
+  fun getExternalFilesDir(invoke: Invoke) {
+    val path = activity.applicationContext.getExternalFilesDir(null)?.absolutePath
+    val result = JSObject()
+    if (path != null) {
+      result.put("path", path)
+    } else {
+      result.put("path", JSONObject.NULL)
+    }
+    invoke.resolve(result)
+  }
+
+  @Command
   fun openModel(invoke: Invoke) {
     scope.launch {
       try {

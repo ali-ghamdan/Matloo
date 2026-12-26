@@ -13,6 +13,7 @@ mod media_controls;
 #[cfg(mobile)]
 #[path = "media_controls_mobile.rs"]
 mod media_controls;
+mod storage_paths;
 mod tajweed;
 
 use std::sync::{Arc, Mutex};
@@ -64,17 +65,13 @@ pub fn run() {
                     .body(b"Forbidden".to_vec())
                     .expect("static forbidden response");
             }
-            let app_data_dir = ctx
-                .app_handle()
-                .path()
-                .app_data_dir()
-                .unwrap_or_default();
+            let root_dir = storage_paths::storage_root(ctx.app_handle()).unwrap_or_default();
             let range = request
                 .headers()
                 .get("range")
                 .and_then(|value| value.to_str().ok());
             commands::audio::serve_local_audio_request(
-                &app_data_dir,
+                &root_dir,
                 request.method().as_str(),
                 request.uri().path(),
                 range,
@@ -96,11 +93,17 @@ pub fn run() {
                 )?;
             }
 
-            let app_data_dir = app.path().app_data_dir()?;
-            let db_path = app_data_dir.join("matloo.db");
-            let audio_cache_path = app_data_dir.join("audio_cache.db");
+            let storage_root = storage_paths::init_storage_root(app.handle())?;
+            storage_paths::migrate_legacy_storage(app.handle(), &storage_root);
+            let db_path = storage_root.join("matloo.db");
+            let audio_cache_path = storage_root.join("audio_cache.db");
 
             let conn = db::init_database(&db_path)?;
+            let _ = storage_paths::rewrite_legacy_session_audio_paths(
+                app.handle(),
+                &conn,
+                &storage_root.join("sessions"),
+            );
             let audio_conn = audio_cache::init_audio_cache_db(&audio_cache_path)?;
             app.manage(Mutex::new(conn));
             app.manage(audio_cache::AudioCacheDb::new(audio_conn));
@@ -109,7 +112,7 @@ pub fn run() {
             app.manage(audio_stream::AudioStreamState::default());
             app.manage(Arc::new(tajweed::NativeTajweedManager::new(
                 app.handle(),
-                app_data_dir.join("tajweedformer"),
+                storage_root.join("tajweedformer"),
             )));
 
             #[cfg(mobile)]
@@ -123,8 +126,7 @@ pub fn run() {
 
             #[cfg(desktop)]
             {
-                let webview_data_dir =
-                    app.path().config_dir()?.join("matloo").join("webview");
+                let webview_data_dir = storage_paths::webview_dir(app.handle())?;
                 std::fs::create_dir_all(&webview_data_dir)?;
 
                 if let Some(window_config) = app.config().app.windows.first() {

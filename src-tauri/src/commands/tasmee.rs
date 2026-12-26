@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use base64::Engine as _;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, State};
+use tauri::State;
 
 use crate::db::unix_timestamp_secs;
 use crate::error::AppError;
@@ -1198,12 +1198,7 @@ pub fn save_tasmee_audio(
         .decode(&audio_base64)
         .map_err(|e| AppError::Validation(format!("invalid base64 audio: {e}")))?;
 
-    let dir = app
-        .path()
-        .config_dir()
-        .map_err(|e| AppError::Validation(format!("cannot resolve config dir: {e}")))?
-        .join("matloo")
-        .join("sessions");
+    let dir = crate::storage_paths::sessions_dir(&app)?;
     fs::create_dir_all(&dir)?;
 
     let ext = audio_extension_for_mime(&mime_type);

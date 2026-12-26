@@ -5,7 +5,6 @@ use std::sync::Mutex;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::{FsExt, OpenOptions};
 use zip::write::SimpleFileOptions;
@@ -387,17 +386,8 @@ pub async fn export_backup_zip(
     }
 
     let resources_root = resources_root_dir(&app)?;
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?;
-    let recitations_root = app_data_dir.join("recitations");
-    let sessions_root = app
-        .path()
-        .config_dir()
-        .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?
-        .join("matloo")
-        .join("sessions");
+    let recitations_root = crate::storage_paths::recitations_dir(&app)?;
+    let sessions_root = crate::storage_paths::sessions_dir(&app)?;
 
     let zip_path = work_dir.join("backup.zip");
     let manifest = BackupManifest {
@@ -493,17 +483,8 @@ pub async fn restore_backup_zip(
 
         let changed_ts = unix_timestamp_secs();
         let resources_root = resources_root_dir(&app)?;
-        let app_data_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?;
-        let recitations_root = app_data_dir.join("recitations");
-        let sessions_root = app
-            .path()
-            .config_dir()
-            .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?
-            .join("matloo")
-            .join("sessions");
+        let recitations_root = crate::storage_paths::recitations_dir(&app)?;
+        let sessions_root = crate::storage_paths::sessions_dir(&app)?;
 
         {
             let mut conn = db.lock().map_err(|_| AppError::LockPoisoned)?;

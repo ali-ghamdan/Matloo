@@ -440,10 +440,7 @@ fn format_network_error(err: &reqwest::Error) -> String {
 }
 
 fn resolve_cache_path(app: &AppHandle) -> Result<PathBuf, AppError> {
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?;
+    let dir = crate::storage_paths::cache_dir(app)?;
     fs::create_dir_all(&dir)?;
     Ok(dir.join(STREAM_CACHE_FILENAME))
 }

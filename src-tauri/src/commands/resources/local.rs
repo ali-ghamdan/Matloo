@@ -1,13 +1,13 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use crate::commands::state::{DEFAULT_MUSHAF_ID, get_active_mushaf_impl, set_active_mushaf_impl};
 use crate::error::AppError;
@@ -16,11 +16,7 @@ use super::transfer::read_cached_manifest;
 use super::types::*;
 
 pub(crate) fn resources_root_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
-    let config_dir = app
-        .path()
-        .config_dir()
-        .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?;
-    Ok(config_dir.join("matloo").join("resources"))
+    crate::storage_paths::resources_dir(app)
 }
 
 pub(super) const ALLOWED_RESOURCE_TYPES: &[&str] = &["mushaf", "tafsir"];

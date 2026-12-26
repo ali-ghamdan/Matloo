@@ -1,8 +1,7 @@
 use std::fs;
-use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::error::AppError;
 
@@ -61,11 +60,7 @@ pub(crate) fn sanitize_recitation_dir(code: &str) -> Result<String, AppError> {
 }
 
 pub(super) fn recitations_root(app: &AppHandle) -> Result<PathBuf, AppError> {
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| AppError::Io(io::Error::other(e.to_string())))?;
-    Ok(app_data_dir.join("recitations"))
+    crate::storage_paths::recitations_dir(app)
 }
 
 pub(super) fn recitation_dir_under_root(
