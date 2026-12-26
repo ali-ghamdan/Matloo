@@ -11,6 +11,7 @@ import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type { ResolvedTheme } from "@/lib/display-settings";
+import type { TajweedSchemeId } from "@/lib/tajweed-settings";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import { getMobilePageMeta } from "@/lib/mobile-page-meta";
 import {
@@ -38,6 +39,7 @@ export interface MobileMushafViewProps {
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   silentPeek?: SilentPeekCanvasOverlay | null;
   tajweedColorOverrides?: Readonly<Record<string, string>>;
+  tajweedScheme?: TajweedSchemeId;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
@@ -83,6 +85,7 @@ export function MobileMushafView({
   tasmeeOverlay = null,
   silentPeek = null,
   tajweedColorOverrides,
+  tajweedScheme = "classic",
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -226,6 +229,7 @@ export function MobileMushafView({
           disabledTajweedFamilies={disabledTajweedFamilies}
           onToggleTajweedFamily={onToggleTajweedFamily}
           tajweedColorOverrides={tajweedColorOverrides}
+          tajweedScheme={tajweedScheme}
           isSegmentsEnabled={isSegmentsEnabled}
           disabledSegmentCategories={disabledSegmentCategories}
           resolvedTheme={resolvedTheme}

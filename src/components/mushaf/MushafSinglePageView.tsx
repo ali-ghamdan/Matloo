@@ -16,6 +16,7 @@ import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
 import type { BookmarkWithItems } from "@/lib/ipc";
 import type { ResolvedTheme } from "@/lib/display-settings";
+import type { TajweedSchemeId } from "@/lib/tajweed-settings";
 import {
   clampMushafPage,
   MUSHAF_MAX_PAGE,
@@ -47,6 +48,7 @@ export interface MushafSinglePageViewProps {
   tasmeeOverlay?: TasmeeCanvasOverlay | null;
   silentPeek?: SilentPeekCanvasOverlay | null;
   tajweedColorOverrides?: Readonly<Record<string, string>>;
+  tajweedScheme?: TajweedSchemeId;
   onInspectTasmeeFlag?: (wordKey: string) => void;
   audioOverlay?: AudioMushafHighlight | null;
   onPlaySingleAyah?: (ayah: SelectedAyah) => void;
@@ -97,6 +99,7 @@ export function MushafSinglePageView({
   tasmeeOverlay = null,
   silentPeek = null,
   tajweedColorOverrides,
+  tajweedScheme = "classic",
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -394,6 +397,7 @@ export function MushafSinglePageView({
               disabledTajweedFamilies={disabledTajweedFamilies}
               onToggleTajweedFamily={onToggleTajweedFamily}
               tajweedColorOverrides={tajweedColorOverrides}
+              tajweedScheme={tajweedScheme}
               isSegmentsEnabled={isSegmentsEnabled}
               disabledSegmentCategories={disabledSegmentCategories}
               tasmeeOverlay={tasmeeOverlay}

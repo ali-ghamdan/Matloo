@@ -5,7 +5,9 @@ import {
   DEFAULT_TAJWEED_SETTINGS,
   parseTajweedSettings,
   setColorOverride,
+  setTajweedScheme,
   TAJWEED_SETTINGS_STORAGE_KEY,
+  type TajweedSchemeId,
   type TajweedSettings,
 } from "@/lib/tajweed-settings";
 
@@ -71,11 +73,22 @@ export function useTajweedSettings() {
     });
   }, []);
 
+  const setScheme = useCallback((scheme: TajweedSchemeId) => {
+    setSettingsState((prev) => {
+      const next = setTajweedScheme(prev, scheme);
+      if (next !== prev) {
+        persistSettings(next);
+      }
+      return next;
+    });
+  }, []);
+
   return {
     settings,
     setSettings,
     setFamilyColor,
     resetFamilyColor,
     resetAllColors,
+    setScheme,
   };
 }

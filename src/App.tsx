@@ -1165,6 +1165,7 @@ function App() {
     onHighlightComplete: handleHighlightComplete,
     isTajweedEnabled: effectiveTajweedEnabled,
     tajweedColorOverrides: tajweedSettings.settings.colorOverrides,
+    tajweedScheme: tajweedSettings.settings.scheme ?? "classic",
     disabledTajweedFamilies,
     onToggleTajweedFamily: handleToggleTajweedFamily,
     isSegmentsEnabled,
@@ -1951,6 +1952,8 @@ function App() {
           onChangeFamilyColor={tajweedSettings.setFamilyColor}
           onResetFamilyColor={tajweedSettings.resetFamilyColor}
           onResetAllColors={tajweedSettings.resetAllColors}
+          tajweedScheme={tajweedSettings.settings.scheme ?? "classic"}
+          onChangeTajweedScheme={tajweedSettings.setScheme}
         />
 
         {playingAyahLocation &&
