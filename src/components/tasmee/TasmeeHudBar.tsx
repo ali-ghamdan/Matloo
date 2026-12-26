@@ -400,8 +400,9 @@ export function TasmeeHudBar({
               className="min-w-0 flex-1 truncate whitespace-nowrap text-start font-medium text-foreground"
             >
               {isDetectingAyah ? (
-                <span className="text-[0.8125rem] font-normal text-muted-foreground">
-                  جارٍ الاستماع لتحديد الآية التي بدأت بها...
+                <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-normal text-muted-foreground">
+                  <Loader2Icon className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                  <span>جارٍ الاستماع لتحديد الآية التي بدأت بها...</span>
                 </span>
               ) : heardText.length > 0 ? (
                 <span>{heardText}</span>
