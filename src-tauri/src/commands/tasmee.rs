@@ -602,8 +602,32 @@ fn recompute_weak_spot_for_word(
     match summary {
         Some(agg) if agg.mistakes > 0 || agg.peeks > 0 =>
         {
+            let existing_clean_streak: i64 = conn
+                .query_row(
+                    "SELECT clean_streak FROM weak_spots WHERE word_key = ?1",
+                    [word_key],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            let effective_clean_streak = if agg.mistakes >= 2 {
+                0
+            } else {
+                existing_clean_streak
+            };
+            let interval_sec = if agg.mistakes >= 2 || effective_clean_streak <= 0 {
+                86_400
+            } else if effective_clean_streak == 1 {
+                2 * 86_400
+            } else if effective_clean_streak == 2 {
+                4 * 86_400
+            } else if effective_clean_streak == 3 {
+                7 * 86_400
+            } else {
+                14 * 86_400
+            };
             let mastery_state = if agg.mistakes >= 2 { "weak" } else { "improving" };
-            let next_review_at = now + 86_400;
+            let next_review_at = now + interval_sec;
 
             conn.execute(
                 "INSERT INTO weak_spots (

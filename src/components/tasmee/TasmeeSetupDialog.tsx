@@ -25,6 +25,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { JUZ_LIST, SURAHS } from "@/data/quran-metadata";
+import { partitionDueAyahs } from "@/lib/tasmee-review-schedule";
 import type { ModelStatus, TasmeeStartConfig } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
 import type {
@@ -160,6 +161,15 @@ export function TasmeeSetupDialog({
 
   const startSurahMeta = SURAHS[startSurah - 1] ?? SURAHS[0];
   const endSurahMeta = SURAHS[endSurah - 1] ?? startSurahMeta;
+
+  const dueSchedule = useMemo(
+    () => partitionDueAyahs(weakSpots),
+    [weakSpots],
+  );
+  const overdueAyahKeys = useMemo(
+    () => new Set(dueSchedule.overdue.map((g) => g.ayahKey)),
+    [dueSchedule],
+  );
 
   const sortedWeakSpots = useMemo(
     () =>
@@ -724,26 +734,38 @@ export function TasmeeSetupDialog({
                             لا توجد مواضع أخطاء مسجلة للمراجعة بعد.
                           </p>
                         ) : (
-                          <select
-                            aria-label="اختر موضع خطأ سابق للمراجعة"
-                            value={selectedWeakIndex}
-                            onChange={(e) =>
-                              setSelectedWeakIndex(Number(e.target.value))
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground"
-                          >
-                            {sortedWeakSpots.map((spot, idx) => {
-                              const surahName =
-                                SURAHS[spot.surah - 1]?.nameAr ??
-                                `سورة ${toArabicNumbers(spot.surah)}`;
-                              return (
-                                <option key={spot.wordKey} value={idx}>
-                                  {surahName} — آية {toArabicNumbers(spot.ayah)}{" "}
-                                  (أخطاء: {toArabicNumbers(spot.mistakeCount)})
-                                </option>
-                              );
-                            })}
-                          </select>
+                          <>
+                            {dueSchedule.totalOverdueAyahs > 0 && (
+                              <p className="text-[0.75rem] font-medium text-amber-400">
+                                آيات مستحقة للمراجعة:{" "}
+                                {toArabicNumbers(dueSchedule.totalOverdueAyahs)}
+                              </p>
+                            )}
+                            <select
+                              aria-label="اختر موضع خطأ سابق للمراجعة"
+                              value={selectedWeakIndex}
+                              onChange={(e) =>
+                                setSelectedWeakIndex(Number(e.target.value))
+                              }
+                              className="h-9 w-full rounded-md border border-input bg-background px-2 text-[0.8125rem] text-foreground"
+                            >
+                              {sortedWeakSpots.map((spot, idx) => {
+                                const surahName =
+                                  SURAHS[spot.surah - 1]?.nameAr ??
+                                  `سورة ${toArabicNumbers(spot.surah)}`;
+                                const isDue = overdueAyahKeys.has(
+                                  `${spot.surah}:${spot.ayah}`,
+                                );
+                                return (
+                                  <option key={spot.wordKey} value={idx}>
+                                    {surahName} — آية {toArabicNumbers(spot.ayah)}{" "}
+                                    (أخطاء: {toArabicNumbers(spot.mistakeCount)})
+                                    {isDue ? " · مستحق للمراجعة" : ""}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </>
                         )}
                       </div>
                     )}
