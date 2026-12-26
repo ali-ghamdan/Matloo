@@ -1,0 +1,103 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RESOURCE_PREFERENCES_STORAGE_KEY } from "@/lib/resource-preferences";
+import { ResourcesDialog } from "./ResourcesDialog";
+
+const mockResources = vi.hoisted(() => [
+  {
+    id: "hafs",
+    type: "mushaf",
+    name: "مصحف حفص",
+    description: "",
+    version: 1,
+    installedVersion: 1,
+    upgradeNote: null,
+    metadata: null,
+    totalSize: 2048,
+    bytesOnDisk: 2048,
+    status: "verified" as const,
+    hasTajweedSidecars: false,
+    files: [],
+  },
+  {
+    id: "muyassar",
+    type: "tafsir",
+    name: "التفسير الميسر",
+    description: "تفسير موجز",
+    version: 1,
+    installedVersion: 1,
+    upgradeNote: null,
+    metadata: null,
+    totalSize: 1024,
+    bytesOnDisk: 1024,
+    status: "verified" as const,
+    hasTajweedSidecars: false,
+    files: [],
+  },
+]);
+
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => true,
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+
+vi.mock("@/lib/ipc", () => ({
+  fetchResourcesManifest: vi.fn().mockResolvedValue(mockResources),
+  inspectLocalResources: vi.fn().mockResolvedValue(mockResources),
+  downloadResource: vi.fn(),
+  pauseResourceDownload: vi.fn(),
+  cancelResourceDownload: vi.fn(),
+  deleteResource: vi.fn(),
+}));
+
+describe("ResourcesDialog storage summary & Wi-Fi preference", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("renders storage summary total and persists Wi-Fi-only toggle", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ResourcesDialog
+        open
+        initialTab="tafsir"
+        activeMushafId="hafs"
+        tasmeeModelStatus="ready"
+        tasmeeDownloadProgress={null}
+        tasmeeStorage={{
+          models: [{ version: "4", build: "1", bytes: 1024 }],
+          sharingQueueBytes: 0,
+          hasCachedModel: true,
+          totalModelBytes: 1024,
+        }}
+        onOpenChange={vi.fn()}
+        onActivateMushaf={vi.fn()}
+        onDownloadTasmeeModel={vi.fn()}
+        onRemoveTasmeeModel={vi.fn()}
+        onCheckTasmeeModel={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText(/المساحة المستخدمة:/)).toHaveTextContent(
+      "٤.٠ ك.ب",
+    );
+    expect(screen.getByText(/المصاحف:/)).toHaveTextContent("٢.٠ ك.ب");
+    expect(screen.getByText(/التفسير:/)).toHaveTextContent("١.٠ ك.ب");
+    expect(screen.getByText(/التسميع:/)).toHaveTextContent("١.٠ ك.ب");
+
+    const toggle = screen.getByRole("switch", {
+      name: "التنزيل عبر Wi-Fi فقط",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(localStorage.getItem(RESOURCE_PREFERENCES_STORAGE_KEY)).toBe(
+      JSON.stringify({ wifiOnlyDownloads: true }),
+    );
+  });
+});

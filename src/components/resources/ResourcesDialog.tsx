@@ -6,6 +6,7 @@ import {
   BookOpenIcon,
   CheckCircle2Icon,
   CloudOffIcon,
+  HardDriveIcon,
   HeadphonesIcon,
   LibraryBigIcon,
   Loader2Icon,
@@ -15,6 +16,7 @@ import {
   RefreshCwIcon,
   SearchIcon,
   Trash2Icon,
+  WifiIcon,
   XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -51,6 +53,11 @@ import {
   type ResourceDownloadProgress,
   type ResourceStatusDto,
 } from "@/lib/ipc";
+import {
+  computeResourceStorageSummary,
+  loadResourcePreferences,
+  saveResourcePreferences,
+} from "@/lib/resource-preferences";
 import type {
   TajweedDownloadProgress,
   TajweedStorageSummary,
@@ -138,6 +145,9 @@ export function ResourcesDialog({
   >({});
   const [pausedKeys, setPausedKeys] = useState<Record<string, boolean>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [wifiOnlyDownloads, setWifiOnlyDownloads] = useState<boolean>(
+    () => loadResourcePreferences().wifiOnlyDownloads,
+  );
   const wasOpenRef = useRef(false);
   const hasLoadedRemoteRef = useRef(false);
   const isOfflineRef = useRef(false);
@@ -305,6 +315,23 @@ export function ResourcesDialog({
 
     return { mushaf, tafsir, recitations };
   }, [resources, searchQuery, tafsirFilter]);
+
+  const storageSummary = useMemo(
+    () =>
+      computeResourceStorageSummary(
+        resources,
+        tasmeeStorage?.totalModelBytes ?? 0,
+      ),
+    [resources, tasmeeStorage?.totalModelBytes],
+  );
+
+  const handleToggleWifiOnly = useCallback(() => {
+    setWifiOnlyDownloads((prev) => {
+      const next = !prev;
+      saveResourcePreferences({ wifiOnlyDownloads: next });
+      return next;
+    });
+  }, []);
 
   const handleDownload = useCallback(
     async (dto: ResourceStatusDto) => {
@@ -733,6 +760,66 @@ export function ResourcesDialog({
             {errorMessage}
           </div>
         )}
+
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card/60 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.75rem] text-muted-foreground">
+            <span className="flex items-center gap-1.5 font-medium text-foreground tabular-nums">
+              <HardDriveIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              المساحة المستخدمة: {formatBytesAr(storageSummary.totalBytes)}
+            </span>
+            {storageSummary.mushafBytes > 0 && (
+              <span className="tabular-nums">
+                المصاحف: {formatBytesAr(storageSummary.mushafBytes)}
+              </span>
+            )}
+            {storageSummary.tafsirBytes > 0 && (
+              <span className="tabular-nums">
+                التفسير: {formatBytesAr(storageSummary.tafsirBytes)}
+              </span>
+            )}
+            {storageSummary.tasmeeBytes > 0 && (
+              <span className="tabular-nums">
+                التسميع: {formatBytesAr(storageSummary.tasmeeBytes)}
+              </span>
+            )}
+            {storageSummary.recitationsBytes > 0 && (
+              <span className="tabular-nums">
+                التلاوات: {formatBytesAr(storageSummary.recitationsBytes)}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex flex-col text-start">
+              <span className="flex items-center gap-1 text-[0.75rem] font-medium text-foreground">
+                <WifiIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                التنزيل عبر Wi-Fi فقط
+              </span>
+              <span className="text-[0.6875rem] text-muted-foreground">
+                تفضيل محفوظ محلياً على هذا الجهاز
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={wifiOnlyDownloads}
+              aria-label="التنزيل عبر Wi-Fi فقط"
+              onClick={handleToggleWifiOnly}
+              className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8 sm:min-w-10"
+            >
+              <span
+                className={`inline-flex h-5 w-9 items-center rounded-full border border-transparent p-0.5 transition-colors ${
+                  wifiOnlyDownloads ? "bg-primary" : "bg-secondary"
+                }`}
+              >
+                <span
+                  className={`block size-4 rounded-full bg-background shadow-sm transition-transform ${
+                    wifiOnlyDownloads ? "-translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+        </div>
 
         <Tabs
           value={activeTab}
