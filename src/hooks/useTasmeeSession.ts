@@ -75,6 +75,10 @@ import {
   type DefensiveTrackerSnapshot,
 } from "@/lib/tasmee-defensive-tracker";
 import {
+  filterFreeRecitationOpening,
+  sliceSettledPhonemes,
+} from "@/lib/tasmee-opening-filter";
+import {
   filterPostTakeFlagsWithHafsRules,
 } from "@/lib/tasmee-hafs-rules";
 import {
@@ -503,20 +507,39 @@ export function useTasmeeSession(
             if (heardLine.length > 0) {
               setHeardText(heardLine);
             }
-            const match = matchUniqueStartingAyah(
+            const opening = filterFreeRecitationOpening(
               settled.phonemes,
-              settled.hasBoundaryAfter,
               chunk.decoded.isFinal,
               ayahPrefixesRef.current,
-              {
-                sensitivity: config.sensitivity,
-                detectTajweed: config.detectTajweed,
-                exemptLetters: config.exemptLetters ?? [],
-              },
             );
+            if (opening.status === "wait") {
+              continue;
+            }
+            let match: ReturnType<typeof matchUniqueStartingAyah>;
+            if (opening.status === "lock_fatihah") {
+              match = { status: "unique", surah: 1, ayah: 1 };
+            } else {
+              const filtered = sliceSettledPhonemes(
+                settled.phonemes,
+                settled.hasBoundaryAfter,
+                opening.skipOffset,
+              );
+              match = matchUniqueStartingAyah(
+                filtered.phonemes,
+                filtered.hasBoundaryAfter,
+                chunk.decoded.isFinal,
+                ayahPrefixesRef.current,
+                {
+                  sensitivity: config.sensitivity,
+                  detectTajweed: config.detectTajweed,
+                  exemptLetters: config.exemptLetters ?? [],
+                },
+              );
+            }
             if (match.status !== "unique" || !model.reference) {
               continue;
             }
+            const lockedSkipOffset = opening.skipOffset;
             const initialSlice = await loadTasmeeReferenceSlice(
               model.reference,
               buildRollingRangeFromAyah(match.surah, match.ayah, 40),
@@ -558,6 +581,18 @@ export function useTasmeeSession(
               wordNumber: 1,
             });
             setHeardText("");
+            if (lockedSkipOffset > 0 && chunk.decoded.tokens.length > 0) {
+              const trimmedChunk = {
+                ...chunk,
+                decoded: {
+                  ...chunk.decoded,
+                  tokens: chunk.decoded.tokens.slice(lockedSkipOffset),
+                },
+              };
+              const snapAfterLock = tracker.pushChunk(trimmedChunk);
+              applyDefensiveSnapshot(snapAfterLock);
+              continue;
+            }
           }
 
           const snap = tracker.pushChunk(chunk);

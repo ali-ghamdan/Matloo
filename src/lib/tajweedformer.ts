@@ -164,6 +164,11 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
 
 function decodeBase64ToFloat32Array(b64: string): Float32Array {
   const bytes = decodeBase64ToBytes(b64);
+  if (bytes.byteLength % 4 !== 0) {
+    throw new Error(
+      `Invalid Float32 base64 payload length: ${bytes.byteLength} bytes`,
+    );
+  }
   return new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
 }
 
@@ -188,10 +193,10 @@ export async function prefetchTajweedModel(
       await nativeTajweedPrefetch();
       const summary = await getTajweedStorage();
       return {
-        version: summary.models[0]?.version ?? "4.1.2",
-        build: summary.models[0]?.build ?? "",
-        bytes: summary.totalModelBytes,
-      } as unknown as TajweedPrefetchResult;
+        bytesDone: summary.totalModelBytes,
+        bytesTotal: summary.totalModelBytes,
+        complete: summary.hasCachedModel,
+      };
     } finally {
       unlisten?.();
     }

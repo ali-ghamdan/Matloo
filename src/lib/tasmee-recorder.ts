@@ -41,9 +41,9 @@ export class TasmeeVoiceRecorder {
         options.stream ??
         (await navigator.mediaDevices.getUserMedia({
           audio: {
-            echoCancellation: constraints.echoCancellation ?? true,
-            noiseSuppression: constraints.noiseSuppression ?? true,
-            autoGainControl: constraints.autoGainControl ?? true,
+            echoCancellation: constraints.echoCancellation ?? false,
+            noiseSuppression: constraints.noiseSuppression ?? false,
+            autoGainControl: constraints.autoGainControl ?? false,
           },
         }));
       const supportedMime = PREFERRED_MIME_TYPES.find((mime) =>

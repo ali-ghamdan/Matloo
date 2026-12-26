@@ -218,7 +218,9 @@ export async function loadTasmeeReferenceSlice(
   for (const { surah, ayah } of ayahs) {
     const [payload, tajweedWords] = await Promise.all([
       reference.units(surah, ayah),
-      reference.words(surah, ayah),
+      typeof reference.words === "function"
+        ? reference.words(surah, ayah)
+        : Promise.resolve([] as TajweedReferenceWord[]),
     ]);
     const { units, words } = buildAyahReferenceEntries(
       surah,
