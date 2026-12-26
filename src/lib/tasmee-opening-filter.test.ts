@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filterFreeRecitationOpening, sliceSettledPhonemes } from "./tasmee-opening-filter.ts";
-import type { AyahStartPrefix } from "./tasmee-reference.ts";
+import type { TajweedChunk } from "@quran-lab/tajweedformer";
+import { extractStreamPhonemes } from "./tasmee-feedback.ts";
+import {
+  filterFreeRecitationOpening,
+  sliceChunkByPhonemeOffset,
+  sliceSettledPhonemes,
+} from "./tasmee-opening-filter.ts";
+import {
+  TOKEN_BLANK,
+  TOKEN_WORD_BAR,
+  type AyahStartPrefix,
+} from "./tasmee-reference.ts";
 
 const ISTIADHAH = [2, 31, 19, 35, 10, 32, 3, 33, 24, 27, 33, 25, 33, 26, 31, 14, 29, 17, 34, 26, 33, 11, 31, 6, 36, 25];
 const BASMALAH = [3, 33, 13, 25, 33, 24, 27, 33, 11, 31, 7, 25, 34, 26, 33, 11, 31, 7, 36, 25];
@@ -55,6 +65,68 @@ test("locks Al-Fatihah 1:1 when basmalah is followed by الحمد", () => {
   assert.equal(res.status, "lock_fatihah");
   assert.equal(res.surah, 1);
   assert.equal(res.ayah, 1);
+  assert.equal(res.skipOffset, ISTIADHAH.length);
+});
+
+test("waits on partial streaming opening chunks", () => {
+  const res = filterFreeRecitationOpening(
+    ISTIADHAH.slice(0, 12),
+    false,
+    MOCK_PREFIXES,
+  );
+  assert.equal(res.status, "wait");
+});
+
+test("sliceChunkByPhonemeOffset skips phonemes and adjusts settled boundary", () => {
+  const makeToken = (id: number, t: number) => ({
+    id,
+    name: "tok",
+    firstMs: t,
+    peakMs: t,
+    lastMs: t + 10,
+    confidence: 1,
+  });
+  const chunk = {
+    index: 0,
+    startMs: 0,
+    endMs: 100,
+    firstFrame: 0,
+    speech: true,
+    backend: { kind: "cpu", name: "test", stage: "test", reason: "test" },
+    heads: {
+      names: [],
+      get: () => null,
+      greedy: () => [],
+      decoded: () => null,
+    },
+    decoded: {
+      text: "",
+      settled: 5,
+      isFinal: false,
+      tokens: [
+        makeToken(TOKEN_BLANK, 0),
+        makeToken(3, 10),
+        makeToken(33, 20),
+        makeToken(TOKEN_WORD_BAR, 30),
+        makeToken(22, 40),
+        makeToken(34, 50),
+      ],
+      words: [],
+      frames: [],
+    },
+  } as unknown as TajweedChunk;
+
+  const sliced = sliceChunkByPhonemeOffset(chunk, 2);
+  assert.deepEqual(
+    sliced.decoded.tokens.map((t) => t.id),
+    [TOKEN_BLANK, TOKEN_WORD_BAR, 22, 34],
+  );
+  assert.equal(sliced.decoded.settled, 3);
+  assert.equal(sliced.decoded.words.length, 0);
+  const extracted = extractStreamPhonemes(sliced);
+  assert.deepEqual(extracted.settled.phonemes, [22]);
+  assert.deepEqual(extracted.tentative.phonemes, [34]);
+  assert.equal(sliceChunkByPhonemeOffset(chunk, 0), chunk);
 });
 
 test("passes through immediately when no opening formula is present", () => {

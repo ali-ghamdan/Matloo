@@ -1,7 +1,10 @@
+import type { TajweedChunk } from "@quran-lab/tajweedformer";
 import { consonantSimilarity } from "./tasmee-feedback.ts";
 import {
+  TOKEN_BLANK,
   TOKEN_CONSONANT_MAX,
   TOKEN_CONSONANT_MIN,
+  TOKEN_WORD_BAR,
   type AyahStartPrefix,
 } from "./tasmee-reference.ts";
 
@@ -181,7 +184,7 @@ export type OpeningFilterResult =
       readonly status: "lock_fatihah";
       readonly surah: 1;
       readonly ayah: 1;
-      readonly skipOffset: 0;
+      readonly skipOffset: number;
     };
 
 /**
@@ -228,7 +231,7 @@ export function filterFreeRecitationOpening(
       return { status: "wait", skipOffset };
     }
     if (alHamd === "yes") {
-      return { status: "lock_fatihah", surah: 1, ayah: 1, skipOffset: 0 };
+      return { status: "lock_fatihah", surah: 1, ayah: 1, skipOffset };
     }
     // Basmalah was an opener before another surah: skip it cleanly
     skipOffset += bas.consumedTokens;
@@ -255,5 +258,74 @@ export function sliceSettledPhonemes(
   return {
     phonemes: phonemes.slice(skipOffset),
     hasBoundaryAfter: hasBoundaryAfter.slice(skipOffset),
+  };
+}
+
+/**
+ * Returns a copy of `chunk` with the first `skipOffset` non-blank,
+ * non-word-bar tokens removed from `decoded.tokens`. `decoded.settled`
+ * is adjusted for the removed settled tokens and `decoded.words` is
+ * cleared so `extractStreamPhonemes` cannot fall back to unsliced tokens.
+ */
+export function sliceChunkByPhonemeOffset(
+  chunk: TajweedChunk,
+  skipOffset: number,
+): TajweedChunk {
+  if (skipOffset <= 0) {
+    return chunk;
+  }
+
+  const decoded = chunk.decoded;
+  const isFinal = decoded.isFinal;
+  const settledCount = isFinal
+    ? decoded.tokens.length
+    : Math.max(0, Math.min(decoded.settled, decoded.tokens.length));
+
+  if (decoded.tokens.length === 0) {
+    let remaining = skipOffset;
+    const words = decoded.words
+      .map((word) => {
+        const tokens = word.tokens.filter((token) => {
+          const isPhoneme =
+            token.id !== TOKEN_BLANK && token.id !== TOKEN_WORD_BAR;
+          if (isPhoneme && remaining > 0) {
+            remaining -= 1;
+            return false;
+          }
+          return true;
+        });
+        return { ...word, tokens };
+      })
+      .filter((word) => word.tokens.length > 0);
+    return { ...chunk, decoded: { ...decoded, words } };
+  }
+
+  let remaining = skipOffset;
+  let removedFromSettled = 0;
+  const tokens: TajweedChunk["decoded"]["tokens"] = [];
+  for (let i = 0; i < decoded.tokens.length; i += 1) {
+    const token = decoded.tokens[i];
+    const isPhoneme =
+      token.id !== TOKEN_BLANK && token.id !== TOKEN_WORD_BAR;
+    if (isPhoneme && remaining > 0) {
+      remaining -= 1;
+      if (i < settledCount) {
+        removedFromSettled += 1;
+      }
+      continue;
+    }
+    tokens.push(token);
+  }
+
+  return {
+    ...chunk,
+    decoded: {
+      ...decoded,
+      tokens,
+      words: [],
+      settled: isFinal
+        ? tokens.length
+        : Math.max(0, settledCount - removedFromSettled),
+    },
   };
 }

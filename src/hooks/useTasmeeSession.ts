@@ -76,6 +76,7 @@ import {
 } from "@/lib/tasmee-defensive-tracker";
 import {
   filterFreeRecitationOpening,
+  sliceChunkByPhonemeOffset,
   sliceSettledPhonemes,
 } from "@/lib/tasmee-opening-filter";
 import {
@@ -366,6 +367,7 @@ export function useTasmeeSession(
             ? Date.now() - sessionStartedAtRef.current
             : 0,
         );
+        let openingSkipOffset = 0;
         lastAudioActivityAtRef.current = Date.now();
 
         const requestedHeads = [...resolveRequestedHeads(config.detectTajweed)];
@@ -590,21 +592,14 @@ export function useTasmeeSession(
               wordNumber: 1,
             });
             setHeardText("");
-            if (lockedSkipOffset > 0 && chunk.decoded.tokens.length > 0) {
-              const trimmedChunk = {
-                ...chunk,
-                decoded: {
-                  ...chunk.decoded,
-                  tokens: chunk.decoded.tokens.slice(lockedSkipOffset),
-                },
-              };
-              const snapAfterLock = tracker.pushChunk(trimmedChunk);
-              applyDefensiveSnapshot(snapAfterLock);
-              continue;
-            }
+            openingSkipOffset = lockedSkipOffset;
           }
 
-          const snap = tracker.pushChunk(chunk);
+          const trackedChunk =
+            openingSkipOffset > 0
+              ? sliceChunkByPhonemeOffset(chunk, openingSkipOffset)
+              : chunk;
+          const snap = tracker.pushChunk(trackedChunk);
           applyDefensiveSnapshot(snap);
 
           if (

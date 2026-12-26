@@ -772,7 +772,7 @@ export class TasmeeDefensiveTracker {
     if (opening.status === "wait") {
       return "wait";
     }
-    if (opening.status === "ready" && opening.skipOffset > 0) {
+    if (opening.skipOffset > 0) {
       this.consumedHeardCount += opening.skipOffset;
       tail = tail.slice(opening.skipOffset);
       if (tail.length === 0) {

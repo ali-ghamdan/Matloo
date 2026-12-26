@@ -951,4 +951,31 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.wordStatuses["1:1:5"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
   });
+
+  it("freeRecitation skips isti'adhah and locks Al-Fatihah from its basmalah opening", () => {
+    const words: ReferenceWord[] = [
+      { wordKey: "1:1:1", surah: 1, ayah: 1, wordNumber: 1, rangeWordIndex: 0, unitStart: 0, unitEnd: 3, tokenIds: [3, 13, 25] },
+      { wordKey: "1:1:2", surah: 1, ayah: 1, wordNumber: 2, rangeWordIndex: 1, unitStart: 3, unitEnd: 5, tokenIds: [24, 27] },
+      { wordKey: "1:1:3", surah: 1, ayah: 1, wordNumber: 3, rangeWordIndex: 2, unitStart: 5, unitEnd: 9, tokenIds: [11, 7, 25, 26] },
+      { wordKey: "1:1:4", surah: 1, ayah: 1, wordNumber: 4, rangeWordIndex: 3, unitStart: 9, unitEnd: 13, tokenIds: [11, 7, 29, 25] },
+      { wordKey: "1:2:1", surah: 1, ayah: 2, wordNumber: 1, rangeWordIndex: 4, unitStart: 13, unitEnd: 17, tokenIds: [24, 7, 25, 9] },
+    ];
+    const slice: TasmeeReferenceSlice = {
+      range: { startSurah: 1, startAyah: 1, endSurah: 1, endAyah: 2 },
+      ayahs: [{ surah: 1, ayah: 1 }, { surah: 1, ayah: 2 }],
+      units: [],
+      words,
+    };
+    const ISTIADHAH = [2, 31, 19, 35, 10, 32, 3, 33, 24, 27, 33, 25, 33, 26, 31, 14, 29, 17, 34, 26, 33, 11, 31, 6, 36, 25];
+    const BASMALAH = [3, 33, 13, 25, 33, 24, 27, 33, 11, 31, 7, 25, 34, 26, 33, 11, 31, 7, 36, 25];
+    const AL_HAMD = [24, 7, 31, 25, 9, 32, 24, 33, 24, 27, 33];
+    const tracker = new TasmeeDefensiveTracker(slice, { freeRecitation: true });
+    const snap = tracker.pushChunk(
+      mkChunk([...ISTIADHAH, ...BASMALAH, ...AL_HAMD], true),
+    );
+    assert.equal(snap.cursorWordIndex, 4);
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
+    assert.equal(snap.wordStatuses["1:1:3"], "located");
+    assert.equal(snap.accuracy.errorCount, 0);
+  });
 });
