@@ -9,6 +9,7 @@ import {
   type TasmeeEventType,
 } from "@/lib/ipc";
 import {
+  buildWordCutWindow,
   evaluateTakeWithCalibration,
   type CalibratedFlag,
   type EvaluateTakeOptions,
@@ -163,6 +164,9 @@ export function buildTasmeeFlagItem(
     siteConsonantOffset: flag.siteConsonantOffset,
     startMs: flag.startMs,
     endMs: flag.endMs,
+    ...(flag.startMs !== undefined && flag.endMs !== undefined
+      ? buildWordCutWindow(flag.startMs, flag.endMs)
+      : {}),
     isUncertain: extras?.isUncertain,
     snrDb: extras?.snrDb ?? undefined,
   };
@@ -238,6 +242,8 @@ export function buildSummaryAyahs(
       fullStatus,
       startMs: timing?.startMs,
       endMs: timing?.endMs,
+      cutStartMs: timing?.cutStartMs,
+      cutEndMs: timing?.cutEndMs,
       ...(phonemes && phonemes.length > 0
         ? { phonemes: phonemes.map((s) => ({ tokenId: s.tokenId, startMs: s.startMs, endMs: s.endMs })) }
         : {}),

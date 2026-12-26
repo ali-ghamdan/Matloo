@@ -214,6 +214,29 @@ export interface WordTimingSpan {
   readonly cutEndMs?: number;
 }
 
+export const WORD_REPLAY_CUT_BEFORE_MS = 120;
+export const WORD_REPLAY_CUT_AFTER_MS = 220;
+
+export interface WordCutWindow {
+  readonly cutStartMs: number;
+  readonly cutEndMs: number;
+}
+
+export function buildWordCutWindow(
+  startMs: number,
+  endMs: number,
+  maxMs?: number,
+): WordCutWindow {
+  const normalizedStart = Math.min(startMs, endMs);
+  const normalizedEnd = Math.max(startMs, endMs);
+  const cutStartMs = Math.max(0, normalizedStart - WORD_REPLAY_CUT_BEFORE_MS);
+  let cutEndMs = normalizedEnd + WORD_REPLAY_CUT_AFTER_MS;
+  if (maxMs !== undefined && Number.isFinite(maxMs)) {
+    cutEndMs = Math.max(cutStartMs, Math.min(cutEndMs, maxMs));
+  }
+  return { cutStartMs, cutEndMs };
+}
+
 export interface LiveRecitationEvent {
   readonly seq: number;
   readonly kind: "position_matched" | "alignment_wait" | "position_advanced" | "lookahead_skip" | "backtrack_resync" | "peek";
@@ -1551,9 +1574,12 @@ export class TasmeeStreamTracker {
     if (!first || !last) {
       return undefined;
     }
+    const startMs = this.takeTimeOffsetMs + first.firstMs;
+    const endMs = this.takeTimeOffsetMs + last.lastMs;
     const span: WordTimingSpan = {
-      startMs: this.takeTimeOffsetMs + first.firstMs,
-      endMs: this.takeTimeOffsetMs + last.lastMs,
+      startMs,
+      endMs,
+      ...buildWordCutWindow(startMs, endMs),
     };
     this.wordTimings[wordKey] = span;
     return span;

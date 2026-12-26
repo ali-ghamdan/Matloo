@@ -1,6 +1,7 @@
 import type { TajweedChunk } from "@quran-lab/tajweedformer";
 import { filterFreeRecitationOpening } from "./tasmee-opening-filter.ts";
 import {
+  buildWordCutWindow,
   extractStreamPhonemes,
   tokenSimilarity,
   type ActivePhonemePosition,
@@ -1529,8 +1530,7 @@ export class TasmeeDefensiveTracker {
     const span: WordTimingSpan = {
       startMs,
       endMs,
-      cutStartMs: Math.max(0, startMs - 120),
-      cutEndMs: endMs + 220,
+      ...buildWordCutWindow(startMs, endMs),
     };
     this.wordTimings[wordKey] = span;
     return span;

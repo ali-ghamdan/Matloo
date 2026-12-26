@@ -18,6 +18,7 @@ import {
   ALL_TAJWEED_HEADS,
   CORE_TAJWEED_HEADS,
   TasmeeStreamTracker,
+  buildWordCutWindow,
   evaluateSnrWindowMap,
   evaluateTakeWithCalibration,
   generateWindowAlternatives,
@@ -892,6 +893,29 @@ test("TasmeeStreamTracker records per-word startMs and endMs from TajweedToken s
     snap.wordTimings["1:1:1"].endMs <= snap.wordTimings["1:1:2"].startMs,
     true,
   );
+  assert.equal(
+    snap.wordTimings["1:1:1"].cutStartMs,
+    Math.max(0, snap.wordTimings["1:1:1"].startMs - 120),
+  );
+  assert.equal(
+    snap.wordTimings["1:1:1"].cutEndMs,
+    snap.wordTimings["1:1:1"].endMs + 220,
+  );
+});
+
+test("buildWordCutWindow adds replay margins and clamps to optional max", () => {
+  assert.deepEqual(buildWordCutWindow(500, 1000), {
+    cutStartMs: 380,
+    cutEndMs: 1220,
+  });
+  assert.deepEqual(buildWordCutWindow(50, 1000, 1100), {
+    cutStartMs: 0,
+    cutEndMs: 1100,
+  });
+  assert.deepEqual(buildWordCutWindow(500, 1000, Number.NaN), {
+    cutStartMs: 380,
+    cutEndMs: 1220,
+  });
 });
 
 test("computeLetterHighlightRanges returns valid non-overlapping code-point ranges", () => {

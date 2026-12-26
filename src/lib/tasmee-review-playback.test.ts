@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TasmeeSessionSummary } from "../hooks/useTasmeeSession.ts";
-import { resolveActivePlaybackPosition } from "./tasmee-review-playback.ts";
+import {
+  resolveActivePlaybackPosition,
+  resolveWordReplayWindow,
+} from "./tasmee-review-playback.ts";
 
 function word(
   wordKey: string,
@@ -176,4 +179,28 @@ test("resolveActivePlaybackPosition guards", () => {
   // Word with startMs only (no endMs) never matches containment; t before its
   // start yields null (no ayah bounds, no latest-started word yet).
   assert.equal(resolveActivePlaybackPosition(summary, 50), null);
+});
+
+test("resolveWordReplayWindow prefers cut bounds and clamps to audio duration", () => {
+  assert.deepEqual(
+    resolveWordReplayWindow(
+      { startMs: 500, endMs: 900, cutStartMs: 380, cutEndMs: 1120 },
+      1000,
+    ),
+    { startMs: 380, endMs: 1000 },
+  );
+});
+
+test("resolveWordReplayWindow falls back to legacy margins and requires exact bounds", () => {
+  assert.equal(resolveWordReplayWindow({ startMs: 500 }), null);
+  assert.deepEqual(resolveWordReplayWindow({ startMs: 500, endMs: 900 }), {
+    startMs: 150,
+    endMs: 1350,
+  });
+  assert.deepEqual(
+    resolveWordReplayWindow(
+      { startMs: 500, endMs: 900, cutStartMs: 700 },
+    ),
+    { startMs: 500, endMs: 1350 },
+  );
 });

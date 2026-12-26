@@ -20,6 +20,46 @@ export interface PlaybackCue {
   readonly endMs: number;
 }
 
+export interface ReplayWordTiming {
+  readonly startMs?: number;
+  readonly endMs?: number;
+  readonly cutStartMs?: number;
+  readonly cutEndMs?: number;
+}
+
+export interface ReplayClipWindow {
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+/**
+ * Resolves a replay clip window from dual word timestamps. Prefers padded
+ * cut timestamps when present, falls back to the legacy wide margins for
+ * older saved sessions, and clamps the result to audio duration when known.
+ */
+export function resolveWordReplayWindow(
+  timing: ReplayWordTiming,
+  durationMs?: number,
+): ReplayClipWindow | null {
+  if (timing.startMs === undefined || timing.endMs === undefined) {
+    return null;
+  }
+  const exactStart = Math.min(timing.startMs, timing.endMs);
+  const exactEnd = Math.max(timing.startMs, timing.endMs);
+  const rawStart = Math.min(timing.cutStartMs ?? exactStart - 350, exactStart);
+  const rawEnd = Math.max(timing.cutEndMs ?? exactEnd + 450, exactEnd);
+  const maxMs =
+    durationMs !== undefined && Number.isFinite(durationMs) && durationMs > 0
+      ? durationMs
+      : undefined;
+  const startMs = Math.max(
+    0,
+    maxMs !== undefined ? Math.min(rawStart, maxMs) : rawStart,
+  );
+  const boundedEnd = maxMs !== undefined ? Math.min(rawEnd, maxMs) : rawEnd;
+  return { startMs, endMs: Math.max(startMs, boundedEnd) };
+}
+
 const LEVEL_PRIORITY: Record<ActivePlaybackLevel, number> = {
   phoneme: 3,
   word: 2,

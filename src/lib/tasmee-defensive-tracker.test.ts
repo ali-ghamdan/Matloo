@@ -112,6 +112,19 @@ function mkChunk(ids: readonly number[], isFinal = true): TajweedChunk {
 }
 
 describe("tasmee-defensive-tracker", () => {
+  it("records exact word bounds with padded replay cut timestamps", () => {
+    const slice = buildSlice([
+      [3, 31],
+      [4, 32],
+    ]);
+    const tracker = new TasmeeDefensiveTracker(slice);
+    const snap = tracker.pushChunk(mkChunk([3, 31, 1, 4, 32, 1], true));
+    const span = snap.wordTimings["1:1:1"];
+    assert.ok(span);
+    assert.equal(span.cutStartMs, Math.max(0, span.startMs - 120));
+    assert.equal(span.cutEndMs, span.endMs + 220);
+  });
+
   it("enters silent backtrack resync when restarting from the beginning of the ayah", () => {
     const slice = buildSlice([
       [3, 31, 4], // w1

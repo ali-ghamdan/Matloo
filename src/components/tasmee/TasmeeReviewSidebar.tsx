@@ -44,7 +44,9 @@ import {
 import {
   createPlaybackCueIndex,
   resolveActivePlaybackPositionFromIndex,
+  resolveWordReplayWindow,
   type ActivePlaybackPosition,
+  type ReplayWordTiming,
 } from "@/lib/tasmee-review-playback";
 
 const MODE_LABELS_AR: Record<string, string> = {
@@ -631,15 +633,23 @@ export function TasmeeReviewSidebar({
     }
   }, []);
 
-  const playWordClip = useCallback((startMs: number, endMs: number) => {
+  const playWordClip = useCallback((timing: ReplayWordTiming) => {
     const audio = audioRef.current;
     if (!audio) {
       return;
     }
-    const startSec = Math.max(0, (startMs - 350) / 1000);
-    clipEndMsRef.current = endMs + 450;
+    const durationMs =
+      Number.isFinite(audio.duration) && audio.duration > 0
+        ? audio.duration * 1000
+        : undefined;
+    const clipWindow = resolveWordReplayWindow(timing, durationMs);
+    if (!clipWindow) {
+      return;
+    }
+    const startSec = clipWindow.startMs / 1000;
+    clipEndMsRef.current = clipWindow.endMs;
     audio.currentTime = startSec;
-    setPlaybackMs(startSec * 1000);
+    setPlaybackMs(clipWindow.startMs);
     void audio.play().then(() => setIsPlaying(true)).catch(() => {});
   }, []);
 
@@ -921,6 +931,12 @@ export function TasmeeReviewSidebar({
                 const wordText = wordObj?.textUthmani ?? "—";
                 const startMs = flag.startMs ?? wordObj?.startMs;
                 const endMs = flag.endMs ?? wordObj?.endMs;
+                const cutStartMs =
+                  flag.cutStartMs ??
+                  (flag.startMs === undefined ? wordObj?.cutStartMs : undefined);
+                const cutEndMs =
+                  flag.cutEndMs ??
+                  (flag.endMs === undefined ? wordObj?.cutEndMs : undefined);
                 const segments = highlightUthmanicWordLetters(
                   wordText,
                   wordObj?.expectedTokenIds ?? [],
@@ -1010,7 +1026,9 @@ export function TasmeeReviewSidebar({
                             type="button"
                             size="xs"
                             variant="secondary"
-                            onClick={() => playWordClip(startMs, endMs)}
+                            onClick={() =>
+                              playWordClip({ startMs, endMs, cutStartMs, cutEndMs })
+                            }
                           >
                             <PlayIcon className="size-3" />
                             <span>تشغيل</span>
@@ -1233,10 +1251,12 @@ export function TasmeeReviewSidebar({
                                     size="xs"
                                     variant="secondary"
                                     onClick={() =>
-                                      playWordClip(
-                                        wordObj.startMs!,
-                                        wordObj.endMs!,
-                                      )
+                                      playWordClip({
+                                        startMs: wordObj.startMs,
+                                        endMs: wordObj.endMs,
+                                        cutStartMs: wordObj.cutStartMs,
+                                        cutEndMs: wordObj.cutEndMs,
+                                      })
                                     }
                                   >
                                     <PlayIcon className="size-3" />

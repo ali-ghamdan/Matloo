@@ -1392,14 +1392,23 @@ export function useTasmeeSession(
 
       const enrichedFlags: TasmeeFlagItem[] = flagsRef.current.map((flag) => {
         const timing = wordTimings[flag.wordKey];
-        if (!timing || (flag.startMs !== undefined && flag.endMs !== undefined)) {
+        const startMs = flag.startMs ?? timing?.startMs;
+        const endMs = flag.endMs ?? timing?.endMs;
+        const cutStartMs =
+          flag.cutStartMs ??
+          (flag.startMs === undefined ? timing?.cutStartMs : undefined);
+        const cutEndMs =
+          flag.cutEndMs ??
+          (flag.endMs === undefined ? timing?.cutEndMs : undefined);
+        if (
+          startMs === flag.startMs &&
+          endMs === flag.endMs &&
+          cutStartMs === flag.cutStartMs &&
+          cutEndMs === flag.cutEndMs
+        ) {
           return flag;
         }
-        return {
-          ...flag,
-          startMs: timing.startMs,
-          endMs: timing.endMs,
-        };
+        return { ...flag, startMs, endMs, cutStartMs, cutEndMs };
       });
 
       const isSheikhQuiz = sheikhQuestionsRef.current.length > 0;

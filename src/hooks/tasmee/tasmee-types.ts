@@ -40,6 +40,8 @@ export interface TasmeeFlagItem {
   readonly siteConsonantOffset?: number;
   readonly startMs?: number;
   readonly endMs?: number;
+  readonly cutStartMs?: number;
+  readonly cutEndMs?: number;
   readonly isUncertain?: boolean;
   readonly snrDb?: number;
 }
@@ -96,6 +98,8 @@ export interface TasmeeSummaryAyah {
     readonly fullStatus?: WordStatus;
     readonly startMs?: number;
     readonly endMs?: number;
+    readonly cutStartMs?: number;
+    readonly cutEndMs?: number;
     readonly phonemes?: readonly { readonly tokenId: number; readonly startMs: number; readonly endMs: number }[];
   }[];
   readonly startMs?: number;
