@@ -238,3 +238,64 @@ fn rnnoise_processor_multi_frame_and_flush() {
     );
     assert!(processor.flush().is_empty());
 }
+
+#[test]
+fn maps_native_reference_madd_and_form_enums() {
+    assert_eq!(super::madd_class_name(1).unwrap(), "fixed2");
+    assert_eq!(super::madd_class_name(2).unwrap(), "muttasil");
+    assert_eq!(super::madd_class_name(3).unwrap(), "free");
+    assert_eq!(super::madd_class_name(4).unwrap(), "lazim");
+    assert_eq!(super::madd_class_name(5).unwrap(), "consonant_length");
+    assert!(super::madd_class_name(0).is_err());
+
+    assert_eq!(super::madd_kind_name(0).unwrap(), "fixed");
+    assert_eq!(super::madd_kind_name(1).unwrap(), "free");
+    assert!(super::madd_kind_name(2).is_err());
+
+    assert_eq!(super::form_mode_name(0).unwrap(), "plain");
+    assert_eq!(super::form_mode_name(1).unwrap(), "sukun");
+    assert_eq!(super::form_mode_name(2).unwrap(), "rawm");
+    assert_eq!(super::form_mode_name(3).unwrap(), "ishmam");
+    assert!(super::form_mode_name(4).is_err());
+}
+
+#[test]
+fn serializes_native_reference_word_camel_case() {
+    let word = NativeReferenceWord {
+        index: 0,
+        offset: 2,
+        units: vec![22, 34],
+        flags: vec![NativeReferenceUnitFlags {
+            geminate: true,
+            qalqalah_site: false,
+            qalqalah: 0,
+            ghunna: 2,
+            tafkheem: 1,
+        }],
+        madd: vec![NativeReferenceMadd {
+            unit: 1,
+            madd_class: "free".to_string(),
+            kind: "free".to_string(),
+            allowed: vec![4, 5],
+            accepted: vec![4, 5],
+            canonical: 4,
+            madd_letter: true,
+        }],
+        forms: vec![NativeReferenceForm {
+            start: "ibtida".to_string(),
+            end: "waqf".to_string(),
+            mode: "sukun".to_string(),
+            cross_ayah: false,
+            wajh: Some("A".to_string()),
+            units: vec![22, 34],
+        }],
+        stoppable_after: true,
+    };
+    let json = serde_json::to_value(&word).unwrap();
+    assert_eq!(json["stoppableAfter"], true);
+    assert_eq!(json["flags"][0]["qalqalahSite"], false);
+    assert_eq!(json["madd"][0]["maddClass"], "free");
+    assert_eq!(json["madd"][0]["maddLetter"], true);
+    assert_eq!(json["forms"][0]["crossAyah"], false);
+    assert_eq!(json["forms"][0]["wajh"], "A");
+}

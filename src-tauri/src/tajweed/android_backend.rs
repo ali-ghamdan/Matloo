@@ -82,6 +82,11 @@ struct PrefixesResponse {
     items: Vec<NativeAyahPrefix>,
 }
 
+#[derive(Deserialize)]
+struct WordsResponse {
+    items: Vec<NativeReferenceWord>,
+}
+
 impl AndroidBackend {
     pub fn new(
         handle: tauri_plugin_tasmee_android::TasmeeAndroid,
@@ -220,6 +225,26 @@ impl TasmeeBackend for AndroidBackend {
                 ayah,
             },
         )
+    }
+
+    fn reference_words(
+        &self,
+        surah: i32,
+        ayah: i32,
+    ) -> Result<Vec<NativeReferenceWord>, AppError> {
+        let base = self.client_args()?;
+        let response: WordsResponse = self.run(
+            "referenceWords",
+            ReferenceArgs {
+                key: base.key,
+                app_id: base.app_id,
+                app_version: base.app_version,
+                storage_path: base.storage_path,
+                surah,
+                ayah,
+            },
+        )?;
+        Ok(response.items)
     }
 
     fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {

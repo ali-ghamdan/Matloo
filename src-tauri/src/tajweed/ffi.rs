@@ -161,6 +161,59 @@ pub struct TfUnits {
 }
 
 #[repr(C)]
+pub struct TfReferenceUnitFlags {
+    pub geminate: c_int,
+    pub qalqalah_site: c_int,
+    pub qalqalah: c_int,
+    pub ghunna: c_int,
+    pub tafkheem: c_int,
+}
+
+#[repr(C)]
+pub struct TfReferenceMadd {
+    pub unit: c_int,
+    pub madd_class: c_int,
+    pub kind: c_int,
+    pub n_allowed: c_int,
+    pub allowed: *const c_int,
+    pub n_accepted: c_int,
+    pub accepted: *const c_int,
+    pub canonical: c_int,
+    pub madd_letter: c_int,
+}
+
+#[repr(C)]
+pub struct TfReferenceForm {
+    pub ibtida: c_int,
+    pub waqf: c_int,
+    pub mode: c_int,
+    pub cross_ayah: c_int,
+    pub wajh: *const c_char,
+    pub n_units: c_int,
+    pub units: *const c_int,
+}
+
+#[repr(C)]
+pub struct TfReferenceWord {
+    pub index: c_int,
+    pub offset: c_int,
+    pub n_units: c_int,
+    pub units: *const c_int,
+    pub flags: *const TfReferenceUnitFlags,
+    pub n_madd: c_int,
+    pub madd: *const TfReferenceMadd,
+    pub n_forms: c_int,
+    pub forms: *const TfReferenceForm,
+    pub stoppable_after: c_int,
+}
+
+#[repr(C)]
+pub struct TfReferenceWords {
+    pub n_words: c_int,
+    pub words: *const TfReferenceWord,
+}
+
+#[repr(C)]
 pub struct TfClip {
     pub name: *const c_char,
     pub kind: *const c_char,
@@ -227,6 +280,12 @@ unsafe extern "C" {
         surah: c_int,
         ayah: c_int,
         out: *mut TfUnits,
+    ) -> c_int;
+    pub fn tf_reference_words(
+        r: *mut TfReference,
+        surah: c_int,
+        ayah: c_int,
+        out: *mut TfReferenceWords,
     ) -> c_int;
 
     pub fn tf_session_create(m: *mut TfModel, options: *const TfSessionOptions) -> *mut TfSession;

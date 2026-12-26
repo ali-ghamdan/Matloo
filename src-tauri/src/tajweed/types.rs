@@ -61,6 +61,51 @@ pub struct NativeAyahPrefix {
     pub word: Vec<i32>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeReferenceUnitFlags {
+    pub geminate: bool,
+    pub qalqalah_site: bool,
+    pub qalqalah: i32,
+    pub ghunna: i32,
+    pub tafkheem: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeReferenceMadd {
+    pub unit: i32,
+    pub madd_class: String,
+    pub kind: String,
+    pub allowed: Vec<i32>,
+    pub accepted: Vec<i32>,
+    pub canonical: i32,
+    pub madd_letter: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeReferenceForm {
+    pub start: String,
+    pub end: String,
+    pub mode: String,
+    pub cross_ayah: bool,
+    pub wajh: Option<String>,
+    pub units: Vec<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeReferenceWord {
+    pub index: i32,
+    pub offset: i32,
+    pub units: Vec<i32>,
+    pub flags: Vec<NativeReferenceUnitFlags>,
+    pub madd: Vec<NativeReferenceMadd>,
+    pub forms: Vec<NativeReferenceForm>,
+    pub stoppable_after: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeTokenPayload {
@@ -125,6 +170,11 @@ pub trait TasmeeBackend: Send + Sync {
     fn prefetch(&self, app: &AppHandle) -> Result<(), AppError>;
     fn open_model(&self) -> Result<NativeModelInfo, AppError>;
     fn reference_units(&self, surah: i32, ayah: i32) -> Result<NativeReferenceUnits, AppError>;
+    fn reference_words(
+        &self,
+        surah: i32,
+        ayah: i32,
+    ) -> Result<Vec<NativeReferenceWord>, AppError>;
     fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError>;
     fn close_model(&self) -> Result<(), AppError> {
         Ok(())

@@ -72,6 +72,43 @@ data class AyahPrefixData(
   val word: List<Int>,
 )
 
+data class ReferenceUnitFlagsData(
+  val geminate: Boolean,
+  val qalqalahSite: Boolean,
+  val qalqalah: Int,
+  val ghunna: Int,
+  val tafkheem: Int,
+)
+
+data class ReferenceMaddData(
+  val unit: Int,
+  val maddClass: String,
+  val kind: String,
+  val allowed: IntArray,
+  val accepted: IntArray,
+  val canonical: Int,
+  val maddLetter: Boolean,
+)
+
+data class ReferenceFormData(
+  val start: String,
+  val end: String,
+  val mode: String,
+  val crossAyah: Boolean,
+  val wajh: String?,
+  val units: IntArray,
+)
+
+data class ReferenceWordData(
+  val index: Int,
+  val offset: Int,
+  val units: IntArray,
+  val flags: List<ReferenceUnitFlagsData>,
+  val madd: List<ReferenceMaddData>,
+  val forms: List<ReferenceFormData>,
+  val stoppableAfter: Boolean,
+)
+
 data class HeadData(
   val frames: Int,
   val classes: Int,
@@ -211,6 +248,52 @@ class TasmeeEngine(context: Context) {
       }
     }
     return prefixes
+  }
+
+  fun referenceWords(
+    params: ClientParams,
+    surah: Int,
+    ayah: Int,
+  ): List<ReferenceWordData> {
+    val ref = referenceOrThrow()
+    return ref.words(surah, ayah).map { word ->
+      ReferenceWordData(
+        index = word.index,
+        offset = word.offset,
+        units = word.units,
+        flags = word.flags.map { flag ->
+          ReferenceUnitFlagsData(
+            geminate = flag.geminate,
+            qalqalahSite = flag.qalqalahSite,
+            qalqalah = flag.qalqalah,
+            ghunna = flag.ghunna,
+            tafkheem = flag.tafkheem,
+          )
+        },
+        madd = word.madd.map { entry ->
+          ReferenceMaddData(
+            unit = entry.unit,
+            maddClass = entry.maddClass.name.lowercase(),
+            kind = entry.kind.name.lowercase(),
+            allowed = entry.allowed,
+            accepted = entry.accepted,
+            canonical = entry.canonical,
+            maddLetter = entry.maddLetter,
+          )
+        },
+        forms = word.forms.map { form ->
+          ReferenceFormData(
+            start = form.start.name.lowercase(),
+            end = form.end.name.lowercase(),
+            mode = form.mode.name.lowercase(),
+            crossAyah = form.crossAyah,
+            wajh = form.wajh,
+            units = form.units,
+          )
+        },
+        stoppableAfter = word.stoppableAfter,
+      )
+    }
   }
 
   /**

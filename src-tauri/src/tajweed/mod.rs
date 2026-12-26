@@ -70,6 +70,14 @@ impl NativeTajweedManager {
         self.backend.reference_units(surah, ayah)
     }
 
+    pub fn reference_words(
+        &self,
+        surah: i32,
+        ayah: i32,
+    ) -> Result<Vec<NativeReferenceWord>, AppError> {
+        self.backend.reference_words(surah, ayah)
+    }
+
     pub fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
         self.backend.reference_ayah_prefixes()
     }

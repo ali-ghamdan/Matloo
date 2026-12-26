@@ -304,6 +304,7 @@ pub fn run() {
             commands::tasmee_native::native_tajweed_prefetch,
             commands::tasmee_native::native_tajweed_open_model,
             commands::tasmee_native::native_tajweed_reference_units,
+            commands::tasmee_native::native_tajweed_reference_words,
             commands::tasmee_native::native_tajweed_reference_ayah_prefixes,
             commands::tasmee_native::native_tajweed_close_model,
             commands::tasmee_native::native_tajweed_remove_models,

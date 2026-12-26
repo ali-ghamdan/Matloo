@@ -5,7 +5,7 @@ use tauri::{AppHandle, State};
 use crate::error::AppError;
 use crate::tajweed::{
     NativeAyahPrefix, NativeFinishResult, NativeModelInfo, NativeRecitedOutcomeInput,
-    NativeReferenceUnits,
+    NativeReferenceUnits, NativeReferenceWord,
     NativeStorageSummary, NativeTajweedManager,
 };
 
@@ -54,6 +54,15 @@ pub fn native_tajweed_reference_units(
     ayah: i32,
 ) -> Result<NativeReferenceUnits, AppError> {
     manager.reference_units(surah, ayah)
+}
+
+#[tauri::command]
+pub fn native_tajweed_reference_words(
+    manager: State<'_, Arc<NativeTajweedManager>>,
+    surah: i32,
+    ayah: i32,
+) -> Result<Vec<NativeReferenceWord>, AppError> {
+    manager.reference_words(surah, ayah)
 }
 
 #[tauri::command]

@@ -253,6 +253,42 @@ fn reference_units(&self, surah: i32, ayah: i32) -> Result<NativeReferenceUnits,
     })
 }
 
+fn reference_words(
+    &self,
+    surah: i32,
+    ayah: i32,
+) -> Result<Vec<NativeReferenceWord>, AppError> {
+    let guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
+    let model = guard
+        .model
+        .as_ref()
+        .ok_or_else(|| structured_error("model_missing", "النموذج غير مفتوح", None, None))?
+        .0;
+    let reference = unsafe { ffi::tf_model_reference(model) };
+    if reference.is_null() {
+        return Err(structured_error(
+            "reference_missing",
+            "بيانات المرجع غير متوفرة",
+            None,
+            None,
+        ));
+    }
+    let mut out = ffi::TfReferenceWords {
+        n_words: 0,
+        words: std::ptr::null(),
+    };
+    let rc = unsafe { ffi::tf_reference_words(reference, surah, ayah, &mut out) };
+    if rc != 0 {
+        return Err(last_ffi_error("reference_words_failed"));
+    }
+    let len = out.n_words.max(0) as usize;
+    if len == 0 || out.words.is_null() {
+        return Ok(Vec::new());
+    }
+    let raw_words = unsafe { std::slice::from_raw_parts(out.words, len) };
+    raw_words.iter().map(map_reference_word).collect()
+}
+
 fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
     let guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
     let model = guard
@@ -790,6 +826,127 @@ if ptr.is_null() {
     return String::new();
 }
 unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+}
+
+fn ffi_i32_vec(ptr: *const c_int, len: c_int) -> Vec<i32> {
+    if len <= 0 || ptr.is_null() {
+        return Vec::new();
+    }
+    unsafe { std::slice::from_raw_parts(ptr, len as usize) }.to_vec()
+}
+
+fn madd_class_name(value: i32) -> Result<&'static str, AppError> {
+    match value {
+        1 => Ok("fixed2"),
+        2 => Ok("muttasil"),
+        3 => Ok("free"),
+        4 => Ok("lazim"),
+        5 => Ok("consonant_length"),
+        other => Err(structured_error(
+            "reference_words_failed",
+            format!("قيمة madd_class غير معروفة: {other}"),
+            None,
+            None,
+        )),
+    }
+}
+
+fn madd_kind_name(value: i32) -> Result<&'static str, AppError> {
+    match value {
+        0 => Ok("fixed"),
+        1 => Ok("free"),
+        other => Err(structured_error(
+            "reference_words_failed",
+            format!("قيمة madd_kind غير معروفة: {other}"),
+            None,
+            None,
+        )),
+    }
+}
+
+fn form_mode_name(value: i32) -> Result<&'static str, AppError> {
+    match value {
+        0 => Ok("plain"),
+        1 => Ok("sukun"),
+        2 => Ok("rawm"),
+        3 => Ok("ishmam"),
+        other => Err(structured_error(
+            "reference_words_failed",
+            format!("قيمة form_mode غير معروفة: {other}"),
+            None,
+            None,
+        )),
+    }
+}
+
+fn map_reference_word(raw: &ffi::TfReferenceWord) -> Result<NativeReferenceWord, AppError> {
+    let n_units = raw.n_units.max(0) as usize;
+    let units = ffi_i32_vec(raw.units, raw.n_units);
+    let flags = if n_units > 0 && !raw.flags.is_null() {
+        unsafe { std::slice::from_raw_parts(raw.flags, n_units) }
+            .iter()
+            .map(|flag| NativeReferenceUnitFlags {
+                geminate: flag.geminate != 0,
+                qalqalah_site: flag.qalqalah_site != 0,
+                qalqalah: flag.qalqalah,
+                ghunna: flag.ghunna,
+                tafkheem: flag.tafkheem,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let madd = if raw.n_madd > 0 && !raw.madd.is_null() {
+        unsafe { std::slice::from_raw_parts(raw.madd, raw.n_madd as usize) }
+            .iter()
+            .map(|entry| {
+                Ok(NativeReferenceMadd {
+                    unit: entry.unit,
+                    madd_class: madd_class_name(entry.madd_class)?.to_string(),
+                    kind: madd_kind_name(entry.kind)?.to_string(),
+                    allowed: ffi_i32_vec(entry.allowed, entry.n_allowed),
+                    accepted: ffi_i32_vec(entry.accepted, entry.n_accepted),
+                    canonical: entry.canonical,
+                    madd_letter: entry.madd_letter != 0,
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?
+    } else {
+        Vec::new()
+    };
+
+    let forms = if raw.n_forms > 0 && !raw.forms.is_null() {
+        unsafe { std::slice::from_raw_parts(raw.forms, raw.n_forms as usize) }
+            .iter()
+            .map(|form| {
+                Ok(NativeReferenceForm {
+                    start: if form.ibtida != 0 { "ibtida" } else { "wasl" }.to_string(),
+                    end: if form.waqf != 0 { "waqf" } else { "wasl" }.to_string(),
+                    mode: form_mode_name(form.mode)?.to_string(),
+                    cross_ayah: form.cross_ayah != 0,
+                    wajh: if form.wajh.is_null() {
+                        None
+                    } else {
+                        Some(cstr_to_string(form.wajh))
+                    },
+                    units: ffi_i32_vec(form.units, form.n_units),
+                })
+            })
+            .collect::<Result<Vec<_>, AppError>>()?
+    } else {
+        Vec::new()
+    };
+
+    Ok(NativeReferenceWord {
+        index: raw.index,
+        offset: raw.offset,
+        units,
+        flags,
+        madd,
+        forms,
+        stoppable_after: raw.stoppable_after != 0,
+    })
 }
 
 fn last_ffi_error(fallback_code: &str) -> AppError {

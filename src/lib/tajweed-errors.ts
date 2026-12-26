@@ -163,6 +163,15 @@ export function mapTajweedCodeToArabic(
         retryable: false,
         docsUrl,
       };
+    case "reference_missing":
+      return {
+        code: input.code,
+        titleAr: "تعذّر تحميل مرجع الآيات",
+        messageAr:
+          "بيانات مرجع الآيات غير متوفرة على هذا الجهاز. أعد المحاولة بعد الاتصال بالإنترنت لتنزيل حزمة المرجع مرة واحدة.",
+        retryable: true,
+        docsUrl,
+      };
     default: {
       const base =
         asNullableNonEmptyString(input.message) ??

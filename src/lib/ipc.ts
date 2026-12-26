@@ -453,6 +453,58 @@ export interface NativeReferenceUnitsRecord {
   nWords: number;
 }
 
+export type NativeReferenceMaddClass =
+  | "fixed2"
+  | "muttasil"
+  | "free"
+  | "lazim"
+  | "consonant_length";
+
+export type NativeReferenceMaddKind = "fixed" | "free";
+
+export type NativeReferenceFormStart = "ibtida" | "wasl";
+
+export type NativeReferenceFormEnd = "waqf" | "wasl";
+
+export type NativeReferenceFormMode = "plain" | "sukun" | "rawm" | "ishmam";
+
+export interface NativeReferenceUnitFlagsRecord {
+  geminate: boolean;
+  qalqalahSite: boolean;
+  qalqalah: number;
+  ghunna: number;
+  tafkheem: number;
+}
+
+export interface NativeReferenceMaddRecord {
+  unit: number;
+  maddClass: NativeReferenceMaddClass;
+  kind: NativeReferenceMaddKind;
+  allowed: number[];
+  accepted: number[];
+  canonical: number;
+  maddLetter: boolean;
+}
+
+export interface NativeReferenceFormRecord {
+  start: NativeReferenceFormStart;
+  end: NativeReferenceFormEnd;
+  mode: NativeReferenceFormMode;
+  crossAyah: boolean;
+  wajh: string | null;
+  units: number[];
+}
+
+export interface NativeReferenceWordRecord {
+  index: number;
+  offset: number;
+  units: number[];
+  flags: NativeReferenceUnitFlagsRecord[];
+  madd: NativeReferenceMaddRecord[];
+  forms: NativeReferenceFormRecord[];
+  stoppableAfter: boolean;
+}
+
 export interface NativeHeadPayloadRecord {
   frames: number;
   classes: number;
@@ -505,6 +557,16 @@ export function nativeTajweedReferenceUnits(
   ayah: number,
 ): Promise<NativeReferenceUnitsRecord> {
   return invoke<NativeReferenceUnitsRecord>("native_tajweed_reference_units", {
+    surah,
+    ayah,
+  });
+}
+
+export function nativeTajweedReferenceWords(
+  surah: number,
+  ayah: number,
+): Promise<NativeReferenceWordRecord[]> {
+  return invoke<NativeReferenceWordRecord[]>("native_tajweed_reference_words", {
     surah,
     ayah,
   });

@@ -7,6 +7,8 @@ import {
   type TajweedClientOptions,
   type TajweedHeads,
   type TajweedModel,
+  type TajweedReference,
+  type TajweedReferenceWord,
   type TajweedSession,
 } from "@quran-lab/tajweedformer";
 import {
@@ -18,6 +20,7 @@ import {
   nativeTajweedOpenModel,
   nativeTajweedPrefetch,
   nativeTajweedReferenceUnits,
+  nativeTajweedReferenceWords,
   nativeTajweedRemoveModels,
   nativeTajweedReportRecited,
   nativeTajweedStartSession,
@@ -272,6 +275,27 @@ export function getTajweedModel(): Promise<TajweedModel> {
           }
         : null;
 
+      const nativeReference = {
+        isDownloaded: true,
+        fetch: async () => {},
+        units: async (surah: number, ayah: number) => {
+          const res = await nativeTajweedReferenceUnits(surah, ayah);
+          return {
+            units: res.ids,
+            words: res.word,
+            wordCount: res.nWords,
+          };
+        },
+        words: async (
+          surah: number,
+          ayah: number,
+        ): Promise<TajweedReferenceWord[]> =>
+          nativeTajweedReferenceWords(surah, ayah),
+      } satisfies Pick<
+        TajweedReference,
+        "isDownloaded" | "fetch" | "units" | "words"
+      >;
+
       const nativeModel = {
         id: info.id,
         version: info.version,
@@ -282,21 +306,7 @@ export function getTajweedModel(): Promise<TajweedModel> {
         blank: parsedInfo.blank ?? 0,
         wordBar: parsedInfo.word_bar ?? 1,
         calibration,
-        reference: info.hasReference
-          ? {
-              isDownloaded: true,
-              fetch: async () => {},
-              units: async (surah: number, ayah: number) => {
-                const res = await nativeTajweedReferenceUnits(surah, ayah);
-                return {
-                  units: res.ids,
-                  words: res.word,
-                  wordCount: res.nWords,
-                };
-              },
-              words: async () => [],
-            }
-          : null,
+        reference: info.hasReference ? nativeReference : null,
         sampleClips: [],
         close: async () => {
           await nativeTajweedCloseModel().catch(() => {});

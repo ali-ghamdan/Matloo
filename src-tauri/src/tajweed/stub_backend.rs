@@ -39,6 +39,14 @@ impl super::TasmeeBackend for UnsupportedBackend {
         Err(Self::unsupported())
     }
 
+    fn reference_words(
+        &self,
+        _surah: i32,
+        _ayah: i32,
+    ) -> Result<Vec<NativeReferenceWord>, AppError> {
+        Err(Self::unsupported())
+    }
+
     fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
         Err(Self::unsupported())
     }

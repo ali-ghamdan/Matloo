@@ -488,6 +488,70 @@ class TasmeePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  @Command
+  fun referenceWords(invoke: Invoke) {
+    scope.launch {
+      try {
+        val args = invoke.parseArgs(ReferenceArgs::class.java)
+        val data = engine.referenceWords(args.toParams(), args.surah, args.ayah)
+        val items = JSONArray()
+        for (word in data) {
+          val item = JSONObject()
+          item.put("index", word.index)
+          item.put("offset", word.offset)
+          item.put("units", intArrayToJson(word.units))
+
+          val flags = JSONArray()
+          for (flag in word.flags) {
+            val entry = JSONObject()
+            entry.put("geminate", flag.geminate)
+            entry.put("qalqalahSite", flag.qalqalahSite)
+            entry.put("qalqalah", flag.qalqalah)
+            entry.put("ghunna", flag.ghunna)
+            entry.put("tafkheem", flag.tafkheem)
+            flags.put(entry)
+          }
+          item.put("flags", flags)
+
+          val madd = JSONArray()
+          for (entry in word.madd) {
+            val itemMadd = JSONObject()
+            itemMadd.put("unit", entry.unit)
+            itemMadd.put("maddClass", entry.maddClass)
+            itemMadd.put("kind", entry.kind)
+            itemMadd.put("allowed", intArrayToJson(entry.allowed))
+            itemMadd.put("accepted", intArrayToJson(entry.accepted))
+            itemMadd.put("canonical", entry.canonical)
+            itemMadd.put("maddLetter", entry.maddLetter)
+            madd.put(itemMadd)
+          }
+          item.put("madd", madd)
+
+          val forms = JSONArray()
+          for (form in word.forms) {
+            val itemForm = JSONObject()
+            itemForm.put("start", form.start)
+            itemForm.put("end", form.end)
+            itemForm.put("mode", form.mode)
+            itemForm.put("crossAyah", form.crossAyah)
+            itemForm.put("wajh", form.wajh ?: JSONObject.NULL)
+            itemForm.put("units", intArrayToJson(form.units))
+            forms.put(itemForm)
+          }
+          item.put("forms", forms)
+
+          item.put("stoppableAfter", word.stoppableAfter)
+          items.put(item)
+        }
+        val result = JSObject()
+        result.put("items", items)
+        invoke.resolve(result)
+      } catch (e: Exception) {
+        rejectWith(invoke, e)
+      }
+    }
+  }
+
   private fun ClientArgs.toParams(): ClientParams = ClientParams(
     key = key ?: "",
     appId = appId,
