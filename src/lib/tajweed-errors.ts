@@ -163,6 +163,14 @@ export function mapTajweedCodeToArabic(
         retryable: false,
         docsUrl,
       };
+    case "session_active":
+      return {
+        code: input.code,
+        titleAr: "لا يمكن حذف النموذج أثناء جلسة تسميع نشطة",
+        messageAr: "أوقف الجلسة أو ألغها ثم أعد المحاولة.",
+        retryable: true,
+        docsUrl,
+      };
     case "reference_missing":
       return {
         code: input.code,

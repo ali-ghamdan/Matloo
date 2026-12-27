@@ -32,7 +32,7 @@ struct ActiveSessionState {
 session: SendSession,
 sample_rate: u32,
 stop_flag: Arc<AtomicBool>,
-_stream: SendStream,
+_stream: Option<SendStream>,
 worker: Option<JoinHandle<()>>,
 recorded_pcm: Arc<Mutex<Vec<f32>>>,
 }
@@ -348,6 +348,7 @@ fn reference_ayah_prefixes(&self) -> Result<Vec<NativeAyahPrefix>, AppError> {
 
 fn close_model(&self) -> Result<(), AppError> {
     let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
+    teardown_active_session(&mut guard);
     if let Some(m) = guard.model.take() {
         unsafe { ffi::tf_model_close(m.0) };
     }
@@ -356,6 +357,14 @@ fn close_model(&self) -> Result<(), AppError> {
 
 fn remove_models(&self) -> Result<(), AppError> {
     let mut guard = self.inner.lock().map_err(|_| AppError::LockPoisoned)?;
+    if guard.active_session.is_some() {
+        return Err(structured_error(
+            "session_active",
+            "لا يمكن حذف النموذج أثناء جلسة تسميع نشطة",
+            Some("أوقف الجلسة أو ألغها ثم أعد المحاولة.".to_string()),
+            None,
+        ));
+    }
     if let Some(m) = guard.model.take() {
         unsafe { ffi::tf_model_close(m.0) };
     }
@@ -604,7 +613,7 @@ fn start_session(
         session: SendSession(session),
         sample_rate: TARGET_SAMPLE_RATE,
         stop_flag,
-        _stream: SendStream(stream),
+        _stream: Some(SendStream(stream)),
         worker: Some(worker),
         recorded_pcm,
     });
@@ -620,7 +629,9 @@ fn finish_session(&self) -> Result<NativeFinishResult, AppError> {
     };
 
     active.stop_flag.store(true, Ordering::Relaxed);
-    drop(active._stream);
+    if let Some(stream) = active._stream.take() {
+        drop(stream);
+    }
     if let Some(worker) = active.worker.take() {
         let _ = worker.join();
     }
@@ -700,7 +711,9 @@ fn cancel_session(&self) -> Result<(), AppError> {
     };
     if let Some(mut act) = active {
         act.stop_flag.store(true, Ordering::Relaxed);
-        drop(act._stream);
+        if let Some(stream) = act._stream.take() {
+            drop(stream);
+        }
         if let Some(worker) = act.worker.take() {
             let _ = worker.join();
         }
@@ -760,16 +773,7 @@ fn report_recited(
 impl Drop for DesktopC {
 fn drop(&mut self) {
     if let Ok(mut guard) = self.inner.lock() {
-        if let Some(mut active) = guard.active_session.take() {
-            active.stop_flag.store(true, Ordering::Relaxed);
-            if let Some(worker) = active.worker.take() {
-                let _ = worker.join();
-            }
-            unsafe {
-                let _ = ffi::tf_session_cancel(active.session.0);
-                ffi::tf_session_destroy(active.session.0);
-            }
-        }
+        teardown_active_session(&mut guard);
         if let Some(model) = guard.model.take() {
             unsafe { ffi::tf_model_close(model.0) };
         }
@@ -778,6 +782,22 @@ fn drop(&mut self) {
         }
     }
 }
+}
+
+fn teardown_active_session(guard: &mut InnerState) {
+    if let Some(mut active) = guard.active_session.take() {
+        active.stop_flag.store(true, Ordering::Relaxed);
+        if let Some(stream) = active._stream.take() {
+            drop(stream);
+        }
+        if let Some(worker) = active.worker.take() {
+            let _ = worker.join();
+        }
+        unsafe {
+            let _ = ffi::tf_session_cancel(active.session.0);
+            ffi::tf_session_destroy(active.session.0);
+        }
+    }
 }
 
 fn ensure_client(guard: &mut InnerState) -> Result<*mut ffi::TfClient, AppError> {

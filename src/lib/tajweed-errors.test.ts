@@ -39,6 +39,18 @@ test("mapUnknownTajweedErrorToArabic maps native needs_connection lease error", 
   assert.equal(mapped.retryable, true);
 });
 
+test("maps native session_active model removal rejection to Arabic", () => {
+  const raw =
+    'validation error: {"code":"session_active","message":"active","fix":null,"docs":null,"needs":null}';
+  const mapped = mapUnknownTajweedErrorToArabic(raw, {
+    isWebConfigured: true,
+  });
+  assert.equal(mapped.code, "session_active");
+  assert.match(mapped.titleAr, /جلسة تسميع نشطة/);
+  assert.match(mapped.messageAr, /أوقف الجلسة/);
+  assert.equal(mapped.retryable, true);
+});
+
 test("mapTajweedCodeToArabic includes diagnostic error code in fallback message", () => {
   const mapped = mapTajweedCodeToArabic({
     code: "backend_unavailable",

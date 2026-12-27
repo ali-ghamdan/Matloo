@@ -299,3 +299,32 @@ fn serializes_native_reference_word_camel_case() {
     assert_eq!(json["forms"][0]["crossAyah"], false);
     assert_eq!(json["forms"][0]["wajh"], "A");
 }
+
+#[test]
+fn remove_models_rejects_active_session() {
+    let backend = DesktopC::new(std::env::temp_dir());
+    {
+        let mut guard = backend.inner.lock().expect("lock");
+        guard.active_session = Some(ActiveSessionState {
+            session: SendSession(std::ptr::null_mut()),
+            sample_rate: TARGET_SAMPLE_RATE,
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            _stream: None,
+            worker: None,
+            recorded_pcm: Arc::new(Mutex::new(Vec::new())),
+        });
+    }
+
+    let err = <DesktopC as crate::tajweed::TasmeeBackend>::remove_models(&backend)
+        .expect_err("must reject active session");
+    assert!(
+        err.to_string().contains("\"code\":\"session_active\""),
+        "unexpected error: {err}"
+    );
+
+    // Clear the dummy null session pointer before Drop tears it down.
+    {
+        let mut guard = backend.inner.lock().expect("lock");
+        guard.active_session = None;
+    }
+}

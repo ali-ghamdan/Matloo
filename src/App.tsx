@@ -580,6 +580,9 @@ function App() {
     if (activeMushafId !== "hafs") {
       return;
     }
+    if (tasmee.isActive) {
+      return;
+    }
     if (radioPlayer.isActive) {
       radioPlayer.stop();
     }

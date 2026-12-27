@@ -650,6 +650,10 @@ fn recompute_weak_spot_for_word(
                     page_number = COALESCE(excluded.page_number, weak_spots.page_number),
                     mistake_count = excluded.mistake_count,
                     peek_count = excluded.peek_count,
+                    clean_streak = CASE
+                        WHEN excluded.mistake_count >= 2 THEN 0
+                        ELSE weak_spots.clean_streak
+                    END,
                     mastery_state = excluded.mastery_state,
                     last_mistake_at = excluded.last_mistake_at,
                     last_reviewed_at = excluded.last_reviewed_at,
@@ -737,7 +741,7 @@ pub fn complete_tasmee_ayah_reviews_inner(
                 "UPDATE weak_spots
                  SET clean_streak = ?1, last_reviewed_at = ?2, next_review_at = ?3
                  WHERE word_key = ?4",
-                params![next_clean_streak, now, now + interval_sec, word_key],
+                params![effective_clean_streak, now, now + interval_sec, word_key],
             )?;
         }
     }
@@ -1636,6 +1640,104 @@ mod tests {
         assert_eq!(
             spot.next_review_at.unwrap() - spot.last_reviewed_at.unwrap(),
             4 * 86_400
+        );
+    }
+
+    #[test]
+    fn repeat_mistakes_reset_clean_streak_and_clean_review_keeps_it_zero() {
+        let mut conn = open_test_db();
+        let first_session =
+            create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::StrictHide))
+                .expect("create first session");
+        record_tasmee_event_inner(
+            &mut conn,
+            RecordTasmeeEventInput {
+                session_id: first_session.id,
+                word_key: "1:2:1".to_string(),
+                surah: 1,
+                ayah: 2,
+                word_index: 1,
+                page_number: Some(1),
+                event_type: TasmeeEventType::WrongWord,
+                severity: TasmeeSeverity::Red,
+                tajweed_rule: Some("cons_sub".to_string()),
+                expected_text: None,
+                predicted_text: None,
+                confidence: Some(2.0),
+                is_uncertain: false,
+                snr_db: None,
+            },
+        )
+        .expect("record first wrong word");
+        finish_tasmee_session_inner(&mut conn, first_session.id, 1, None, None)
+            .expect("finish first session");
+
+        complete_tasmee_ayah_reviews_inner(
+            &mut conn,
+            first_session.id,
+            &[ReviewedAyahInput { surah: 1, ayah: 2 }],
+        )
+        .expect("complete first review");
+        complete_tasmee_ayah_reviews_inner(
+            &mut conn,
+            first_session.id,
+            &[ReviewedAyahInput { surah: 1, ayah: 2 }],
+        )
+        .expect("complete second review");
+        let spotted = list_weak_spots_inner(&conn, None).expect("list spots");
+        assert_eq!(spotted[0].clean_streak, 2);
+
+        let second_session =
+            create_tasmee_session_inner(&conn, sample_session_input(TasmeeMode::StrictHide))
+                .expect("create second session");
+        for _ in 0..2 {
+            record_tasmee_event_inner(
+                &mut conn,
+                RecordTasmeeEventInput {
+                    session_id: second_session.id,
+                    word_key: "1:2:1".to_string(),
+                    surah: 1,
+                    ayah: 2,
+                    word_index: 1,
+                    page_number: Some(1),
+                    event_type: TasmeeEventType::WrongWord,
+                    severity: TasmeeSeverity::Red,
+                    tajweed_rule: Some("cons_sub".to_string()),
+                    expected_text: None,
+                    predicted_text: None,
+                    confidence: Some(2.0),
+                    is_uncertain: false,
+                    snr_db: None,
+                },
+            )
+            .expect("record repeat wrong word");
+        }
+        finish_tasmee_session_inner(&mut conn, second_session.id, 1, None, None)
+            .expect("finish second session");
+
+        let reset = list_weak_spots_inner(&conn, None).expect("list spots");
+        let spot = reset
+            .iter()
+            .find(|s| s.word_key == "1:2:1")
+            .expect("weak spot");
+        assert_eq!(spot.mistake_count, 3);
+        assert_eq!(spot.clean_streak, 0);
+
+        complete_tasmee_ayah_reviews_inner(
+            &mut conn,
+            second_session.id,
+            &[ReviewedAyahInput { surah: 1, ayah: 2 }],
+        )
+        .expect("complete review after repeat mistakes");
+        let after = list_weak_spots_inner(&conn, None).expect("list spots");
+        let spot = after
+            .iter()
+            .find(|s| s.word_key == "1:2:1")
+            .expect("weak spot");
+        assert_eq!(spot.clean_streak, 0);
+        assert_eq!(
+            spot.next_review_at.unwrap() - spot.last_reviewed_at.unwrap(),
+            86_400
         );
     }
 

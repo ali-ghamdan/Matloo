@@ -217,6 +217,8 @@ export function useTasmeeSession(
   const abortTakeRef = useRef<boolean>(false);
   const sessionGenerationRef = useRef<number>(0);
   const isStartingRef = useRef<boolean>(false);
+  const isActiveRef = useRef(false);
+  const startInFlightRef = useRef(false);
   const recorderRef = useRef<TasmeeVoiceRecorder | null>(null);
   const sessionStartedAtRef = useRef<number>(0);
   const hasSpeechInTakeRef = useRef<boolean>(false);
@@ -974,11 +976,23 @@ export function useTasmeeSession(
 
   const startSession = useCallback(
     async (config: TasmeeStartConfig) => {
-      const startGeneration = sessionGenerationRef.current;
+      if (
+        startInFlightRef.current ||
+        isActiveRef.current ||
+        isStartingRef.current ||
+        sdkSessionRef.current ||
+        sessionRecordIdRef.current !== null
+      ) {
+        return;
+      }
+      startInFlightRef.current = true;
+      const startGeneration = ++sessionGenerationRef.current;
       const isStaleStart = () =>
         abortTakeRef.current ||
         sessionGenerationRef.current !== startGeneration;
       abortTakeRef.current = false;
+      pauseRequestedRef.current = false;
+      stopRequestedRef.current = false;
       setSessionError(null);
       setPauseReason(null);
       nativeEndedRef.current = null;
@@ -1208,6 +1222,7 @@ export function useTasmeeSession(
         setActiveConfig(resolvedConfig);
         lastConfigRef.current = resolvedConfig;
         applyDefensiveSnapshot(tracker.snapshot());
+        isActiveRef.current = true;
         setIsActive(true);
 
         const jumpPage =
@@ -1256,8 +1271,11 @@ export function useTasmeeSession(
         void startListeningTake(activeSlice, resolvedConfig);
       } catch (error: unknown) {
         setSessionError(mapTajweedErrorToArabic(error));
+        isActiveRef.current = false;
         setIsActive(false);
         setIsListening(false);
+      } finally {
+        startInFlightRef.current = false;
       }
     },
     [onJumpToAyah, setModelStatus, startListeningTake, transitionLifecycle, applyDefensiveSnapshot, weakSpots],
@@ -1575,6 +1593,7 @@ export function useTasmeeSession(
       setIsPaused(false);
       setPauseReason(null);
       nativeEndedRef.current = null;
+      isActiveRef.current = false;
       setIsActive(false);
       setTempUnmaskedAyahKey(null);
       setInspectedFlagKey(null);
@@ -1720,6 +1739,7 @@ export function useTasmeeSession(
     peeksCountRef.current = 0;
     lastHandledEventSeqRef.current = 0;
     hasSpeechInTakeRef.current = false;
+    isActiveRef.current = false;
     setIsActive(false);
     transitionLifecycle("idle");
     void refreshHistory();
