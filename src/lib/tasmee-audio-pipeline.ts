@@ -72,6 +72,44 @@ export function float32ToPcm16(samples: Float32Array): Int16Array {
   return out;
 }
 
+/**
+ * Encodes mono float samples as a 16-bit PCM RIFF/WAVE byte array.
+ */
+export function encodePcm16Wav(
+  samples: Float32Array,
+  sampleRate: number,
+): Uint8Array {
+  const pcm = float32ToPcm16(samples);
+  const rate = Math.max(1, Math.round(sampleRate));
+  const dataBytes = pcm.length * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const writeAscii = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+  let offset = 44;
+  for (let i = 0; i < pcm.length; i += 1) {
+    view.setInt16(offset, pcm[i], true);
+    offset += 2;
+  }
+  return new Uint8Array(buffer);
+}
+
 export function computeRmsDb(samples: Float32Array): number {
   if (samples.length === 0) {
     return -100;

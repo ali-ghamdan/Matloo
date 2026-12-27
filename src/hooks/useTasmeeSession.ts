@@ -194,6 +194,7 @@ export function useTasmeeSession(
     TasmeeDefensiveTracker["getStateMachine"]
   > | null>(null);
   const lastConfigRef = useRef<TasmeeStartConfig | null>(null);
+  const modelVersionRef = useRef<string | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastAudioActivityAtRef = useRef<number>(0);
   const lastChunkAtRef = useRef<number>(0);
@@ -343,6 +344,7 @@ export function useTasmeeSession(
         if (abortTakeRef.current) {
           return;
         }
+        modelVersionRef.current = model.version;
         const contextName = model.defaultContext;
         setCalibrationSummary(
           inspectCalibrationContext(model.calibration, contextName),
@@ -1450,6 +1452,7 @@ export function useTasmeeSession(
       const endedAtMs = Date.now();
       const summaryObj: TasmeeSessionSummary = {
         mode: activeMode,
+        modelVersion: modelVersionRef.current ?? undefined,
         startedAt: startedAtRef.current ?? undefined,
         endedAt: endedAtMs,
         durationMs:

@@ -108,6 +108,7 @@ export interface TasmeeSummaryAyah {
 
 export interface TasmeeSessionSummary {
   readonly mode?: TasmeeMode;
+  readonly modelVersion?: string;
   readonly selfCorrectedWeight?: number;
   readonly sessionId: number | null;
   readonly wordsRecited: number;

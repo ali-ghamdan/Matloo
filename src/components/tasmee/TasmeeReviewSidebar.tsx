@@ -17,6 +17,14 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { AyahTeleportTarget } from "@/components/search/HizbRubuTab";
@@ -31,6 +39,7 @@ import { toArabicNumbers } from "@/lib/arabic-numbers";
 import {
   buildFailureReportPayload,
   downloadFailureReportJson,
+  extractFailureReportClip,
 } from "@/lib/tasmee-report-export";
 import {
   classifyTasmeeFlag,
@@ -410,6 +419,16 @@ export function TasmeeReviewSidebar({
     y: number;
   } | null>(null);
   const [ayahFilter, setAyahFilter] = useState<"all" | "flagged">("flagged");
+  const [exportTarget, setExportTarget] = useState<{
+    readonly flag: TasmeeFlagItem;
+    readonly wordText: string;
+    readonly startMs?: number;
+    readonly endMs?: number;
+    readonly cutStartMs?: number;
+    readonly cutEndMs?: number;
+  } | null>(null);
+  const [exportAdultConfirmed, setExportAdultConfirmed] = useState(false);
+  const [isExportingReport, setIsExportingReport] = useState(false);
 
   useEffect(() => {
     if (!selectedWord) {
@@ -667,6 +686,57 @@ export function TasmeeReviewSidebar({
     () => (summary ? computeSummaryMetrics(summary, flagsByWordKey) : null),
     [summary, flagsByWordKey],
   );
+
+  const closeFailureExportDialog = () => {
+    if (isExportingReport) {
+      return;
+    }
+    setExportTarget(null);
+    setExportAdultConfirmed(false);
+  };
+
+  const confirmFailureExport = async () => {
+    if (!summary || !exportTarget || !exportAdultConfirmed || isExportingReport) {
+      return;
+    }
+    setIsExportingReport(true);
+    try {
+      const { flag, wordText, startMs, endMs, cutStartMs, cutEndMs } = exportTarget;
+      const basePayload = buildFailureReportPayload({
+        wordKey: flag.wordKey,
+        expectedText:
+          flag.expectedText ?? (wordText.length > 0 ? wordText : undefined),
+        expectedUnits: flag.expectedUnits,
+        predictedText:
+          flag.predictedText ??
+          (flag.predictedUnits && flag.predictedUnits.length > 0
+            ? phonemeIdsToArabic(flag.predictedUnits) || undefined
+            : undefined),
+        predictedUnits: flag.predictedUnits,
+        ruleClass: flag.ruleClass,
+        severity: flag.severity,
+        startMs,
+        endMs,
+        cutStartMs,
+        cutEndMs,
+        isUncertain: flag.isUncertain,
+        snrDb: flag.snrDb,
+        modelVersion: summary.modelVersion,
+      });
+      const audioClip = await extractFailureReportClip(
+        summary.audioUrl,
+        basePayload.cutStartMs,
+        basePayload.cutEndMs,
+      );
+      downloadFailureReportJson(
+        audioClip ? { ...basePayload, audioClip } : basePayload,
+      );
+      setExportTarget(null);
+      setExportAdultConfirmed(false);
+    } finally {
+      setIsExportingReport(false);
+    }
+  };
 
   if (!summary || !metrics) {
     return null;
@@ -1038,25 +1108,18 @@ export function TasmeeReviewSidebar({
                         type="button"
                         size="xs"
                         variant="ghost"
-                        title="تصدير ملف JSON لبلاغ خطأ كاذب (بدون بيانات شخصية)"
-                        onClick={() =>
-                          downloadFailureReportJson(
-                            buildFailureReportPayload({
-                              wordKey: flag.wordKey,
-                              expectedText:
-                                flag.expectedText ?? wordObj?.textUthmani,
-                              expectedUnits: flag.expectedUnits,
-                              predictedText: flag.predictedText ?? undefined,
-                              predictedUnits: flag.predictedUnits,
-                              ruleClass: flag.ruleClass,
-                              severity: flag.severity,
-                              startMs,
-                              endMs,
-                              isUncertain: flag.isUncertain,
-                              snrDb: flag.snrDb,
-                            }),
-                          )
-                        }
+                        title="تصدير بلاغ خطأ كاذب (مقطع صوتي قصير + JSON بدون بيانات شخصية)"
+                        onClick={() => {
+                          setExportTarget({
+                            flag,
+                            wordText: wordObj?.textUthmani ?? "",
+                            startMs,
+                            endMs,
+                            cutStartMs,
+                            cutEndMs,
+                          });
+                          setExportAdultConfirmed(false);
+                        }}
                       >
                         تصدير بلاغ
                       </Button>
@@ -1343,6 +1406,67 @@ export function TasmeeReviewSidebar({
             إغلاق
           </Button>
                 </div>
+
+      <Dialog
+        open={exportTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeFailureExportDialog();
+          }
+        }}
+      >
+        <DialogContent dir="rtl" className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>تصدير بلاغ خطأ كاذب</DialogTitle>
+            <DialogDescription>
+              يُرسل هذا البلاغ اختيارياً إلى Quran Lab لتحسين دقة النموذج. يتضمن
+              ملف JSON بيانات الآية والكلمة والنتيجة المتوقعة والمسموعة وإصدار
+              النموذج، ومقطعاً صوتياً قصيراً عند توفر تسجيل الجلسة، دون بيانات
+              شخصية.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2 text-[0.8125rem]">
+            {exportTarget && (
+              <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-muted-foreground">
+                {getRuleLabelAr(exportTarget.flag.ruleClass)} —{" "}
+                <span dir="ltr">{exportTarget.flag.wordKey}</span>
+              </p>
+            )}
+            <p className="text-muted-foreground">
+              لن يُرسل البلاغ تلقائياً؛ يتم تنزيل ملف JSON فقط.
+            </p>
+            <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-secondary/20 px-3 py-2">
+              <input
+                type="checkbox"
+                checked={exportAdultConfirmed}
+                onChange={(e) => setExportAdultConfirmed(e.target.checked)}
+                className="mt-0.5 size-4 accent-primary"
+              />
+              <span>
+                أؤكد أنني بالغ (١٨ عاماً أو أكثر) وأنني أختار تصدير هذا البلاغ
+                بنفسي.
+              </span>
+            </label>
+          </div>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isExportingReport}
+              onClick={closeFailureExportDialog}
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              disabled={!exportAdultConfirmed || isExportingReport}
+              onClick={() => void confirmFailureExport()}
+            >
+              {isExportingReport ? "جارٍ التصدير..." : "تصدير البلاغ"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       </aside>
   );
 }

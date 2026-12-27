@@ -4,6 +4,7 @@ import {
   TASMEE_TARGET_SAMPLE_RATE,
   computeRmsDb,
   downmixToMono,
+  encodePcm16Wav,
   float32ToPcm16,
   resampleLinearTo16k,
 } from "./tasmee-audio-pipeline.ts";
@@ -50,6 +51,20 @@ test("resampleLinearTo16k preserves 16kHz and downsamples 48kHz and 44.1kHz", ()
 test("float32ToPcm16 clamps out-of-range samples and scales correctly", () => {
   const pcm = float32ToPcm16(new Float32Array([-1.5, -1.0, 0.0, 1.0, 1.5]));
   assert.deepEqual(Array.from(pcm), [-32_768, -32_768, 0, 32_767, 32_767]);
+});
+
+test("encodePcm16Wav writes a mono 16-bit RIFF/WAVE header and samples", () => {
+  const wav = encodePcm16Wav(new Float32Array([0, 1, -1]), 16_000);
+  assert.equal(wav.byteLength, 44 + 3 * 2);
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  assert.equal(String.fromCharCode(...wav.slice(0, 4)), "RIFF");
+  assert.equal(String.fromCharCode(...wav.slice(8, 12)), "WAVE");
+  assert.equal(view.getUint16(22, true), 1);
+  assert.equal(view.getUint32(24, true), 16_000);
+  assert.equal(view.getUint32(40, true), 6);
+  assert.equal(view.getInt16(44, true), 0);
+  assert.equal(view.getInt16(46, true), 32_767);
+  assert.equal(view.getInt16(48, true), -32_768);
 });
 
 test("computeRmsDb returns -100 for silence and 0 dBFS for full-scale DC", () => {
