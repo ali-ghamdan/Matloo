@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   TASMEE_TARGET_SAMPLE_RATE,
+  buildTasmeeCaptureConstraints,
   computeRmsDb,
   downmixToMono,
   encodePcm16Wav,
@@ -72,4 +73,17 @@ test("computeRmsDb returns -100 for silence and 0 dBFS for full-scale DC", () =>
   assert.equal(computeRmsDb(new Float32Array([0, 0, 0, 0])), -100);
   const fullScale = new Float32Array([1, 1, 1, 1]);
   assert.ok(Math.abs(computeRmsDb(fullScale) - 0) < 1e-6);
+});
+
+test("buildTasmeeCaptureConstraints toggles only noise suppression", () => {
+  assert.deepEqual(buildTasmeeCaptureConstraints(false), {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  });
+  assert.deepEqual(buildTasmeeCaptureConstraints(true), {
+    echoCancellation: false,
+    noiseSuppression: true,
+    autoGainControl: false,
+  });
 });

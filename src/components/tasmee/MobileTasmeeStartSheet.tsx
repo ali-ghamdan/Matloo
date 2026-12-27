@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { SURAHS } from "@/data/quran-metadata";
 import type { TasmeeStartConfig } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
+import { loadTasmeeAudioSettings, saveTasmeeNoiseSuppression } from "@/lib/tasmee-audio-settings";
 import { getRiwayahSurahAyahCount } from "@/lib/qiraat-map";
 import { getFirstAyahOnPage } from "@/lib/quran-search";
 import { cn } from "@/lib/utils";
@@ -51,6 +52,9 @@ export function MobileTasmeeStartSheet({
   onStartSilentPeek,
 }: MobileTasmeeStartSheetProps) {
   const [startMode, setStartMode] = useState<StartMode>("free");
+  const [noiseSuppression, setNoiseSuppression] = useState<boolean>(
+    () => loadTasmeeAudioSettings().noiseSuppression,
+  );
   const [startSurah, setStartSurah] = useState<number>(1);
   const [startAyah, setStartAyah] = useState<number>(1);
   const [endSurah, setEndSurah] = useState<number>(1);
@@ -111,6 +115,7 @@ export function MobileTasmeeStartSheet({
         detectTajweed: false,
         includeUnverifiedChecks: false,
         soundEnabled: true,
+        noiseSuppression,
         freeRecitation: true,
       });
       onOpenChange(false);
@@ -145,6 +150,7 @@ export function MobileTasmeeStartSheet({
       detectTajweed: false,
       includeUnverifiedChecks: false,
       soundEnabled: true,
+      noiseSuppression,
       freeRecitation: false,
     });
     onOpenChange(false);
@@ -303,6 +309,25 @@ export function MobileTasmeeStartSheet({
             </div>
           </div>
         )}
+
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-background/40 px-3 py-2.5 text-start text-sm">
+          <span className="flex flex-col gap-0.5">
+            <span>تقليل الضجيج المحيط</span>
+            <span className="text-xs text-muted-foreground">
+              فعّله فقط في البيئة الصاخبة؛ قد يخفّض وضوح بعض الحروف.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={noiseSuppression}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setNoiseSuppression(checked);
+              saveTasmeeNoiseSuppression(checked);
+            }}
+            className="size-5 shrink-0 accent-primary"
+          />
+        </label>
 
         <Button
           type="button"

@@ -28,6 +28,7 @@ import {
   type NativeTasmeeSessionEndedPayload,
   type TajweedUserError,
 } from "@/lib/tajweedformer";
+import { buildTasmeeCaptureConstraints } from "@/lib/tasmee-audio-pipeline";
 import { isMicActivityStalled } from "@/lib/tasmee-mic-activity";
 import { isNativeSessionFailure } from "@/lib/tasmee-session-recovery";
 import { collectCleanlyReviewedAyahs } from "@/lib/tasmee-review-schedule";
@@ -312,6 +313,10 @@ export function useTasmeeSession(
       }
 
       const takeGeneration = ++sessionGenerationRef.current;
+      isExtendingSliceRef.current = false;
+      const isStaleTake = () =>
+        abortTakeRef.current ||
+        takeGeneration !== sessionGenerationRef.current;
       isStartingRef.current = true;
       abortTakeRef.current = false;
       pauseRequestedRef.current = false;
@@ -341,7 +346,7 @@ export function useTasmeeSession(
 
       try {
         const model = await getTajweedModel();
-        if (abortTakeRef.current) {
+        if (isStaleTake()) {
           return;
         }
         modelVersionRef.current = model.version;
@@ -403,7 +408,7 @@ export function useTasmeeSession(
             }
           });
         }
-        if (abortTakeRef.current) {
+        if (isStaleTake()) {
           return;
         }
         const take = await model.listen({
@@ -411,7 +416,7 @@ export function useTasmeeSession(
           heads: requestedHeads,
         });
 
-        if (abortTakeRef.current) {
+        if (isStaleTake()) {
           await take.cancel().catch(() => {});
           return;
         }
@@ -431,6 +436,9 @@ export function useTasmeeSession(
           }
           try {
             const rows = await getAyahTexts([...targetSlice.ayahs]);
+            if (isStaleTake()) {
+              return;
+            }
             for (const row of rows) {
               ayahPageMapRef.current.set(`${row.surah}:${row.ayah}`, row.page);
               const tokens = row.textDisplay
@@ -469,11 +477,11 @@ export function useTasmeeSession(
               model.reference,
               buildRollingRangeFromAyah(next.surah, next.ayah, 40),
             );
-            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+            if (isStaleTake()) {
               return;
             }
             await populateMapsForSlice(nextSlice);
-            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+            if (isStaleTake()) {
               return;
             }
             const activeTracker = defensiveTrackerRef.current;
@@ -487,12 +495,14 @@ export function useTasmeeSession(
           } catch {
             // Keep the existing slice; extension retries on a later chunk.
           } finally {
-            isExtendingSliceRef.current = false;
+            if (takeGeneration === sessionGenerationRef.current) {
+              isExtendingSliceRef.current = false;
+            }
           }
         };
 
         for await (const chunk of take.chunks) {
-          if (abortTakeRef.current) {
+          if (isStaleTake()) {
             break;
           }
           lastChunkAtRef.current = Date.now();
@@ -553,11 +563,11 @@ export function useTasmeeSession(
               model.reference,
               buildRollingRangeFromAyah(match.surah, match.ayah, 40),
             );
-            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+            if (isStaleTake()) {
               break;
             }
             await populateMapsForSlice(initialSlice);
-            if (abortTakeRef.current || takeGeneration !== sessionGenerationRef.current) {
+            if (isStaleTake()) {
               break;
             }
             const nextTracker = new TasmeeDefensiveTracker(initialSlice, {
@@ -647,7 +657,7 @@ export function useTasmeeSession(
           }
         }
 
-        if (abortTakeRef.current) {
+        if (isStaleTake()) {
           return;
         }
 
@@ -656,6 +666,9 @@ export function useTasmeeSession(
         const heads = await finishPromise;
         finishPromiseRef.current = null;
         sdkSessionRef.current = null;
+        if (isStaleTake()) {
+          return;
+        }
         const ended = nativeEndedRef.current as NativeTasmeeSessionEndedPayload | null;
         if (isNativeSessionFailure(ended)) {
           throw new Error(JSON.stringify({
@@ -695,6 +708,9 @@ export function useTasmeeSession(
               wordTimings: tracker.snapshot().wordTimings,
             },
           );
+          if (isStaleTake()) {
+            return;
+          }
 
           {
             const extras = evaluationExtrasRef.current;
@@ -912,36 +928,40 @@ export function useTasmeeSession(
           setIsPaused(true);
         }
       } catch (error: unknown) {
-        const orphanedTake = sdkSessionRef.current;
-        sdkSessionRef.current = null;
-        if (orphanedTake && !finishPromiseRef.current) {
-          void orphanedTake.cancel().catch(() => {});
-        }
-        setIsStarting(false);
-        setIsListening(false);
-        setSpeechDetected(false);
-        setIsProcessing(false);
-        setProcessingStage(null);
-        if (!abortTakeRef.current) {
-          if (!isNativeSessionFailure(nativeEndedRef.current)) {
-            setSessionError(mapTajweedErrorToArabic(error));
+        if (takeGeneration === sessionGenerationRef.current) {
+          const orphanedTake = sdkSessionRef.current;
+          sdkSessionRef.current = null;
+          if (orphanedTake && !finishPromiseRef.current) {
+            void orphanedTake.cancel().catch(() => {});
           }
-          setIsPaused(true);
+          setIsStarting(false);
+          setIsListening(false);
+          setSpeechDetected(false);
+          setIsProcessing(false);
+          setProcessingStage(null);
+          if (!abortTakeRef.current) {
+            if (!isNativeSessionFailure(nativeEndedRef.current)) {
+              setSessionError(mapTajweedErrorToArabic(error));
+            }
+            setIsPaused(true);
+          }
         }
       } finally {
-        isStartingRef.current = false;
-        finishPromiseRef.current = null;
-        setIsStarting(false);
         unlistenSessionEnded?.();
         resolveLifecycle();
-        takeLifecyclePromiseRef.current = null;
-        if (shouldAutoStop) {
-          void stopSessionRef.current?.();
-        } else if (nextSheikhQuestion) {
-          void startListeningTakeRef.current?.(
-            nextSheikhQuestion.slice,
-            nextSheikhQuestion.config,
-          );
+        if (takeGeneration === sessionGenerationRef.current) {
+          isStartingRef.current = false;
+          finishPromiseRef.current = null;
+          setIsStarting(false);
+          takeLifecyclePromiseRef.current = null;
+          if (shouldAutoStop) {
+            void stopSessionRef.current?.();
+          } else if (nextSheikhQuestion) {
+            void startListeningTakeRef.current?.(
+              nextSheikhQuestion.slice,
+              nextSheikhQuestion.config,
+            );
+          }
         }
       }
     },
@@ -954,6 +974,11 @@ export function useTasmeeSession(
 
   const startSession = useCallback(
     async (config: TasmeeStartConfig) => {
+      const startGeneration = sessionGenerationRef.current;
+      const isStaleStart = () =>
+        abortTakeRef.current ||
+        sessionGenerationRef.current !== startGeneration;
+      abortTakeRef.current = false;
       setSessionError(null);
       setPauseReason(null);
       nativeEndedRef.current = null;
@@ -984,6 +1009,9 @@ export function useTasmeeSession(
 
       try {
         const model = await getTajweedModel();
+        if (isStaleStart()) {
+          return;
+        }
         setModelStatus("ready");
         if (!model.reference) {
           throw new Error(
@@ -995,8 +1023,11 @@ export function useTasmeeSession(
         if (config.freeRecitation) {
           loadedSlice = EMPTY_SLICE;
           if (ayahPrefixesRef.current.length === 0) {
-            ayahPrefixesRef.current =
-              await loadAllAyahStartPrefixes(model.reference);
+            const prefixes = await loadAllAyahStartPrefixes(model.reference);
+            if (isStaleStart()) {
+              return;
+            }
+            ayahPrefixesRef.current = prefixes;
           }
           isDetectingAyahRef.current = true;
           setIsDetectingAyah(true);
@@ -1009,11 +1040,17 @@ export function useTasmeeSession(
             endSurah: config.endSurah,
             endAyah: config.endAyah,
           });
+          if (isStaleStart()) {
+            return;
+          }
         }
 
         if (loadedSlice.ayahs.length > 0) {
           try {
             const rows = await getAyahTexts([...loadedSlice.ayahs]);
+            if (isStaleStart()) {
+              return;
+            }
             const wordMap = new Map<string, string>();
             const pageMap = new Map<string, number>();
             for (const row of rows) {
@@ -1109,14 +1146,38 @@ export function useTasmeeSession(
         setSnrDb(null);
         setIsLowSnr(false);
         setIsBacktracking(false);
-        if (!(await isNativeTajweedBackend())) {
+        const nativeBackend = await isNativeTajweedBackend();
+        if (isStaleStart()) {
+          return;
+        }
+        if (!nativeBackend) {
           const recorder = new TasmeeVoiceRecorder();
           recorderRef.current = recorder;
           void recorder
-            .start()
+            .start({
+              constraints: buildTasmeeCaptureConstraints(
+                config.noiseSuppression === true,
+              ),
+            })
             .then((started) => {
-              if (!started && recorderRef.current === recorder) {
-                recorderRef.current = null;
+              if (!started) {
+                if (recorderRef.current === recorder) {
+                  recorderRef.current = null;
+                }
+                return;
+              }
+              if (abortTakeRef.current || recorderRef.current !== recorder) {
+                if (recorderRef.current === recorder) {
+                  recorderRef.current = null;
+                }
+                void recorder
+                  .stop()
+                  .then((discarded) => {
+                    if (discarded) {
+                      URL.revokeObjectURL(discarded.blobUrl);
+                    }
+                  })
+                  .catch(() => {});
               }
             })
             .catch(() => {
@@ -1183,6 +1244,10 @@ export function useTasmeeSession(
             autoHintOnSilence: resolvedConfig.autoHintOnSilence ?? false,
             exemptLetters: [...(resolvedConfig.exemptLetters ?? [])],
           });
+          if (isStaleStart()) {
+            await cancelTasmeeSession(rec.id).catch(() => {});
+            return;
+          }
           sessionRecordIdRef.current = rec.id;
         } else {
           sessionRecordIdRef.current = null;
@@ -1503,6 +1568,7 @@ export function useTasmeeSession(
 
       transitionLifecycle("summary");
       setWordFullStatuses({});
+      isStartingRef.current = false;
       setIsStarting(false);
       setIsListening(false);
       setSpeechDetected(false);
@@ -1615,6 +1681,7 @@ export function useTasmeeSession(
     setFlags([]);
     setSummary(null);
     setInspectedFlagKey(null);
+    isStartingRef.current = false;
     setIsStarting(false);
     setIsListening(false);
     setIsPaused(false);

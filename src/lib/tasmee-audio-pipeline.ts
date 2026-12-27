@@ -7,6 +7,20 @@ export interface AudioCaptureConstraints {
   readonly autoGainControl?: boolean;
 }
 
+/**
+ * Builds recorder constraints with only optional background noise suppression;
+ * echo cancellation and auto gain stay off to preserve hamza onsets and madd.
+ */
+export function buildTasmeeCaptureConstraints(
+  noiseSuppression: boolean,
+): Required<AudioCaptureConstraints> {
+  return {
+    echoCancellation: false,
+    noiseSuppression: noiseSuppression === true,
+    autoGainControl: false,
+  };
+}
+
 export interface TasmeeAudioFrameMeta {
   readonly sourceSampleRate: number;
   readonly targetSampleRate: number;

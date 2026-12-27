@@ -25,6 +25,10 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { JUZ_LIST, SURAHS } from "@/data/quran-metadata";
+import {
+  loadTasmeeAudioSettings,
+  saveTasmeeNoiseSuppression,
+} from "@/lib/tasmee-audio-settings";
 import { partitionDueAyahs } from "@/lib/tasmee-review-schedule";
 import type { ModelStatus, TasmeeStartConfig } from "@/hooks/useTasmeeSession";
 import { toArabicNumbers } from "@/lib/arabic-numbers";
@@ -156,6 +160,9 @@ export function TasmeeSetupDialog({
   const [sheikhQuizEnabled, setSheikhQuizEnabled] = useState<boolean>(true);
   const [sheikhQuestionCount, setSheikhQuestionCount] = useState<number>(5);
   const [detectTajweed, setDetectTajweed] = useState<boolean>(false);
+  const [noiseSuppression, setNoiseSuppression] = useState<boolean>(
+    () => loadTasmeeAudioSettings().noiseSuppression,
+  );
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [exemptLetters, setExemptLetters] = useState<string[]>([]);
 
@@ -265,6 +272,11 @@ export function TasmeeSetupDialog({
       cancelled = true;
     };
   }, [open, currentPage, isSpreadMode]);
+
+  const handleNoiseSuppressionChange = (checked: boolean) => {
+    setNoiseSuppression(checked);
+    saveTasmeeNoiseSuppression(checked);
+  };
 
   const handleModeChange = (nextMode: TasmeeMode) => {
     setMode(nextMode);
@@ -447,6 +459,7 @@ export function TasmeeSetupDialog({
         freeRecitation: scopeMode === "auto",
         includeUnverifiedChecks: mode === "follow_along" || detectTajweed,
         soundEnabled: true,
+        noiseSuppression,
         autoHintOnSilence: mode === "strict_hide" ? autoHintOnSilence : false,
         exemptLetters,
         sheikhTestRevealFirstWords:
@@ -996,6 +1009,20 @@ export function TasmeeSetupDialog({
                         تفعيل التجويد مفعّل دائماً في وضع ضبط التلاوة.
                       </p>
                     )}
+                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-border bg-secondary/20 px-3 py-2">
+                      <span className="flex flex-col gap-0.5">
+                        <span>تقليل الضجيج المحيط</span>
+                        <span className="text-[0.75rem] text-muted-foreground">
+                          يفعّل كتم الضجيج في المتصفح فقط عند التلاوة في بيئة صاخبة؛ قد يخفي بعض مخارج الحروف. يُترك معطلاً افتراضياً.
+                        </span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={noiseSuppression}
+                        onChange={(e) => handleNoiseSuppressionChange(e.target.checked)}
+                        className="size-4 accent-primary"
+                      />
+                    </label>
                   </div>
 
                   <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-[0.8125rem] leading-[1.5] text-muted-foreground">

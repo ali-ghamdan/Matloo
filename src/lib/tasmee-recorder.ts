@@ -46,6 +46,14 @@ export class TasmeeVoiceRecorder {
             autoGainControl: constraints.autoGainControl ?? false,
           },
         }));
+      if (this.stopped) {
+        if (!options.stream) {
+          for (const track of stream.getTracks()) {
+            track.stop();
+          }
+        }
+        return false;
+      }
       const supportedMime = PREFERRED_MIME_TYPES.find((mime) =>
         MediaRecorder.isTypeSupported(mime),
       );

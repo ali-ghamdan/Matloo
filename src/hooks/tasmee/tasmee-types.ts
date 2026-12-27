@@ -77,6 +77,7 @@ export interface TasmeeStartConfig {
   readonly detectTajweed: boolean;
   readonly includeUnverifiedChecks: boolean;
   readonly soundEnabled: boolean;
+  readonly noiseSuppression?: boolean;
   readonly autoHintOnSilence?: boolean;
   readonly exemptLetters?: readonly string[];
   readonly sheikhTestRevealFirstWords?: boolean;
