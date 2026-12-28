@@ -310,6 +310,13 @@ export function matchUniqueStartingAyah(
   return { status: "unique", surah: alive[0].surah, ayah: alive[0].ayah };
 }
 
+export interface RecitedSegment {
+  readonly startWordIndex: number;
+  readonly endWordIndex: number;
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
 export class TasmeeDefensiveTracker {
   private slice: TasmeeReferenceSlice;
   private readonly stateMachine: TasmeeStateMachine;
@@ -328,6 +335,13 @@ export class TasmeeDefensiveTracker {
   private hasLockedFreeAyah = false;
 
   private takeStartWordIndex = 0;
+  private readonly segments: RecitedSegment[] = [];
+  private activeSegment: {
+    startWordIndex: number;
+    endWordIndex: number;
+    startMs: number;
+    endMs: number;
+  } | null = null;
   private consumedHeardCount = 0;
   private attemptsOnCurrentWord = 0;
   private highWaterCursor = 0;
@@ -379,6 +393,8 @@ export class TasmeeDefensiveTracker {
 
   beginTake(elapsedMs = 0): void {
     this.takeStartWordIndex = this.stateMachine.getCursorWordIndex();
+    this.segments.length = 0;
+    this.activeSegment = null;
     this.consumedHeardCount = 0;
     this.trailingHeardPhonemes = [];
     this.activePhoneme = null;
@@ -389,6 +405,37 @@ export class TasmeeDefensiveTracker {
     return {
       startWordIndex: this.takeStartWordIndex,
       endWordIndex: this.stateMachine.getCursorWordIndex(),
+    };
+  }
+
+  getTakeSegments(): readonly RecitedSegment[] {
+    if (!this.activeSegment) {
+      return [...this.segments];
+    }
+    return [...this.segments, { ...this.activeSegment }];
+  }
+
+  private closeActiveSegment(): void {
+    if (this.activeSegment && this.activeSegment.endWordIndex > this.activeSegment.startWordIndex) {
+      this.segments.push({ ...this.activeSegment });
+    }
+    this.activeSegment = null;
+  }
+
+  private recordSegmentWord(wordIndex: number, timing?: WordTimingSpan): void {
+    const startMs = timing?.startMs ?? this.takeTimeOffsetMs;
+    const endMs = timing?.endMs ?? startMs;
+    if (this.activeSegment && wordIndex === this.activeSegment.endWordIndex) {
+      this.activeSegment.endWordIndex = wordIndex + 1;
+      this.activeSegment.endMs = Math.max(this.activeSegment.endMs, endMs);
+      return;
+    }
+    this.closeActiveSegment();
+    this.activeSegment = {
+      startWordIndex: wordIndex,
+      endWordIndex: wordIndex + 1,
+      startMs,
+      endMs,
     };
   }
 
@@ -482,6 +529,7 @@ export class TasmeeDefensiveTracker {
           startMs: timing?.startMs,
           endMs: timing?.endMs,
         });
+        this.recordSegmentWord(cursor, timing);
         this.consumedHeardCount += match.bestL;
         this.attemptsOnCurrentWord = 0;
         this.stateMachine.setCursorWordIndex(cursor + 1);
@@ -511,6 +559,7 @@ export class TasmeeDefensiveTracker {
         break;
       }
       if (trailingRepeatHit === "consumed") {
+        this.closeActiveSegment();
         continue;
       }
 
@@ -526,6 +575,7 @@ export class TasmeeDefensiveTracker {
         break;
       }
       if (backtrackHit === "resynced") {
+        this.closeActiveSegment();
         continue;
       }
 
@@ -542,6 +592,7 @@ export class TasmeeDefensiveTracker {
         break;
       }
       if (resumeHit === "resumed") {
+        this.closeActiveSegment();
         continue;
       }
 
@@ -557,6 +608,7 @@ export class TasmeeDefensiveTracker {
         break;
       }
       if (lookaheadHit === "skipped") {
+        this.closeActiveSegment();
         continue;
       }
 

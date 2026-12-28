@@ -127,6 +127,93 @@ export type {
   TasmeeSummaryAyah,
 } from "./tasmee/tasmee-types";
 
+const PAUSE_EVAL_SILENCE_MS = 1500;
+const PAUSE_EVAL_MARGIN_MS = 160;
+
+interface BufferedChunkHeads {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly heads: TajweedHeads;
+}
+
+function sliceJoinedChunkHeads(
+  chunks: readonly BufferedChunkHeads[],
+  windowStartMs: number,
+  windowEndMs: number,
+  marginMs = PAUSE_EVAL_MARGIN_MS,
+): TajweedHeads | null {
+  const start = Math.max(0, windowStartMs - marginMs);
+  const end = Math.max(start, windowEndMs + marginMs);
+  const overlapping = chunks.filter(
+    (c) => c.endMs > start && c.startMs < end,
+  );
+  if (overlapping.length === 0) {
+    return null;
+  }
+  const commonNames = overlapping[0].heads.names.filter((name) =>
+    overlapping.every((c) => c.heads.get(name) !== null),
+  );
+  if (commonNames.length === 0) {
+    return null;
+  }
+
+  type RawHead = NonNullable<ReturnType<TajweedHeads["get"]>>;
+  const joined = new Map<string, RawHead>();
+  for (const name of commonNames) {
+    const first = overlapping[0].heads.get(name);
+    if (!first) continue;
+    const parts: Float32Array[] = [];
+    let totalFrames = 0;
+    for (const chunk of overlapping) {
+      const h = chunk.heads.get(name);
+      if (!h || h.frames <= 0) continue;
+      const frameMs = h.frameMs > 0 ? h.frameMs : 40;
+      const classes = h.classes > 0 ? h.classes : Math.round(h.values.length / h.frames);
+      const fromFrame = Math.max(
+        0,
+        Math.floor((start - chunk.startMs) / frameMs),
+      );
+      const toFrame = Math.min(
+        h.frames,
+        Math.ceil((end - chunk.startMs) / frameMs),
+      );
+      if (toFrame <= fromFrame) continue;
+      parts.push(h.values.subarray(fromFrame * classes, toFrame * classes));
+      totalFrames += toFrame - fromFrame;
+    }
+    if (totalFrames <= 0) continue;
+    const totalLen = parts.reduce((acc, p) => acc + p.length, 0);
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    for (const p of parts) {
+      merged.set(p, offset);
+      offset += p.length;
+    }
+    joined.set(name, {
+      ...first,
+      frames: totalFrames,
+      values: merged,
+    });
+  }
+
+  if (joined.size === 0 || !joined.has("log_probs")) {
+    return null;
+  }
+
+  return {
+    names: [...joined.keys()],
+    get(name: string) {
+      return joined.get(name) ?? null;
+    },
+    greedy() {
+      return [];
+    },
+    decoded() {
+      return overlapping[0].heads.decoded();
+    },
+  } as TajweedHeads;
+}
+
 export function useTasmeeSession(
   onJumpToAyah: (target: AyahTeleportTarget) => void,
 ) {
@@ -512,14 +599,225 @@ export function useTasmeeSession(
           }
         };
 
+        const takeChunkHeads: BufferedChunkHeads[] = [];
+        const pauseEvaluatedSegmentKeys = new Set<string>();
+        let isPauseEvaluating = false;
+        const takeBaseOffsetMs = takeAudioOffsetMsRef.current;
+
+        const runPauseEvaluation = async (): Promise<void> => {
+          if (isPauseEvaluating || isStaleTake() || !model.calibration) {
+            return;
+          }
+          const segments = tracker.getTakeSegments();
+          const pendingSegments = segments.filter((seg) => {
+            if (seg.endWordIndex <= seg.startWordIndex) return false;
+            const key = `${seg.startWordIndex}:${seg.endWordIndex}:${Math.round(seg.endMs)}`;
+            return !pauseEvaluatedSegmentKeys.has(key);
+          });
+          if (pendingSegments.length === 0) {
+            return;
+          }
+
+          isPauseEvaluating = true;
+          try {
+            const optInChecks = resolveAppOptInChecks({
+              includeUnverifiedChecks: config.includeUnverifiedChecks,
+              detectTajweed: config.detectTajweed,
+              checkMadd: config.checkMadd,
+            });
+            const sm = tracker.getStateMachine();
+            const rawWordTimings = tracker.snapshot().wordTimings;
+            const snrWindows = vadGateRef.current?.exportSnrWindows();
+            const allReEvaluatedWordKeys = new Set<string>();
+            const allActiveNewKeys = new Set<string>();
+            const allNewFlags: TasmeeFlagItem[] = [];
+            let hasSureRed = false;
+            let hasSureWarning = false;
+
+            for (const seg of pendingSegments) {
+              const segKey = `${seg.startWordIndex}:${seg.endWordIndex}:${Math.round(seg.endMs)}`;
+              const segStartRel = Math.max(0, seg.startMs - takeBaseOffsetMs);
+              const segEndRel = Math.max(segStartRel, seg.endMs - takeBaseOffsetMs);
+              const windowHeads = sliceJoinedChunkHeads(
+                takeChunkHeads,
+                segStartRel,
+                segEndRel,
+              );
+              if (!windowHeads) {
+                continue;
+              }
+              const segSlice = sliceReferenceByWordRange(
+                currentSlice,
+                seg.startWordIndex,
+                seg.endWordIndex,
+              );
+              if (segSlice.words.length === 0) {
+                pauseEvaluatedSegmentKeys.add(segKey);
+                continue;
+              }
+              const windowBaseMs = Math.max(0, segStartRel - PAUSE_EVAL_MARGIN_MS);
+              const windowAbsoluteOffsetMs = takeBaseOffsetMs + windowBaseMs;
+              const relativeWordTimings: Record<string, WordTimingSpan> = {};
+              for (const [wk, span] of Object.entries(rawWordTimings)) {
+                relativeWordTimings[wk] = {
+                  startMs: Math.max(0, span.startMs - windowAbsoluteOffsetMs),
+                  endMs: Math.max(0, span.endMs - windowAbsoluteOffsetMs),
+                  ...(span.cutStartMs !== undefined
+                    ? { cutStartMs: Math.max(0, span.cutStartMs - windowAbsoluteOffsetMs) }
+                    : {}),
+                  ...(span.cutEndMs !== undefined
+                    ? { cutEndMs: Math.max(0, span.cutEndMs - windowAbsoluteOffsetMs) }
+                    : {}),
+                };
+              }
+              const evaluation = await evaluateTakeOffThread(
+                windowHeads,
+                model.calibration,
+                segSlice,
+                {
+                  contextName,
+                  preset: config.sensitivity,
+                  enabledOptInChecks: optInChecks,
+                  snrWindows: snrWindows && snrWindows.length > 0 ? snrWindows : undefined,
+                  wordTimings: relativeWordTimings,
+                  includeEngineTrace: import.meta.env.DEV,
+                },
+              );
+              if (isStaleTake()) {
+                return;
+              }
+              pauseEvaluatedSegmentKeys.add(segKey);
+              if (!evaluation.evaluated) {
+                continue;
+              }
+              const shiftedFlags = evaluation.flags.map((f) => ({
+                ...f,
+                ...(f.startMs !== undefined
+                  ? { startMs: f.startMs + windowAbsoluteOffsetMs }
+                  : {}),
+                ...(f.endMs !== undefined
+                  ? { endMs: f.endMs + windowAbsoluteOffsetMs }
+                  : {}),
+              }));
+              const hafsFilteredFlags = filterPostTakeFlagsWithHafsRules(
+                shiftedFlags,
+                segSlice,
+                {
+                  detectTajweed: config.detectTajweed,
+                  exemptLetters: config.exemptLetters ?? [],
+                },
+              ).filter((f) => {
+                const rec = sm.getWordRecord(f.wordKey);
+                return !rec || (rec.status !== "skipped" && rec.status !== "hidden");
+              });
+
+              for (const word of segSlice.words) {
+                const rec = sm.getWordRecord(word.wordKey);
+                if (!rec || rec.status === "hidden" || rec.status === "skipped") continue;
+                allReEvaluatedWordKeys.add(word.wordKey);
+
+                const wordFlags = hafsFilteredFlags.filter((f) => f.wordKey === word.wordKey);
+                const sure = wordFlags.filter((f) => !f.isUncertain);
+
+                if (sure.length > 0) {
+                  const worst = sure.find((f) => f.severity === "red") ?? sure[0];
+                  if (worst.severity === "red") hasSureRed = true;
+                  else hasSureWarning = true;
+                  sm.markWord(word.wordKey, worst.severity === "red" ? "error" : "warning", {
+                    ruleClass: worst.ruleClass,
+                  });
+                } else if (wordFlags.length > 0 || rec.isUncertain) {
+                  sm.markWord(word.wordKey, rec.status, { isUncertain: true });
+                } else {
+                  sm.markWord(word.wordKey, "correct");
+                }
+              }
+
+              for (const f of hafsFilteredFlags) {
+                allActiveNewKeys.add(`${f.wordKey}::${f.ruleClass}`);
+                allNewFlags.push(
+                  buildTasmeeFlagItem(f, null, {
+                    isUncertain: f.isUncertain,
+                    snrDb: f.snrDb,
+                    eventType: tasmeeEventTypeForFlag(f),
+                    expectedText: uthmanicWordsRef.current.get(f.wordKey) ?? null,
+                    predictedText:
+                      f.ruleClass === "madd" && f.ruleDetails?.observedCount !== undefined
+                        ? `المقدار المقاس: ${f.ruleDetails.observedCount} حركات؛ المقبول: ${(f.ruleDetails.expectedCounts ?? []).join(" أو ")}`
+                        : f.ruleClass === "gemination" && f.ruleDetails?.heldProbability !== undefined
+                          ? `مؤشر استمرار الشدة: ${Math.round(f.ruleDetails.heldProbability * 100)}٪`
+                          : f.predictedUnits.length > 0
+                            ? phonemeIdsToArabic(f.predictedUnits) || null
+                            : null,
+                  }),
+                );
+              }
+            }
+
+            if (allReEvaluatedWordKeys.size > 0) {
+              applyDefensiveSnapshot(tracker.snapshot());
+              setFlags((prev) => {
+                const merged = new Map<string, TasmeeFlagItem>();
+                for (const x of prev) {
+                  const key = `${x.wordKey}::${x.ruleClass}`;
+                  if (
+                    !x.resolved &&
+                    allReEvaluatedWordKeys.has(x.wordKey) &&
+                    !allActiveNewKeys.has(key)
+                  ) {
+                    merged.set(key, { ...x, resolved: true });
+                  } else {
+                    merged.set(key, x);
+                  }
+                }
+                for (const item of allNewFlags) {
+                  merged.set(`${item.wordKey}::${item.ruleClass}`, item);
+                }
+                const next = Array.from(merged.values());
+                flagsRef.current = next;
+                return next;
+              });
+              if (soundEnabledRef.current && (hasSureRed || hasSureWarning)) {
+                if (hasSureRed) {
+                  playTasmeeErrorBuzz();
+                } else {
+                  playTasmeeWarningTone();
+                }
+              }
+            }
+          } finally {
+            isPauseEvaluating = false;
+          }
+        };
+
         for await (const chunk of take.chunks) {
           if (isStaleTake()) {
             break;
           }
           lastChunkAtRef.current = Date.now();
+          if (
+            chunk.heads &&
+            typeof chunk.heads.get === "function" &&
+            Array.isArray(chunk.heads.names) &&
+            typeof chunk.startMs === "number" &&
+            typeof chunk.endMs === "number" &&
+            chunk.endMs > chunk.startMs
+          ) {
+            takeChunkHeads.push({
+              startMs: chunk.startMs,
+              endMs: chunk.endMs,
+              heads: chunk.heads,
+            });
+          }
           if (chunk.speech || chunk.decoded.tokens.length > 0) {
             hasSpeechInTakeRef.current = true;
             lastAudioActivityAtRef.current = Date.now();
+          } else if (
+            hasSpeechInTakeRef.current &&
+            takeChunkHeads.length > 0 &&
+            Date.now() - lastAudioActivityAtRef.current >= PAUSE_EVAL_SILENCE_MS
+          ) {
+            void runPauseEvaluation();
           }
 
           if (Boolean(chunk.speech) !== lastSpeechDetectedRef.current) {
