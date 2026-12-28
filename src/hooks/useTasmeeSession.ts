@@ -628,10 +628,11 @@ export function useTasmeeSession(
         const takeBaseOffsetMs = takeAudioOffsetMsRef.current;
 
         const runPauseEvaluation = async (): Promise<void> => {
-          if (isPauseEvaluating || isStaleTake() || !model.calibration) {
+          const activeTracker = tracker;
+          if (!activeTracker || isPauseEvaluating || isStaleTake() || !model.calibration) {
             return;
           }
-          const segments = tracker.getTakeSegments();
+          const segments = activeTracker.getTakeSegments();
           const pendingSegments = segments.filter((seg) => {
             if (seg.endWordIndex <= seg.startWordIndex) return false;
             const key = `${seg.startWordIndex}:${seg.endWordIndex}:${Math.round(seg.endMs)}`;
@@ -648,8 +649,8 @@ export function useTasmeeSession(
               detectTajweed: config.detectTajweed,
               checkMadd: config.checkMadd,
             });
-            const sm = tracker.getStateMachine();
-            const rawWordTimings = tracker.snapshot().wordTimings;
+            const sm = activeTracker.getStateMachine();
+            const rawWordTimings = activeTracker.snapshot().wordTimings;
             const snrWindows = vadGateRef.current?.exportSnrWindows();
             const allReEvaluatedWordKeys = new Set<string>();
             const allActiveNewKeys = new Set<string>();
@@ -778,7 +779,7 @@ export function useTasmeeSession(
             }
 
             if (allReEvaluatedWordKeys.size > 0) {
-              applyDefensiveSnapshot(tracker.snapshot());
+              applyDefensiveSnapshot(activeTracker.snapshot());
               setFlags((prev) => {
                 const merged = new Map<string, TasmeeFlagItem>();
                 for (const x of prev) {
@@ -952,7 +953,7 @@ export function useTasmeeSession(
               snap.lastEvent.kind === "lookahead_skip" &&
               soundEnabledRef.current &&
               snap.lastEvent.skippedWordKeys?.some(
-                (key) => tracker.getStateMachine().getWordRecord(key)?.status === "skipped",
+                (key) => tracker?.getStateMachine().getWordRecord(key)?.status === "skipped",
               )
             ) {
               playTasmeeWarningTone();
