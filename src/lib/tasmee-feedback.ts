@@ -1112,6 +1112,7 @@ export function evaluateTakeWithCalibration(
           startMs: span.startFrame * timingFrameMs,
           endMs: span.endFrame * timingFrameMs,
         };
+        const snrCheck = evaluateSnrWindowMap(options.snrWindows, timeSpan);
         flags.push({
           kind: "madd",
           wordKey: word.wordKey,
@@ -1128,6 +1129,8 @@ export function evaluateTakeWithCalibration(
           predictedUnits: [unit.tokenId],
           startMs: timeSpan.startMs,
           endMs: timeSpan.endMs,
+          isUncertain: snrCheck.isUncertain || undefined,
+          snrDb: snrCheck.snrDb ?? undefined,
           ruleDetails: {
             referenceUnitIndex: i,
             expectedCounts: scoring,

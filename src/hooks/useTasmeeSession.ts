@@ -130,6 +130,29 @@ export type {
 const PAUSE_EVAL_SILENCE_MS = 1500;
 const PAUSE_EVAL_MARGIN_MS = 160;
 
+function toRelativeSnrWindows<T extends { readonly startMs: number; readonly endMs: number }>(
+  windows: readonly T[] | undefined,
+  offsetMs: number,
+): T[] | undefined {
+  if (!windows || windows.length === 0) {
+    return undefined;
+  }
+  if (offsetMs <= 0) {
+    return [...windows];
+  }
+  const shifted: T[] = [];
+  for (const w of windows) {
+    const endMs = w.endMs - offsetMs;
+    if (endMs <= 0) continue;
+    shifted.push({
+      ...w,
+      startMs: Math.max(0, w.startMs - offsetMs),
+      endMs,
+    });
+  }
+  return shifted.length > 0 ? shifted : undefined;
+}
+
 interface BufferedChunkHeads {
   readonly startMs: number;
   readonly endMs: number;
@@ -678,7 +701,7 @@ export function useTasmeeSession(
                   contextName,
                   preset: config.sensitivity,
                   enabledOptInChecks: optInChecks,
-                  snrWindows: snrWindows && snrWindows.length > 0 ? snrWindows : undefined,
+                  snrWindows: toRelativeSnrWindows(snrWindows, windowAbsoluteOffsetMs),
                   wordTimings: relativeWordTimings,
                   includeEngineTrace: import.meta.env.DEV,
                 },
@@ -1048,7 +1071,7 @@ export function useTasmeeSession(
               contextName,
               preset: config.sensitivity,
               enabledOptInChecks: optInChecks,
-              snrWindows: snrWindows && snrWindows.length > 0 ? snrWindows : undefined,
+              snrWindows: toRelativeSnrWindows(snrWindows, takeOffsetMs),
               wordTimings: takeOffsetMs > 0 ? relativeWordTimings : rawWordTimings,
               includeEngineTrace: import.meta.env.DEV,
             },
@@ -1190,9 +1213,10 @@ export function useTasmeeSession(
               }),
             );
 
-            // Audio cues follow only the completed, calibration-backed take result.
-            if (soundEnabledRef.current && newFlags.length > 0) {
-              if (newFlags.some((flag) => flag.severity === "red")) {
+            // Audio cues follow only the completed, calibration-backed, non-uncertain take result.
+            const sureNewFlags = newFlags.filter((flag) => !flag.isUncertain);
+            if (soundEnabledRef.current && sureNewFlags.length > 0) {
+              if (sureNewFlags.some((flag) => flag.severity === "red")) {
                 playTasmeeErrorBuzz();
               } else {
                 playTasmeeWarningTone();
