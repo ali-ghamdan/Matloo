@@ -144,12 +144,12 @@ describe("tasmee-hafs-rules", () => {
       holdOnMistake: false,
     });
 
-    const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1]));
-    assert.equal(snap.wordStatuses["2:2:1"], "hidden");
-    assert.equal(snap.words[0].isUncertain, undefined);
+    const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1, 20, 32, 21, 1]));
+    assert.equal(snap.wordStatuses["2:2:1"], "located");
+    assert.equal(snap.words[0].isUncertain, true);
     assert.equal(snap.words[0].ruleClass, undefined);
     assert.equal(snap.accuracy.errorCount, 0);
-    assert.equal(snap.accuracy.uncertainCount, 0);
+    assert.equal(snap.accuracy.uncertainCount, 1);
     assert.equal(snap.lastEvent?.kind, "position_advanced");
   });
 

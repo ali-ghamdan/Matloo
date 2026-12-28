@@ -179,7 +179,7 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(snap.cursorWordIndex, 4);
     assert.equal(snap.wordStatuses["1:1:1"], "located");
-    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:2"], "skipped");
     assert.equal(snap.wordStatuses["1:1:3"], "located");
     assert.equal(snap.wordStatuses["1:1:4"], "located");
   });
@@ -204,11 +204,11 @@ describe("tasmee-defensive-tracker", () => {
       mkChunk([3, 31, 4, 1, 7, 33, 8, 1, 9, 31, 10, 1], true),
     );
     assert.equal(snap.cursorWordIndex, 4);
-    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:2"], "skipped");
     assert.equal(snap.wordStatuses["1:1:3"], "located");
     assert.equal(snap.wordStatuses["1:1:4"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
-    assert.equal(snap.accuracy.skippedCount, 0);
+    assert.equal(snap.accuracy.skippedCount, 1);
   });
 
   it("advances position neutrally when alignment cannot be established", () => {
@@ -220,9 +220,12 @@ describe("tasmee-defensive-tracker", () => {
       holdOnMistake: false,
     });
 
-    const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1, 5, 32, 6, 1]));
+    const snap = tracker.pushChunk(
+      mkChunk([20, 32, 21, 1, 20, 32, 21, 1, 5, 32, 6, 1]),
+    );
     assert.equal(snap.cursorWordIndex, 2);
-    assert.equal(snap.wordStatuses["1:1:1"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:1"], "located");
+    assert.equal(snap.words[0]?.isUncertain, true);
     assert.equal(snap.wordStatuses["1:1:2"], "located");
     assert.equal(snap.attemptsOnCurrentWord, 0);
   });
@@ -612,7 +615,7 @@ describe("tasmee-defensive-tracker", () => {
     assert.equal(snap.accuracy.skippedCount, 0);
   });
 
-  it("never backtracks into a previous ayah even when two consecutive words match", () => {
+  it("allows backtracking into the previous ayah when two consecutive words match", () => {
     const slice = buildMultiAyahSlice();
     const tracker = new TasmeeDefensiveTracker(slice);
 
@@ -622,12 +625,12 @@ describe("tasmee-defensive-tracker", () => {
     );
     assert.equal(snap.cursorWordIndex, 3);
 
-    // Repeat ayah 1 words while cursor is on 1:2:2 -> must not cross ayah boundary.
+    // Repeat ayah 1 words while cursor is on 1:2:2 -> allowed to cross into previous ayah.
     snap = tracker.pushChunk(
       mkChunk([3, 31, 1, 4, 32, 1, 5, 33, 1, 3, 31, 1, 4, 32, 1], true),
     );
-    assert.equal(snap.isBacktracking, false);
-    assert.notEqual(snap.lastEvent?.kind, "backtrack_resync");
+    assert.equal(snap.isBacktracking, true);
+    assert.equal(snap.cursorWordIndex, 2);
   });
 
   it("consumes fluent repeat of previous word within same ayah without penalizing next word", () => {

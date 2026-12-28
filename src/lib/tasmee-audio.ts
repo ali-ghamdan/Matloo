@@ -1,4 +1,23 @@
 let sharedAudioCtx: AudioContext | null = null;
+let lastTonePlayedAtMs = 0;
+const TONE_COOLDOWN_MS = 700;
+
+function canPlayTone(): boolean {
+  const now = Date.now();
+  if (now - lastTonePlayedAtMs < TONE_COOLDOWN_MS) {
+    return false;
+  }
+  lastTonePlayedAtMs = now;
+  return true;
+}
+
+export function primeTasmeeAudio(): void {
+  try {
+    getAudioContext();
+  } catch {
+    // Ignore audio errors in headless or restricted contexts.
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") {
@@ -26,6 +45,7 @@ function getAudioContext(): AudioContext | null {
  */
 export function playTasmeeErrorBuzz(): void {
   try {
+    if (!canPlayTone()) return;
     const ctx = getAudioContext();
     if (!ctx) return;
 
@@ -61,6 +81,7 @@ export function playTasmeeErrorBuzz(): void {
  */
 export function playTasmeeWarningTone(): void {
   try {
+    if (!canPlayTone()) return;
     const ctx = getAudioContext();
     if (!ctx) return;
 

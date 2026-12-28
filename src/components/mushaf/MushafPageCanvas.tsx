@@ -632,6 +632,7 @@ export function MushafPageCanvas({
     let activeWordIndexOnPage = -1;
     const selfCorrectedIndices: number[] = [];
     const skippedIndices: number[] = [];
+    const uncertainIndices: number[] = [];
     if (tasmeeOverlay?.active) {
       if (tasmeeOverlay.maskStyle !== "none") {
         maskedWordIndices = [];
@@ -760,6 +761,17 @@ export function MushafPageCanvas({
               band,
               layer: 4,
             });
+          }
+        }
+        if (tasmeeOverlay.uncertainWordKeys) {
+          for (const wordKey of tasmeeOverlay.uncertainWordKeys) {
+            const parts = wordKey.split(":").map(Number);
+            if (parts.length === 3) {
+              const idx = page.findWord(parts[0], parts[1], parts[2]);
+              if (idx >= 0) {
+                uncertainIndices.push(idx);
+              }
+            }
           }
         }
       }
@@ -950,7 +962,9 @@ export function MushafPageCanvas({
 
     if (
       tasmeeOverlay?.active &&
-      (selfCorrectedIndices.length > 0 || skippedIndices.length > 0)
+      (selfCorrectedIndices.length > 0 ||
+        skippedIndices.length > 0 ||
+        uncertainIndices.length > 0)
     ) {
       const ctx = canvas.getContext("2d");
       if (ctx) {
@@ -969,6 +983,20 @@ export function MushafPageCanvas({
           ctx.lineWidth = 1.75 * dpr;
           ctx.setLineDash([4 * dpr, 3 * dpr]);
           for (const idx of skippedIndices) {
+            const box = page.wordBoundsView(idx);
+            if (box.x1 <= box.x0) continue;
+            const y = (box.y1 + 1.5) * dpr;
+            ctx.beginPath();
+            ctx.moveTo((box.x0 + 2) * dpr, y);
+            ctx.lineTo((box.x1 - 2) * dpr, y);
+            ctx.stroke();
+          }
+        }
+        if (uncertainIndices.length > 0) {
+          ctx.strokeStyle = "#64748B";
+          ctx.lineWidth = 1.75 * dpr;
+          ctx.setLineDash([2 * dpr, 3 * dpr]);
+          for (const idx of uncertainIndices) {
             const box = page.wordBoundsView(idx);
             if (box.x1 <= box.x0) continue;
             const y = (box.y1 + 1.5) * dpr;

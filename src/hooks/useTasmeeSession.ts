@@ -48,6 +48,7 @@ import { TasmeeVoiceRecorder } from "@/lib/tasmee-recorder";
 import {
   playTasmeeErrorBuzz,
   playTasmeeWarningTone,
+  primeTasmeeAudio,
 } from "@/lib/tasmee-audio";
 import {
   formatLastHeardLine,
@@ -161,6 +162,8 @@ export function useTasmeeSession(
     useState<StreamCursorSnapshot | null>(null);
   const [wordFullStatuses, setWordFullStatuses] =
     useState<Readonly<Record<string, WordStatus>>>({});
+  const [uncertainWordKeys, setUncertainWordKeys] =
+    useState<ReadonlySet<string>>(() => new Set());
   const [lifecycleState, setLifecycleState] =
     useState<SessionLifecycleState>("idle");
   const [isBacktracking, setIsBacktracking] = useState(false);
@@ -293,6 +296,13 @@ export function useTasmeeSession(
     (snap: DefensiveTrackerSnapshot) => {
       setCursorSnapshot(adaptDefensiveSnapshot(snap));
       setWordFullStatuses(snap.wordStatuses);
+      const nextUncertain = new Set<string>();
+      for (const rec of snap.words) {
+        if (rec.isUncertain) {
+          nextUncertain.add(rec.wordKey);
+        }
+      }
+      setUncertainWordKeys(nextUncertain);
       setIsBacktracking(snap.isBacktracking);
       setActiveDurationMs(snap.activeDurationMs);
     },
@@ -617,6 +627,15 @@ export function useTasmeeSession(
             snap.lastEvent &&
             snap.lastEvent.seq > lastHandledEventSeqRef.current
           ) {
+            if (
+              snap.lastEvent.kind === "lookahead_skip" &&
+              soundEnabledRef.current &&
+              snap.lastEvent.skippedWordKeys?.some(
+                (key) => tracker.getStateMachine().getWordRecord(key)?.status === "skipped",
+              )
+            ) {
+              playTasmeeWarningTone();
+            }
             // Streaming recognition is used only for position and timing.
             // Pronunciation feedback is calculated once, after finish().
             lastHandledEventSeqRef.current = snap.lastEvent.seq;
@@ -1104,6 +1123,10 @@ export function useTasmeeSession(
       flagsRef.current = [];
       takeAudioOffsetMsRef.current = 0;
       unevaluatedAyahKeysRef.current = new Set();
+      setUncertainWordKeys(new Set());
+      if (config.soundEnabled) {
+        primeTasmeeAudio();
+      }
       setInspectedFlagKey(null);
       setHeardText("");
       setProcessingStage(null);
@@ -2061,13 +2084,14 @@ export function useTasmeeSession(
       revealedWordKeySet: revealedSet,
       wordStatuses: cursorSnapshot?.wordStatuses ?? {},
       wordFullStatuses,
+      uncertainWordKeys,
       activeWordKey: cursorSnapshot?.activeWordKey ?? null,
       activePhoneme: cursorSnapshot?.activePhoneme ?? null,
       pendingWarningWordKey: cursorSnapshot?.pendingWarningWordKey ?? null,
       tempUnmaskedAyahKey,
       flaggedWords: flagMap,
     };
-  }, [isActive, slice, activeConfig, cursorSnapshot, wordFullStatuses, flags, tempUnmaskedAyahKey, isDetectingAyah]);
+  }, [isActive, slice, activeConfig, cursorSnapshot, wordFullStatuses, uncertainWordKeys, flags, tempUnmaskedAyahKey, isDetectingAyah]);
 
   const inspectedFlags = useMemo(
     () =>

@@ -112,10 +112,7 @@ interface FreeAyahCandidate {
   eliminated: boolean;
 }
 
-function isLongDistinctiveAyahStart(word: ReferenceWord): boolean {
-  if (word.wordNumber !== 1 || word.tokenIds.length < BACKTRACK_DISTINCTIVE_START_MIN_TOKENS) {
-    return false;
-  }
+function countConsonants(word: ReferenceWord): number {
   let consonantCount = 0;
   for (let i = 0; i < word.tokenIds.length; i += 1) {
     const id = word.tokenIds[i];
@@ -123,7 +120,14 @@ function isLongDistinctiveAyahStart(word: ReferenceWord): boolean {
       consonantCount += 1;
     }
   }
-  return consonantCount >= BACKTRACK_DISTINCTIVE_START_MIN_CONSONANTS;
+  return consonantCount;
+}
+
+function isLongDistinctiveAyahStart(word: ReferenceWord): boolean {
+  if (word.wordNumber !== 1 || word.tokenIds.length < BACKTRACK_DISTINCTIVE_START_MIN_TOKENS) {
+    return false;
+  }
+  return countConsonants(word) >= BACKTRACK_DISTINCTIVE_START_MIN_CONSONANTS;
 }
 
 function findBestWordCandidate(
@@ -473,6 +477,7 @@ export class TasmeeDefensiveTracker {
           this.consumedHeardCount,
           this.consumedHeardCount + match.bestL,
         );
+        this.stateMachine.resetAttempts(expected.wordKey);
         this.stateMachine.markWord(expected.wordKey, "located", {
           startMs: timing?.startMs,
           endMs: timing?.endMs,
@@ -603,7 +608,8 @@ export class TasmeeDefensiveTracker {
 
       // This is an alignment retry, not a detected pronunciation mistake.
       // Keep the cursor here for a few further chunks when configured to do so.
-      if (this.holdOnMistake && this.attemptsOnCurrentWord < this.maxAttempts) {
+      const minAttemptsToAdvance = this.holdOnMistake ? this.maxAttempts : 2;
+      if (this.attemptsOnCurrentWord < minAttemptsToAdvance) {
         this.lastEvent = {
           seq: ++this.eventSeq,
           kind: "alignment_wait",
@@ -615,6 +621,9 @@ export class TasmeeDefensiveTracker {
 
       const finalAttempt = this.attemptsOnCurrentWord;
       this.attemptsOnCurrentWord = 0;
+      this.stateMachine.markWord(expected.wordKey, "located", {
+        isUncertain: true,
+      });
       this.stateMachine.setCursorWordIndex(cursor + 1);
       this.highWaterCursor = Math.max(this.highWaterCursor, cursor + 1);
       this.stateMachine.setBacktracking(cursor + 1 < this.highWaterCursor);
@@ -994,6 +1003,19 @@ export class TasmeeDefensiveTracker {
    * upcoming word. prev1 may belong to the previous ayah (final word
    * repeated before starting the next ayah).
    */
+  private onReRecited(wordIndex: number, timing?: WordTimingSpan): void {
+    const word = this.slice.words[wordIndex];
+    if (!word) {
+      return;
+    }
+    this.stateMachine.resetAttempts(word.wordKey);
+    this.stateMachine.markWord(
+      word.wordKey,
+      "located",
+      timing ? { startMs: timing.startMs, endMs: timing.endMs } : {},
+    );
+  }
+
   private tryConsumeTrailingRepeat(
     cursor: number,
     tail: readonly number[],
@@ -1046,6 +1068,7 @@ export class TasmeeDefensiveTracker {
         if (cand1.consSim >= 0.85) {
           this.consumedHeardCount += cand1.bestL;
           this.attemptsOnCurrentWord = 0;
+          this.onReRecited(cursor - 1);
           return "consumed";
         }
         return "none";
@@ -1081,6 +1104,7 @@ export class TasmeeDefensiveTracker {
         }
         this.consumedHeardCount += cand1.bestL;
         this.attemptsOnCurrentWord = 0;
+        this.onReRecited(cursor - 1);
         return "consumed";
       }
 
@@ -1099,6 +1123,7 @@ export class TasmeeDefensiveTracker {
         }
         this.consumedHeardCount += cand1.bestL + cand1Again.bestL;
         this.attemptsOnCurrentWord = 0;
+        this.onReRecited(cursor - 1);
         return "consumed";
       }
     }
@@ -1155,6 +1180,7 @@ export class TasmeeDefensiveTracker {
               }
               this.consumedHeardCount += cand2.bestL;
               this.attemptsOnCurrentWord = 0;
+              this.onReRecited(cursor - 2);
               return "consumed";
             }
           } else if (!isFinal) {
@@ -1191,11 +1217,21 @@ export class TasmeeDefensiveTracker {
     } | null = null;
     let hasPartialPrefix = false;
     const minLookbackIndex = Math.max(0, cursor - this.backtrackLookbackWords);
+    let prevAyah: { surah: number; ayah: number } | null = null;
+    const isTailCurrentPrefix =
+      !isFinal &&
+      tail.length > 0 &&
+      tail.length < currentWord.tokenIds.length &&
+      tokenSimilarity(tail, currentWord.tokenIds.slice(0, tail.length)) >= 0.65;
 
     for (let k = cursor - 1; k >= minLookbackIndex; k -= 1) {
       const w = this.slice.words[k];
       if (w.surah !== currentWord.surah || w.ayah !== currentWord.ayah) {
-        break;
+        if (!prevAyah) {
+          prevAyah = { surah: w.surah, ayah: w.ayah };
+        } else if (w.surah !== prevAyah.surah || w.ayah !== prevAyah.ayah) {
+          break;
+        }
       }
       const record = this.stateMachine.getWordRecord(w.wordKey);
       if (!record || record.status === "hidden") {
@@ -1237,9 +1273,14 @@ export class TasmeeDefensiveTracker {
       if (k + 1 < cursor) {
         const nextWord = this.slice.words[k + 1];
         const nextRecord = this.stateMachine.getWordRecord(nextWord.wordKey);
+        const sameAllowedAyah =
+          (nextWord.surah === currentWord.surah &&
+            nextWord.ayah === currentWord.ayah) ||
+          (prevAyah !== null &&
+            nextWord.surah === prevAyah.surah &&
+            nextWord.ayah === prevAyah.ayah);
         if (
-          nextWord.surah === currentWord.surah &&
-          nextWord.ayah === currentWord.ayah &&
+          sameAllowedAyah &&
           nextRecord &&
           nextRecord.status !== "hidden"
         ) {
@@ -1280,6 +1321,20 @@ export class TasmeeDefensiveTracker {
         }
       }
 
+      const isSingleWordRecoverable =
+        cursor - k <= 2 &&
+        (record.status === "skipped" ||
+          record.status === "error" ||
+          record.status === "warning" ||
+          record.isUncertain === true) &&
+        cand.consSim >= 0.85 &&
+        countConsonants(w) >= 2 &&
+        !isTailCurrentPrefix;
+
+      if (isSingleWordRecoverable) {
+        confirmed = true;
+      }
+
       if (
         !confirmed &&
         isLongDistinctiveAyahStart(w) &&
@@ -1307,6 +1362,7 @@ export class TasmeeDefensiveTracker {
 
     this.consumedHeardCount += best.cand.bestL;
     this.attemptsOnCurrentWord = 0;
+    this.onReRecited(best.k);
     const nextCursor = best.k + 1;
     this.highWaterCursor = Math.max(this.highWaterCursor, cursor);
     this.stateMachine.setCursorWordIndex(nextCursor);
@@ -1483,12 +1539,25 @@ export class TasmeeDefensiveTracker {
         .slice(cursor, targetIdx)
         .map((word) => word.wordKey);
 
+      for (const skippedKey of skippedWordKeys) {
+        const rec = this.stateMachine.getWordRecord(skippedKey);
+        if (rec && rec.attempts > 0) {
+          this.stateMachine.markWord(skippedKey, "located", {
+            isUncertain: true,
+          });
+        } else {
+          this.stateMachine.markWord(skippedKey, "skipped");
+        }
+        this.stateMachine.resetAttempts(skippedKey);
+      }
+
       const timing = this.recordWordTiming(
         targetWord.wordKey,
         tokenSpans,
         this.consumedHeardCount,
         this.consumedHeardCount + mTarget.bestL,
       );
+      this.stateMachine.resetAttempts(targetWord.wordKey);
       this.stateMachine.markWord(targetWord.wordKey, "located", {
         startMs: timing?.startMs,
         endMs: timing?.endMs,

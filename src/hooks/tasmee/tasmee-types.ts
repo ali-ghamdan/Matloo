@@ -55,6 +55,7 @@ export interface TasmeeCanvasOverlay {
   readonly revealedWordKeySet: ReadonlySet<string>;
   readonly wordStatuses: Readonly<Record<string, LiveWordStatus>>;
   readonly wordFullStatuses?: Readonly<Record<string, WordStatus>>;
+  readonly uncertainWordKeys?: ReadonlySet<string>;
   readonly activeWordKey: string | null;
   readonly activePhoneme?: ActivePhonemePosition | null;
   readonly activePhonemeTokenIds?: readonly number[] | null;

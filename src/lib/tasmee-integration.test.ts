@@ -178,14 +178,14 @@ describe("tasmee-integration", () => {
 
     assert.equal(snap.cursorWordIndex, 4);
     assert.equal(snap.wordStatuses["1:1:1"], "located");
-    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:2"], "skipped");
     assert.equal(snap.wordStatuses["1:1:3"], "located");
     assert.equal(snap.wordStatuses["1:1:4"], "located");
     assert.equal(snap.accuracy.errorCount, 0);
-    assert.equal(snap.accuracy.skippedCount, 0);
+    assert.equal(snap.accuracy.skippedCount, 1);
     assert.equal(
       tracker.getStateMachine().getWordRecord("1:1:2")?.status,
-      "hidden",
+      "skipped",
     );
   });
 
@@ -226,7 +226,8 @@ describe("tasmee-integration", () => {
       mkChunk([...streamAfterWord1, ...wrong, ...wrong, ...wrong]),
     );
     assert.equal(snap.cursorWordIndex, 2);
-    assert.equal(snap.wordStatuses["1:1:2"], "hidden");
+    assert.equal(snap.wordStatuses["1:1:2"], "located");
+    assert.equal(snap.words[1]?.isUncertain, true);
     assert.equal(snap.lastEvent?.kind, "position_advanced");
     assert.equal(snap.accuracy.errorCount, 0);
     assert.equal(snap.accuracy.selfCorrectedCount, 0);
@@ -349,13 +350,13 @@ describe("tasmee-integration", () => {
       buildSlice([{ surah: 2, ayah: 2, tokenIds: [3, 31, 4] }]),
       { holdOnMistake: false },
     );
-    const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1]));
-    assert.equal(snap.wordStatuses["2:2:1"], "hidden");
+    const snap = tracker.pushChunk(mkChunk([20, 32, 21, 1, 20, 32, 21, 1]));
+    assert.equal(snap.wordStatuses["2:2:1"], "located");
     const record = snap.words[0];
-    assert.equal(record?.isUncertain, undefined);
+    assert.equal(record?.isUncertain, true);
     assert.equal(record?.ruleClass, undefined);
     assert.equal(snap.accuracy.errorCount, 0);
-    assert.equal(snap.accuracy.uncertainCount, 0);
+    assert.equal(snap.accuracy.uncertainCount, 1);
     assert.equal(snap.lastEvent?.kind, "position_advanced");
   });
 });
