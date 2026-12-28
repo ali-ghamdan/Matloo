@@ -77,6 +77,7 @@ export interface TasmeeStartConfig {
   readonly sensitivity: TasmeeSensitivity;
   readonly holdOnMistake: boolean;
   readonly detectTajweed: boolean;
+  readonly checkMadd?: boolean;
   readonly includeUnverifiedChecks: boolean;
   readonly soundEnabled: boolean;
   readonly noiseSuppression?: boolean;

@@ -160,6 +160,7 @@ export function TasmeeSetupDialog({
   const [sheikhQuizEnabled, setSheikhQuizEnabled] = useState<boolean>(true);
   const [sheikhQuestionCount, setSheikhQuestionCount] = useState<number>(5);
   const [detectTajweed, setDetectTajweed] = useState<boolean>(false);
+  const [checkMadd, setCheckMadd] = useState<boolean>(false);
   const [noiseSuppression, setNoiseSuppression] = useState<boolean>(
     () => loadTasmeeAudioSettings().noiseSuppression,
   );
@@ -456,6 +457,7 @@ export function TasmeeSetupDialog({
         sensitivity,
         holdOnMistake: mode === "follow_along" ? false : holdOnMistake,
         detectTajweed: mode === "follow_along" ? true : detectTajweed,
+        checkMadd,
         freeRecitation: scopeMode === "auto",
         includeUnverifiedChecks: mode === "follow_along" || detectTajweed,
         soundEnabled: true,
@@ -934,6 +936,20 @@ export function TasmeeSetupDialog({
                             className="size-4 accent-primary"
                           />
                         </label>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span className="flex flex-col gap-0.5">
+                            <span>فحص المد (تجريبي)</span>
+                            <span className="text-[0.75rem] text-muted-foreground">
+                              مفتاح مستقل لفحص مقدار المد دون تفعيل بقية فحوص التجويد.
+                            </span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={checkMadd}
+                            onChange={(e) => setCheckMadd(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
                         <label className="flex cursor-pointer items-center justify-between rounded-md border-purple-500/40 bg-purple-500/10 px-3 py-2 text-purple-700 dark:text-purple-300">
                           <span>المساعدة التلقائية عند الصمت (٣–٥ ثوانٍ)</span>
                           <input
@@ -953,6 +969,15 @@ export function TasmeeSetupDialog({
                             type="checkbox"
                             checked={detectTajweed}
                             onChange={(e) => setDetectTajweed(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between rounded-md border border-border bg-secondary/20 px-3 py-2">
+                          <span>فحص المد (تجريبي)</span>
+                          <input
+                            type="checkbox"
+                            checked={checkMadd}
+                            onChange={(e) => setCheckMadd(e.target.checked)}
                             className="size-4 accent-primary"
                           />
                         </label>

@@ -721,6 +721,7 @@ export function useTasmeeSession(
           const optInChecks = resolveAppOptInChecks({
             includeUnverifiedChecks: config.includeUnverifiedChecks,
             detectTajweed: config.detectTajweed,
+            checkMadd: config.checkMadd,
           });
 
           const rawWordTimings = tracker.snapshot().wordTimings;
@@ -751,10 +752,29 @@ export function useTasmeeSession(
               enabledOptInChecks: optInChecks,
               snrWindows: snrWindows && snrWindows.length > 0 ? snrWindows : undefined,
               wordTimings: takeOffsetMs > 0 ? relativeWordTimings : rawWordTimings,
+              includeEngineTrace: import.meta.env.DEV,
             },
           );
           if (isStaleTake()) {
             return;
+          }
+
+          if (import.meta.env.DEV) {
+            const calCtx = model.calibration?.context(contextName) as
+              | Record<string, unknown>
+              | undefined;
+            console.debug("[tasmee:diag]", {
+              evaluated: evaluation.evaluated,
+              preset: evaluation.preset,
+              contextName: evaluation.contextName,
+              checkedCountByRule: evaluation.checkedCountByRule,
+              flaggedCountByRule: evaluation.flaggedCountByRule,
+              calibrationSites: calCtx?.sites,
+              calibrationMadd: calCtx?.madd,
+              calibrationQalqalah: calCtx?.qalqalah,
+              calibrationGemination: calCtx?.gemination,
+              engineTrace: evaluation.engineTrace,
+            });
           }
 
           if (!evaluation.evaluated) {

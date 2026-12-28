@@ -1329,6 +1329,7 @@ export const APP_TAJWEED_OPT_IN_CHECKS: readonly string[] = [
 export function resolveAppOptInChecks(options: {
   readonly includeUnverifiedChecks?: boolean;
   readonly detectTajweed?: boolean;
+  readonly checkMadd?: boolean;
 }): string[] {
   const checks = new Set<string>();
   if (options.includeUnverifiedChecks) {
@@ -1340,6 +1341,8 @@ export function resolveAppOptInChecks(options: {
     for (const check of APP_TAJWEED_OPT_IN_CHECKS) {
       checks.add(check);
     }
+  } else if (options.checkMadd) {
+    checks.add("madd");
   }
   return [...checks];
 }
