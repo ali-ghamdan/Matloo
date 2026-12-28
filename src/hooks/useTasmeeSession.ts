@@ -40,6 +40,7 @@ import {
   type LiveWordStatus,
   type TakeHeadDiagnostics,
   type WordPhonemeSpan,
+  type WordTimingSpan,
   type StreamCursorSnapshot,
 } from "@/lib/tasmee-feedback";
 import type { SpeakingRateSnapshot } from "@/lib/tasmee-speaking-rate";
@@ -205,6 +206,8 @@ export function useTasmeeSession(
   const soundEnabledRef = useRef<boolean>(true);
   const lastSpeechDetectedRef = useRef<boolean>(false);
   const flagsRef = useRef<TasmeeFlagItem[]>([]);
+  const takeAudioOffsetMsRef = useRef<number>(0);
+  const unevaluatedAyahKeysRef = useRef<Set<string>>(new Set());
   const evaluationExtrasRef = useRef<{
     headDiagnostics?: TakeHeadDiagnostics;
     speakingRate?: SpeakingRateSnapshot;
@@ -373,11 +376,7 @@ export function useTasmeeSession(
           defensiveTrackerRef.current = tracker;
           stateMachineRef.current = tracker.getStateMachine();
         }
-        tracker.beginTake(
-          sessionStartedAtRef.current > 0
-            ? Date.now() - sessionStartedAtRef.current
-            : 0,
-        );
+        tracker.beginTake(takeAudioOffsetMsRef.current);
         let openingSkipOffset = 0;
         lastAudioActivityAtRef.current = Date.now();
 
@@ -582,11 +581,7 @@ export function useTasmeeSession(
               freeRecitation: false,
               accuracyWeights: getAccuracyWeightsForMode(config.mode),
             });
-            nextTracker.beginTake(
-              sessionStartedAtRef.current > 0
-                ? Date.now() - sessionStartedAtRef.current
-                : 0,
-            );
+            nextTracker.beginTake(takeAudioOffsetMsRef.current);
             defensiveTrackerRef.current = nextTracker;
             stateMachineRef.current = nextTracker.getStateMachine();
             tracker = nextTracker;
@@ -684,6 +679,18 @@ export function useTasmeeSession(
         setIsListening(false);
         setSpeechDetected(false);
 
+        const takeOffsetMs = takeAudioOffsetMsRef.current;
+        const durationHead =
+          heads.get("timing_log_probs") ?? heads.get("log_probs");
+        const takeDurationMs =
+          durationHead && durationHead.frames > 0
+            ? durationHead.frames *
+              (durationHead.frameMs > 0 ? durationHead.frameMs : 20)
+            : 0;
+        if (takeDurationMs > 0) {
+          takeAudioOffsetMsRef.current += takeDurationMs;
+        }
+
         const { startWordIndex, endWordIndex } = tracker.getTakeWordRange();
         const evalSlice =
           endWordIndex > startWordIndex
@@ -697,6 +704,23 @@ export function useTasmeeSession(
             detectTajweed: config.detectTajweed,
           });
 
+          const rawWordTimings = tracker.snapshot().wordTimings;
+          const relativeWordTimings: Record<string, WordTimingSpan> = {};
+          if (takeOffsetMs > 0) {
+            for (const [wk, span] of Object.entries(rawWordTimings)) {
+              relativeWordTimings[wk] = {
+                startMs: Math.max(0, span.startMs - takeOffsetMs),
+                endMs: Math.max(0, span.endMs - takeOffsetMs),
+                ...(span.cutStartMs !== undefined
+                  ? { cutStartMs: Math.max(0, span.cutStartMs - takeOffsetMs) }
+                  : {}),
+                ...(span.cutEndMs !== undefined
+                  ? { cutEndMs: Math.max(0, span.cutEndMs - takeOffsetMs) }
+                  : {}),
+              };
+            }
+          }
+
           const snrWindows = vadGateRef.current?.exportSnrWindows();
           const evaluation = await evaluateTakeOffThread(
             heads,
@@ -707,75 +731,132 @@ export function useTasmeeSession(
               preset: config.sensitivity,
               enabledOptInChecks: optInChecks,
               snrWindows: snrWindows && snrWindows.length > 0 ? snrWindows : undefined,
-              wordTimings: tracker.snapshot().wordTimings,
+              wordTimings: takeOffsetMs > 0 ? relativeWordTimings : rawWordTimings,
             },
           );
           if (isStaleTake()) {
             return;
           }
 
-          {
-            const extras = evaluationExtrasRef.current;
-            for (const [rule, n] of Object.entries(evaluation.checkedCountByRule)) {
-              extras.checkedByRule[rule] = (extras.checkedByRule[rule] ?? 0) + n;
+          if (!evaluation.evaluated) {
+            setPauseReason("تعذّر تقييم النطق في هذا المقطع");
+            for (const ayah of evalSlice.ayahs) {
+              unevaluatedAyahKeysRef.current.add(`${ayah.surah}:${ayah.ayah}`);
             }
-            for (const [rule, n] of Object.entries(evaluation.flaggedCountByRule)) {
-              extras.flaggedByRule[rule] = (extras.flaggedByRule[rule] ?? 0) + n;
+          } else {
+            const shiftedWordPhonemeSpans: Record<string, readonly WordPhonemeSpan[]> = {};
+            for (const [wk, spans] of Object.entries(evaluation.wordPhonemeSpans)) {
+              shiftedWordPhonemeSpans[wk] =
+                takeOffsetMs > 0
+                  ? spans.map((s) => ({
+                      ...s,
+                      startMs: s.startMs + takeOffsetMs,
+                      endMs: s.endMs + takeOffsetMs,
+                    }))
+                  : spans;
             }
-            extras.wordPhonemeSpans = {
-              ...extras.wordPhonemeSpans,
-              ...evaluation.wordPhonemeSpans,
-            };
-            extras.speakingRate = evaluation.speakingRate;
-            extras.headDiagnostics = {
-              ...evaluation.headDiagnostics,
-              headsPresent: [
-                ...new Set([
-                  ...(extras.headDiagnostics?.headsPresent ?? []),
-                  ...(evaluation.headDiagnostics?.headsPresent ?? []),
-                ]),
-              ],
-            };
-          }
-          const hafsFilteredFlags = filterPostTakeFlagsWithHafsRules(
-            evaluation.flags,
-            evalSlice,
+            const shiftedFlags =
+              takeOffsetMs > 0
+                ? evaluation.flags.map((f) => ({
+                    ...f,
+                    ...(f.startMs !== undefined
+                      ? { startMs: f.startMs + takeOffsetMs }
+                      : {}),
+                    ...(f.endMs !== undefined
+                      ? { endMs: f.endMs + takeOffsetMs }
+                      : {}),
+                  }))
+                : evaluation.flags;
+
             {
-              detectTajweed: config.detectTajweed,
-              exemptLetters: config.exemptLetters ?? [],
-            },
-          );
-          const newFlags: TasmeeFlagItem[] = hafsFilteredFlags.map((f) =>
-            buildTasmeeFlagItem(f, null, {
-              isUncertain: f.isUncertain,
-              snrDb: f.snrDb,
-              eventType: tasmeeEventTypeForFlag(f),
-              expectedText: uthmanicWordsRef.current.get(f.wordKey) ?? null,
-              predictedText:
-                f.ruleClass === "madd" && f.ruleDetails?.observedCount !== undefined
-                  ? `المقدار المقاس: ${f.ruleDetails.observedCount} حركات؛ المقبول: ${(f.ruleDetails.expectedCounts ?? []).join(" أو ")}`
-                  : f.ruleClass === "gemination" && f.ruleDetails?.heldProbability !== undefined
-                    ? `مؤشر استمرار الشدة: ${Math.round(f.ruleDetails.heldProbability * 100)}٪`
-                    : f.predictedUnits.length > 0
-                      ? phonemeIdsToArabic(f.predictedUnits) || null
-                      : null,
-            }),
-          );
-
-          // Audio cues follow only the completed, calibration-backed take result.
-          if (soundEnabledRef.current && newFlags.length > 0) {
-            if (newFlags.some((flag) => flag.severity === "red")) {
-              playTasmeeErrorBuzz();
-            } else {
-              playTasmeeWarningTone();
+              const extras = evaluationExtrasRef.current;
+              for (const [rule, n] of Object.entries(evaluation.checkedCountByRule)) {
+                extras.checkedByRule[rule] = (extras.checkedByRule[rule] ?? 0) + n;
+              }
+              for (const [rule, n] of Object.entries(evaluation.flaggedCountByRule)) {
+                extras.flaggedByRule[rule] = (extras.flaggedByRule[rule] ?? 0) + n;
+              }
+              extras.wordPhonemeSpans = {
+                ...extras.wordPhonemeSpans,
+                ...shiftedWordPhonemeSpans,
+              };
+              extras.speakingRate = evaluation.speakingRate;
+              extras.headDiagnostics = {
+                ...evaluation.headDiagnostics,
+                headsPresent: [
+                  ...new Set([
+                    ...(extras.headDiagnostics?.headsPresent ?? []),
+                    ...(evaluation.headDiagnostics?.headsPresent ?? []),
+                  ]),
+                ],
+              };
             }
-          }
 
-          if (newFlags.length > 0) {
+            const sm = tracker.getStateMachine();
+            const hafsFilteredFlags = filterPostTakeFlagsWithHafsRules(
+              shiftedFlags,
+              evalSlice,
+              {
+                detectTajweed: config.detectTajweed,
+                exemptLetters: config.exemptLetters ?? [],
+              },
+            ).filter((f) => {
+              const rec = sm.getWordRecord(f.wordKey);
+              return !rec || (rec.status !== "skipped" && rec.status !== "hidden");
+            });
+
+            const reEvaluatedWordKeys = new Set(
+              evalSlice.words
+                .filter((w) => {
+                  const rec = sm.getWordRecord(w.wordKey);
+                  return !rec || (rec.status !== "skipped" && rec.status !== "hidden");
+                })
+                .map((w) => w.wordKey),
+            );
+            const activeNewKeys = new Set(
+              hafsFilteredFlags.map((f) => `${f.wordKey}::${f.ruleClass}`),
+            );
+
+            const newFlags: TasmeeFlagItem[] = hafsFilteredFlags.map((f) =>
+              buildTasmeeFlagItem(f, null, {
+                isUncertain: f.isUncertain,
+                snrDb: f.snrDb,
+                eventType: tasmeeEventTypeForFlag(f),
+                expectedText: uthmanicWordsRef.current.get(f.wordKey) ?? null,
+                predictedText:
+                  f.ruleClass === "madd" && f.ruleDetails?.observedCount !== undefined
+                    ? `المقدار المقاس: ${f.ruleDetails.observedCount} حركات؛ المقبول: ${(f.ruleDetails.expectedCounts ?? []).join(" أو ")}`
+                    : f.ruleClass === "gemination" && f.ruleDetails?.heldProbability !== undefined
+                      ? `مؤشر استمرار الشدة: ${Math.round(f.ruleDetails.heldProbability * 100)}٪`
+                      : f.predictedUnits.length > 0
+                        ? phonemeIdsToArabic(f.predictedUnits) || null
+                        : null,
+              }),
+            );
+
+            // Audio cues follow only the completed, calibration-backed take result.
+            if (soundEnabledRef.current && newFlags.length > 0) {
+              if (newFlags.some((flag) => flag.severity === "red")) {
+                playTasmeeErrorBuzz();
+              } else {
+                playTasmeeWarningTone();
+              }
+            }
+
             setFlags((prev) => {
-              const merged = new Map(
-                prev.map((x) => [`${x.wordKey}::${x.ruleClass}`, x]),
-              );
+              const merged = new Map<string, TasmeeFlagItem>();
+              for (const x of prev) {
+                const key = `${x.wordKey}::${x.ruleClass}`;
+                if (
+                  !x.resolved &&
+                  reEvaluatedWordKeys.has(x.wordKey) &&
+                  !activeNewKeys.has(key)
+                ) {
+                  merged.set(key, { ...x, resolved: true });
+                } else {
+                  merged.set(key, x);
+                }
+              }
               for (const item of newFlags) {
                 merged.set(`${item.wordKey}::${item.ruleClass}`, item);
               }
@@ -783,65 +864,68 @@ export function useTasmeeSession(
               flagsRef.current = next;
               return next;
             });
-            const activeSessionId = sessionRecordIdRef.current;
-            if (isTauri() && activeSessionId !== null) {
-              void Promise.all(
-                hafsFilteredFlags.map((f) =>
-                  persistCalibratedFlag(activeSessionId, f, config.startPage, {
-                    isUncertain: f.isUncertain,
-                    snrDb: f.snrDb,
-                    eventType: tasmeeEventTypeForFlag(f),
-                    expectedText:
-                      uthmanicWordsRef.current.get(f.wordKey) ?? null,
-                    predictedText:
-                      f.ruleClass === "madd" && f.ruleDetails?.observedCount !== undefined
-                        ? `المقدار المقاس: ${f.ruleDetails.observedCount} حركات؛ المقبول: ${(f.ruleDetails.expectedCounts ?? []).join(" أو ")}`
-                        : f.ruleClass === "gemination" && f.ruleDetails?.heldProbability !== undefined
-                          ? `مؤشر استمرار الشدة: ${Math.round(f.ruleDetails.heldProbability * 100)}٪`
-                          : f.predictedUnits.length > 0
-                            ? phonemeIdsToArabic(f.predictedUnits) || null
-                            : null,
-                  }),
-                ),
-              ).then((persistedFlags) => {
-                const idByKey = new Map<string, number>();
-                for (const item of persistedFlags) {
-                  if (item.eventId !== null) {
-                    idByKey.set(`${item.wordKey}::${item.ruleClass}`, item.eventId);
-                  }
-                }
-                if (idByKey.size === 0) {
-                  return;
-                }
-                const patchList = (list: readonly TasmeeFlagItem[]) =>
-                  list.map((item) => {
-                    const id = idByKey.get(`${item.wordKey}::${item.ruleClass}`);
-                    return id !== undefined && item.eventId === null
-                      ? { ...item, eventId: id }
-                      : item;
-                  });
-                flagsRef.current = patchList(flagsRef.current);
-                setFlags((prev) => patchList(prev));
-                setSummary((prev) =>
-                  prev ? { ...prev, flags: patchList(prev.flags) } : prev,
-                );
-              });
-            }
-          }
 
-          if (evalSlice.ayahs.length > 0) {
-            try {
-              const firstAyah = evalSlice.ayahs[0];
-              const lastAyah = evalSlice.ayahs[evalSlice.ayahs.length - 1];
-              if (firstAyah.surah === lastAyah.surah) {
-                take.reportRecited(
-                  firstAyah.surah,
-                  firstAyah.ayah,
-                  lastAyah.ayah,
-                );
+            if (newFlags.length > 0) {
+              const activeSessionId = sessionRecordIdRef.current;
+              if (isTauri() && activeSessionId !== null) {
+                void Promise.all(
+                  hafsFilteredFlags.map((f) =>
+                    persistCalibratedFlag(activeSessionId, f, config.startPage, {
+                      isUncertain: f.isUncertain,
+                      snrDb: f.snrDb,
+                      eventType: tasmeeEventTypeForFlag(f),
+                      expectedText:
+                        uthmanicWordsRef.current.get(f.wordKey) ?? null,
+                      predictedText:
+                        f.ruleClass === "madd" && f.ruleDetails?.observedCount !== undefined
+                          ? `المقدار المقاس: ${f.ruleDetails.observedCount} حركات؛ المقبول: ${(f.ruleDetails.expectedCounts ?? []).join(" أو ")}`
+                          : f.ruleClass === "gemination" && f.ruleDetails?.heldProbability !== undefined
+                            ? `مؤشر استمرار الشدة: ${Math.round(f.ruleDetails.heldProbability * 100)}٪`
+                            : f.predictedUnits.length > 0
+                              ? phonemeIdsToArabic(f.predictedUnits) || null
+                              : null,
+                    }),
+                  ),
+                ).then((persistedFlags) => {
+                  const idByKey = new Map<string, number>();
+                  for (const item of persistedFlags) {
+                    if (item.eventId !== null) {
+                      idByKey.set(`${item.wordKey}::${item.ruleClass}`, item.eventId);
+                    }
+                  }
+                  if (idByKey.size === 0) {
+                    return;
+                  }
+                  const patchList = (list: readonly TasmeeFlagItem[]) =>
+                    list.map((item) => {
+                      const id = idByKey.get(`${item.wordKey}::${item.ruleClass}`);
+                      return id !== undefined && item.eventId === null
+                        ? { ...item, eventId: id }
+                        : item;
+                    });
+                  flagsRef.current = patchList(flagsRef.current);
+                  setFlags((prev) => patchList(prev));
+                  setSummary((prev) =>
+                    prev ? { ...prev, flags: patchList(prev.flags) } : prev,
+                  );
+                });
               }
-            } catch {
-              // Ignore reportRecited errors on already closed sessions.
+            }
+
+            if (evalSlice.ayahs.length > 0) {
+              try {
+                const firstAyah = evalSlice.ayahs[0];
+                const lastAyah = evalSlice.ayahs[evalSlice.ayahs.length - 1];
+                if (firstAyah.surah === lastAyah.surah) {
+                  take.reportRecited(
+                    firstAyah.surah,
+                    firstAyah.ayah,
+                    lastAyah.ayah,
+                  );
+                }
+              } catch {
+                // Ignore reportRecited errors on already closed sessions.
+              }
             }
           }
         }
@@ -999,6 +1083,8 @@ export function useTasmeeSession(
       setSummary(null);
       setFlags([]);
       flagsRef.current = [];
+      takeAudioOffsetMsRef.current = 0;
+      unevaluatedAyahKeysRef.current = new Set();
       setInspectedFlagKey(null);
       setHeardText("");
       setProcessingStage(null);
@@ -1566,7 +1652,7 @@ export function useTasmeeSession(
         sessionId,
         wordsRecited,
         totalWords,
-        mistakesCount: enrichedFlags.length,
+        mistakesCount: enrichedFlags.filter((f) => !f.resolved).length,
         peeksCount: peeksCountRef.current,
         selfCorrectedCount: accuracySummary?.selfCorrectedCount ?? 0,
         skippedCount: accuracySummary?.skippedCount ?? 0,
@@ -1611,6 +1697,8 @@ export function useTasmeeSession(
       isDetectingAyahRef.current = false;
       setIsDetectingAyah(false);
       isExtendingSliceRef.current = false;
+      takeAudioOffsetMsRef.current = 0;
+      unevaluatedAyahKeysRef.current = new Set();
       vadGateRef.current?.reset();
 
       if (isTauri() && sessionId !== null) {
@@ -1939,6 +2027,7 @@ export function useTasmeeSession(
     const revealedSet = new Set(cursorSnapshot?.revealedWordKeys ?? []);
     const flagMap = new Map<string, TasmeeFlagItem>();
     for (const f of flags) {
+      if (f.resolved) continue;
       const existing = flagMap.get(f.wordKey);
       if (!existing || (existing.severity !== "red" && f.severity === "red")) {
         flagMap.set(f.wordKey, f);
@@ -1964,7 +2053,7 @@ export function useTasmeeSession(
   const inspectedFlags = useMemo(
     () =>
       inspectedFlagKey
-        ? flags.filter((f) => f.wordKey === inspectedFlagKey)
+        ? flags.filter((f) => !f.resolved && f.wordKey === inspectedFlagKey)
         : [],
     [flags, inspectedFlagKey],
   );

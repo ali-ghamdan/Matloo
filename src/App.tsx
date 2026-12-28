@@ -1505,7 +1505,7 @@ function App() {
               heardText={tasmee.heardText}
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
-              mistakesCount={tasmee.flags.length}
+              mistakesCount={tasmee.flags.filter((f) => !f.resolved).length}
               inspectedFlags={tasmee.inspectedFlags}
               pauseReason={tasmee.pauseReason}
               error={tasmee.sessionError}
@@ -1543,7 +1543,7 @@ function App() {
               heardText={tasmee.heardText}
               wordsRecited={tasmee.cursorSnapshot?.cursorWordIndex ?? 0}
               totalWords={tasmee.slice?.words.length ?? 0}
-              mistakesCount={tasmee.flags.length}
+              mistakesCount={tasmee.flags.filter((f) => !f.resolved).length}
               attemptsOnCurrentWord={
                 tasmee.cursorSnapshot?.attemptsOnCurrentWord ?? 0
               }

@@ -44,6 +44,7 @@ export interface TasmeeFlagItem {
   readonly cutEndMs?: number;
   readonly isUncertain?: boolean;
   readonly snrDb?: number;
+  readonly resolved?: boolean;
 }
 
 export interface TasmeeCanvasOverlay {
