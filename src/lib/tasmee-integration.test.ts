@@ -257,8 +257,8 @@ describe("tasmee-integration", () => {
     const before = computeFairAccuracy(sm.getSnapshot().words);
     assert.equal(before.peekedCount, 1);
     assert.equal(before.errorCount, 1);
-    assert.equal(before.evaluatedWords, 2);
-    // Only explicit judgements count: 1.0 (correct) + 0.0 (error) = 1 / 2
+    assert.equal(before.evaluatedWords, 3);
+    // Peeked enters evaluatedWords with weight 0.5: (1.0 + 0.0 + 0.5) / 3 = 50%
     assert.equal(before.accuracyPercent, 50);
 
     sm.dismissMistake("1:1:2");
@@ -267,8 +267,8 @@ describe("tasmee-integration", () => {
     const after = computeFairAccuracy(sm.getSnapshot().words);
     assert.equal(after.errorCount, 0);
     assert.equal(after.correctCount, 2);
-    // Peeked navigation state is excluded: 1.0 + 1.0 = 2 / 2
-    assert.equal(after.accuracyPercent, 100);
+    // (1.0 + 1.0 + 0.5) / 3 = 83%
+    assert.equal(after.accuracyPercent, 83);
     assert.ok(after.accuracyPercent > before.accuracyPercent);
   });
 

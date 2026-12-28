@@ -30,6 +30,7 @@ export interface WordEvaluationRecord {
   readonly status: WordStatus;
   readonly attempts: number;
   readonly hadPriorError: boolean;
+  readonly wasPeeked: boolean;
   readonly ruleClass?: string;
   readonly isUncertain?: boolean;
   readonly heardTokenIds?: readonly number[];
@@ -150,6 +151,7 @@ export function computeFairAccuracy(
     const rec = records[i];
     if (rec.isUncertain) {
       uncertainCount += 1;
+      continue;
     }
     switch (rec.status) {
       case "hidden":
@@ -175,9 +177,13 @@ export function computeFairAccuracy(
         break;
       case "peeked":
         peekedCount += 1;
+        evaluatedWords += 1;
+        weightedSum += weights.peeked;
         break;
       case "skipped":
         skippedCount += 1;
+        evaluatedWords += 1;
+        weightedSum += weights.skipped;
         break;
       case "error":
         errorCount += 1;
@@ -246,6 +252,7 @@ export class TasmeeStateMachine {
         status: initialStatus,
         attempts: 0,
         hadPriorError: false,
+        wasPeeked: false,
       };
     });
     this.wordIndexByKey = indexMap;
@@ -274,6 +281,7 @@ export class TasmeeStateMachine {
         status: "hidden",
         attempts: 0,
         hadPriorError: false,
+        wasPeeked: false,
       });
     }
   }
@@ -364,6 +372,7 @@ export class TasmeeStateMachine {
           : "hidden",
       attempts: 0,
       hadPriorError: false,
+      wasPeeked: false,
     }));
   }
 
@@ -394,6 +403,21 @@ export class TasmeeStateMachine {
     return nextAttempts;
   }
 
+  resetAttempts(wordKey: string): void {
+    const idx = this.wordIndexByKey.get(wordKey);
+    if (idx === undefined) {
+      return;
+    }
+    const existing = this.records[idx];
+    if (existing.attempts === 0) {
+      return;
+    }
+    this.records[idx] = {
+      ...existing,
+      attempts: 0,
+    };
+  }
+
   markWord(
     wordKey: string,
     status: WordStatus,
@@ -404,24 +428,41 @@ export class TasmeeStateMachine {
       return null;
     }
     const existing = this.records[idx];
+    const GRADED: ReadonlySet<WordStatus> =
+      new Set(["correct", "self_corrected", "warning", "error"]);
+
+    const isGrade = GRADED.has(status);
+    const uncertain = metadata.isUncertain ?? false;
+    const wasPeeked = existing.wasPeeked || status === "peeked";
+
     const hadPriorError =
       existing.hadPriorError ||
-      existing.status === "error" ||
-      existing.status === "warning" ||
-      status === "error";
+      (!uncertain &&
+        (status === "error" || status === "warning" || status === "skipped"));
 
-    const resolvedStatus: WordStatus =
-      status === "correct" && hadPriorError && existing.status !== "peeked"
-        ? "self_corrected"
-        : status;
+    // الحالات المؤقتة لا تمحو حكمًا سابقًا
+    const keepExisting =
+      (status === "located" &&
+        (GRADED.has(existing.status) || existing.status === "peeked")) ||
+      (status === "peeked" && GRADED.has(existing.status));
+
+    let resolved: WordStatus = keepExisting ? existing.status : status;
+    if (status === "correct") {
+      resolved = wasPeeked ? "peeked" : hadPriorError ? "self_corrected" : "correct";
+    }
 
     const updated: WordEvaluationRecord = {
       ...existing,
-      status: resolvedStatus,
+      status: resolved,
       hadPriorError,
-      ruleClass: metadata.ruleClass ?? existing.ruleClass,
-      isUncertain: metadata.isUncertain ?? existing.isUncertain,
-      heardTokenIds: metadata.heardTokenIds ?? existing.heardTokenIds,
+      wasPeeked,
+      ruleClass: isGrade
+        ? metadata.ruleClass
+        : (metadata.ruleClass ?? existing.ruleClass),
+      isUncertain: isGrade ? uncertain : (metadata.isUncertain ?? existing.isUncertain),
+      heardTokenIds: isGrade
+        ? metadata.heardTokenIds
+        : (metadata.heardTokenIds ?? existing.heardTokenIds),
       startMs: metadata.startMs ?? existing.startMs,
       endMs: metadata.endMs ?? existing.endMs,
       snrDb: metadata.snrDb ?? existing.snrDb,

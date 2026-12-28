@@ -233,11 +233,13 @@ export function buildSummaryAyahs(
             ? "located"
             : fullStatus === "peeked"
               ? "peeked"
-              : fullStatus === "error"
-                ? "error"
-                : fullStatus === "warning"
-                  ? "warning"
-                  : "correct"
+              : fullStatus === "skipped"
+                ? "skipped"
+                : fullStatus === "error"
+                  ? "error"
+                  : fullStatus === "warning"
+                    ? "warning"
+                    : "correct"
         : (wordStatuses[word.wordKey] ?? "unrecited"),
       fullStatus,
       startMs: timing?.startMs,

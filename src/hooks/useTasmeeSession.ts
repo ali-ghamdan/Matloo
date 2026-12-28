@@ -805,6 +805,25 @@ export function useTasmeeSession(
               return !rec || (rec.status !== "skipped" && rec.status !== "hidden");
             });
 
+            for (const word of evalSlice.words) {
+              const rec = sm.getWordRecord(word.wordKey);
+              if (!rec || rec.status === "hidden" || rec.status === "skipped") continue;
+
+              const wordFlags = hafsFilteredFlags.filter((f) => f.wordKey === word.wordKey);
+              const sure = wordFlags.filter((f) => !f.isUncertain);
+
+              if (sure.length > 0) {
+                const worst = sure.find((f) => f.severity === "red") ?? sure[0];
+                sm.markWord(word.wordKey, worst.severity === "red" ? "error" : "warning", {
+                  ruleClass: worst.ruleClass,
+                });
+              } else if (wordFlags.length > 0 || rec.isUncertain) {
+                sm.markWord(word.wordKey, rec.status, { isUncertain: true });
+              } else {
+                sm.markWord(word.wordKey, "correct");
+              }
+            }
+
             const reEvaluatedWordKeys = new Set(
               evalSlice.words
                 .filter((w) => {

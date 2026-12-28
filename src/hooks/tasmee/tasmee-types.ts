@@ -96,7 +96,7 @@ export interface TasmeeSummaryAyah {
     readonly wordNumber: number;
     readonly textUthmani: string;
     readonly expectedTokenIds: readonly number[];
-    readonly status: LiveWordStatus | "unrecited";
+    readonly status: LiveWordStatus | "skipped" | "unrecited";
     readonly fullStatus?: WordStatus;
     readonly startMs?: number;
     readonly endMs?: number;

@@ -126,13 +126,15 @@ describe("tasmee-state-machine", () => {
     assert.equal(snap.accuracy.selfCorrectedCount, 1);
     assert.equal(snap.accuracy.peekedCount, 1);
     assert.equal(snap.accuracy.skippedCount, 1);
-    assert.equal(snap.accuracy.warningCount, 1);
+    assert.equal(snap.accuracy.warningCount, 0);
     assert.equal(snap.accuracy.errorCount, 1);
     assert.equal(snap.accuracy.uncertainCount, 1);
     assert.equal(snap.accuracy.hiddenCount, 0);
+    assert.equal(snap.accuracy.evaluatedWords, 5);
 
-    // Only explicit evaluation states count: 1.0 + 1.0 + 0.75 + 0 = 2.75 / 4 -> 69%
-    assert.equal(snap.accuracy.accuracyPercent, 69);
+    // Uncertain words are excluded; peeked (0.5) and skipped (0) are included:
+    // (1.0 + 1.0 + 0.5 + 0.0 + 0.0) / 5 = 50%
+    assert.equal(snap.accuracy.accuracyPercent, 50);
   });
 
   it("recalculates accuracy when dismissing a mistake and does not double-penalize", () => {
@@ -195,6 +197,7 @@ describe("tasmee-state-machine", () => {
       status,
       attempts: status === "self_corrected" ? 2 : 1,
       hadPriorError: status === "self_corrected",
+      wasPeeked: false,
     });
     const words: WordEvaluationRecord[] = [
       mkRecord(0, "correct"),
@@ -227,5 +230,35 @@ describe("tasmee-state-machine", () => {
     sm.reset();
     assert.equal(sm.getWordRecord("99:99:1")?.status, "hidden");
     assert.equal(sm.getSnapshot().words.length, initialTotal + 1);
+  });
+
+  it("preserves prior grades against located/peeked and clears error details on self_corrected", () => {
+    const sm = new TasmeeStateMachine(makeSlice());
+
+    sm.markWord("1:1:1", "error", { ruleClass: "cons_sub", heardTokenIds: [9] });
+    sm.markWord("1:1:1", "located");
+    assert.equal(sm.getWordRecord("1:1:1")?.status, "error");
+    assert.equal(sm.getWordRecord("1:1:1")?.ruleClass, "cons_sub");
+
+    sm.markWord("1:1:1", "peeked");
+    assert.equal(sm.getWordRecord("1:1:1")?.status, "error");
+    assert.equal(sm.getWordRecord("1:1:1")?.wasPeeked, true);
+
+    sm.markWord("1:1:2", "error", { ruleClass: "cons_sub", heardTokenIds: [7] });
+    sm.markWord("1:1:2", "correct");
+    assert.equal(sm.getWordRecord("1:1:2")?.status, "self_corrected");
+    assert.equal(sm.getWordRecord("1:1:2")?.ruleClass, undefined);
+    assert.equal(sm.getWordRecord("1:1:2")?.heardTokenIds, undefined);
+
+    sm.markWord("1:2:1", "peeked");
+    sm.markWord("1:2:1", "located");
+    assert.equal(sm.getWordRecord("1:2:1")?.status, "peeked");
+    sm.markWord("1:2:1", "correct");
+    assert.equal(sm.getWordRecord("1:2:1")?.status, "peeked");
+
+    sm.recordAttempt("1:2:2");
+    assert.equal(sm.getWordRecord("1:2:2")?.attempts, 1);
+    sm.resetAttempts("1:2:2");
+    assert.equal(sm.getWordRecord("1:2:2")?.attempts, 0);
   });
 });
