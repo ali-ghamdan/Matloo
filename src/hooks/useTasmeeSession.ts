@@ -1642,6 +1642,9 @@ export function useTasmeeSession(
               constraints: buildTasmeeCaptureConstraints(
                 config.noiseSuppression === true,
               ),
+              onPcmFrame: (frame16k) => {
+                vadGateRef.current?.processFrame(frame16k);
+              },
             })
             .then((started) => {
               if (!started) {
