@@ -28,10 +28,10 @@ val hasReleaseSigning = androidKeystoreProperties.getProperty("storeFile") != nu
 
 android {
     compileSdk = 37
-    namespace = "com.matloo.app"
+    namespace = "com.matloo.quran"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.matloo.app"
+        applicationId = "com.matloo.quran"
         minSdk = 26
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

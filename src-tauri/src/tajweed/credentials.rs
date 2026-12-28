@@ -96,7 +96,7 @@ pub(crate) fn resolve_credentials_from_ex(
     let app_id = clean_opt(runtime_app_id)
         .or(file_app_id)
         .or_else(|| clean_opt(build_app_id))
-        .unwrap_or_else(|| "com.matloo.app".to_string());
+        .unwrap_or_else(|| "com.matloo.quran".to_string());
 
     Some((key, app_id))
 }

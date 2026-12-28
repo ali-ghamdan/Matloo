@@ -2,8 +2,8 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Matloo",
   "mainBinaryName": "matloo",
-  "version": "0.4.0",
-  "identifier": "com.matloo.app",
+  "version": "0.5.0",
+  "identifier": "com.matloo.quran",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",

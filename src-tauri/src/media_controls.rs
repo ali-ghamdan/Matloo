@@ -47,7 +47,7 @@ fn create_media_controls(app: &AppHandle, window: &WebviewWindow) -> Option<Medi
     };
 
     let config = PlatformConfig {
-        dbus_name: "com.matloo.app",
+        dbus_name: "com.matloo.quran",
         display_name: "Matloo — متلو",
         hwnd,
     };

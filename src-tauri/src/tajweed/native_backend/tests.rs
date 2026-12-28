@@ -51,7 +51,7 @@ fn prefers_desktop_key_and_defaults_app_id() {
     );
     assert_eq!(
         resolved,
-        Some(("qlk_file_desktop".to_string(), "com.matloo.app".to_string()))
+        Some(("qlk_file_desktop".to_string(), "com.matloo.quran".to_string()))
     );
 }
 

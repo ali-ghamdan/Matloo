@@ -11,8 +11,8 @@ use crate::error::AppError;
 static STORAGE_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 /// Initializes and returns the unified Matloo storage root directory.
-/// - Desktop: `app.path().app_config_dir()` (e.g., `$XDG_CONFIG_HOME/com.matloo.app`).
-/// - Android: `getExternalFilesDir(null)` (`Android/data/com.matloo.app/files`) when available
+/// - Desktop: `app.path().app_config_dir()` (e.g., `$XDG_CONFIG_HOME/com.matloo.quran`).
+/// - Android: `getExternalFilesDir(null)` (`Android/data/com.matloo.quran/files`) when available
 ///   via `TasmeePlugin`, falling back to `app.path().app_data_dir()`.
 pub(crate) fn init_storage_root(app: &AppHandle) -> Result<PathBuf, AppError> {
     if let Some(existing) = STORAGE_ROOT.get() {

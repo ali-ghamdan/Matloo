@@ -50,7 +50,7 @@ fn emit_quranlab_env_from_file(target_os: &str) {
         if let Some(val) = file_vars.get(key) {
             println!("cargo:rustc-env={key}={val}");
         } else if key == "QURANLAB_APP_ID" && target_os == "android" {
-            println!("cargo:rustc-env=QURANLAB_APP_ID=com.matloo.app");
+            println!("cargo:rustc-env=QURANLAB_APP_ID=com.matloo.quran");
         }
     }
 }

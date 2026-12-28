@@ -1,4 +1,4 @@
-package com.matloo.app
+package com.matloo.quran
 
 import android.graphics.Color
 import android.os.Bundle

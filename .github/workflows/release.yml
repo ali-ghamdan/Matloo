@@ -65,6 +65,7 @@ jobs:
             echo "| **macOS** | Intel (x86_64) | \`.dmg\` (\`x64\`) |"
             echo "| **Linux** | x86_64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
             echo "| **Linux** | ARM64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
+            echo "| **Android** | ARM64 / ARMv7 | \`.apk\`, \`.aab\` |"
             echo ""
             echo "For \`.rpm\` installations (Fedora/RHEL/openSUSE), import the public signing key once for in-app updates:"
             echo "\`\`\`bash"
@@ -228,3 +229,50 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  build-android:
+    name: Build Android (Signed Release)
+    needs: prepare-release
+    uses: ./.github/workflows/android.yml
+    with:
+      build_debug: false
+    secrets: inherit
+
+  attach-android:
+    name: Attach Android Assets to Draft Release
+    needs: [prepare-release, publish-tauri, build-android]
+    if: always() && needs.prepare-release.result == 'success' && needs.build-android.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: matloo-android-release
+          path: android-release
+
+      - name: Upload APK/AAB to GitHub Release draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_NAME: "Matloo ${{ needs.prepare-release.outputs.tag_name }}"
+          RELEASE_BODY: ${{ needs.prepare-release.outputs.release_body }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "${TAG_NAME}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release create "${TAG_NAME}" \
+              --repo "${REPO}" \
+              --title "${RELEASE_NAME}" \
+              --notes "${RELEASE_BODY}" \
+              --draft
+          fi
+          shopt -s nullglob globstar
+          ASSETS=(android-release/**/*.apk android-release/**/*.aab)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "::error::No APK/AAB files found in matloo-android-release artifact"
+            exit 1
+          fi
+          gh release upload "${TAG_NAME}" "${ASSETS[@]}" --repo "${REPO}" --clobber

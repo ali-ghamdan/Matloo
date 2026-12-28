@@ -6,6 +6,11 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      build_debug:
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,7 +26,7 @@ jobs:
       QURANLAB_KEY_MOBILE: ${{ secrets.QURANLAB_KEY_MOBILE }}
       # The mobile key is bound to the Android applicationId; a QURANLAB_APP_ID
       # meant for other surfaces is refused with `app_not_allowed`.
-      QURANLAB_APP_ID: com.matloo.app
+      QURANLAB_APP_ID: com.matloo.quran
       ANDROID_HOME: ${{ github.workspace }}/.android-sdk
     steps:
       - uses: actions/checkout@v4
@@ -84,11 +89,13 @@ jobs:
           fi
 
       - name: Build debug APK
+        if: inputs.build_debug != false
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
           pnpm tauri android build --debug --target aarch64 --apk --ci
 
       - name: Upload debug APK
+        if: inputs.build_debug != false
         uses: actions/upload-artifact@v4
         with:
           name: matloo-android-debug-apk
