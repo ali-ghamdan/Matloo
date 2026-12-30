@@ -18,7 +18,7 @@ export function getCurrentMushafInkHex(): string {
     return MUSHAF_INK_HEX;
   }
   const theme = document.documentElement.dataset.theme;
-  if (theme === "light" || theme === "sepia" || theme === "dark") {
+  if (theme === "light" || theme === "sepia" || theme === "dark" || theme === "oled") {
     return getMushafInkHexForTheme(theme as ResolvedTheme);
   }
   return MUSHAF_INK_HEX;

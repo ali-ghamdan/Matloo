@@ -411,11 +411,12 @@ export function Titlebar({
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-medium text-foreground">المظهر</span>
-                <div className="grid grid-cols-4 gap-1" role="group" aria-label="المظهر">
+                <div className="grid grid-cols-5 gap-1" role="group" aria-label="المظهر">
                   {(
                     [
                       { value: "system", label: "النظام", Icon: MonitorIcon },
                       { value: "dark", label: "داكن", Icon: MoonIcon },
+                      { value: "oled", label: "أسود", Icon: SquareIcon },
                       { value: "light", label: "فاتح", Icon: SunIcon },
                       { value: "sepia", label: "ورقي", Icon: PaletteIcon },
                     ] as const
