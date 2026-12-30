@@ -254,7 +254,7 @@ No desktop titlebar, drag regions, or window controls on Android. `viewport-fit=
 * **Schemes (`src/lib/tajweed-settings.ts`):**
   * `dar-al-maarifa` (default): Dar Al-Ma'rifah printed mushaf preset (`21` QTD1 class indices).
   * `classic`: color-coded Hafs Tajweed families from `@quran.ws/tajweed-schemes` / `src/lib/quran-tajweed.ts`.
-  * Supports per-family hex color overrides (`#RRGGBB`) persisted in `matloo.tajweedSettings.v1` with instant fallback to `darkColor`, `lightColor`, or `sepiaColor`.
+  * Supports per-family hex color overrides (`#RRGGBB`) persisted in `matloo.tajweedSettings.v2` (non-destructive `v1 → v2` migration preserving an explicit `classic` choice) with instant fallback to `darkColor`, `lightColor`, or `sepiaColor`.
 * **Non-Color Cues:** Pair every Tajweed rule family and bookmark type with a unique non-color visual cue/icon and Arabic label (single ribbon vs stacked collection icon for bookmarks; distinct legend markers and tooltips for Tajweed rules).
 * **Tasmee' Visual Feedback:**
   * Mask blocks follow theme (`#2A2622` dark, `#141414` oled, `#E5E5E5` light, `#E4D7BD` sepia).
