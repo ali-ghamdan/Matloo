@@ -28,7 +28,7 @@ interface LegendBarEntry {
 export function TajweedPageLegend({
   pageNumber,
   activeMushafId = "hafs",
-  tajweedScheme = "classic",
+  tajweedScheme = "dar-al-maarifa",
   disabledFamilies,
   onToggleFamily,
   isDarkTheme = true,

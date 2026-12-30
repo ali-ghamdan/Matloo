@@ -25,6 +25,7 @@ describe("TajweedSettingsDialog", () => {
         onChangeFamilyColor={onChangeFamilyColor}
         onResetFamilyColor={onResetFamilyColor}
         onResetAllColors={onResetAllColors}
+        tajweedScheme="classic"
       />,
     );
 
@@ -74,6 +75,7 @@ describe("TajweedSettingsDialog", () => {
         onChangeFamilyColor={vi.fn()}
         onResetFamilyColor={vi.fn()}
         onResetAllColors={vi.fn()}
+        tajweedScheme="classic"
       />,
     );
 
@@ -97,6 +99,7 @@ describe("TajweedSettingsDialog", () => {
         onChangeFamilyColor={vi.fn()}
         onResetFamilyColor={vi.fn()}
         onResetAllColors={vi.fn()}
+        tajweedScheme="classic"
       />,
     );
 

@@ -9,7 +9,7 @@ export const TAJWEED_SETTINGS_STORAGE_KEY = "matloo.tajweedSettings.v1";
 
 export const DEFAULT_TAJWEED_SETTINGS: TajweedSettings = {
   colorOverrides: {},
-  scheme: "classic",
+  scheme: "dar-al-maarifa",
 };
 
 export function isTajweedSchemeId(value: unknown): value is TajweedSchemeId {

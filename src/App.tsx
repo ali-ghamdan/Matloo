@@ -1211,7 +1211,7 @@ function App() {
     onHighlightComplete: handleHighlightComplete,
     isTajweedEnabled: effectiveTajweedEnabled,
     tajweedColorOverrides: tajweedSettings.settings.colorOverrides,
-    tajweedScheme: tajweedSettings.settings.scheme ?? "classic",
+    tajweedScheme: tajweedSettings.settings.scheme ?? "dar-al-maarifa",
     disabledTajweedFamilies,
     onToggleTajweedFamily: handleToggleTajweedFamily,
     isSegmentsEnabled,
@@ -2018,7 +2018,7 @@ function App() {
           onChangeFamilyColor={tajweedSettings.setFamilyColor}
           onResetFamilyColor={tajweedSettings.resetFamilyColor}
           onResetAllColors={tajweedSettings.resetAllColors}
-          tajweedScheme={tajweedSettings.settings.scheme ?? "classic"}
+          tajweedScheme={tajweedSettings.settings.scheme ?? "dar-al-maarifa"}
           onChangeTajweedScheme={tajweedSettings.setScheme}
         />
 

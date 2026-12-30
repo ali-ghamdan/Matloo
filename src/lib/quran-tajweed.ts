@@ -348,7 +348,7 @@ const DAR_AL_MAARIFA_CLASS_TO_FAMILY = new Map<number, DarAlMaarifaLegendFamily>
 );
 
 export function getHafsTajweedFamilies(
-  scheme: TajweedSchemeId = "classic",
+  scheme: TajweedSchemeId = "dar-al-maarifa",
 ): readonly TajweedFamilyDef[] {
   return scheme === "dar-al-maarifa" ? DAR_AL_MAARIFA_FAMILIES : TAJWEED_FAMILIES;
 }

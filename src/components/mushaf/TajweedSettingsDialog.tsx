@@ -41,7 +41,7 @@ export function TajweedSettingsDialog({
   onChangeFamilyColor,
   onResetFamilyColor,
   onResetAllColors,
-  tajweedScheme = "classic",
+  tajweedScheme = "dar-al-maarifa",
   onChangeTajweedScheme,
 }: TajweedSettingsDialogProps) {
   const families = getHafsTajweedFamilies(tajweedScheme);
