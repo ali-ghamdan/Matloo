@@ -214,6 +214,8 @@
 
 :root[data-theme="oled"] {
     color-scheme: dark;
+    /* WebKitGTK can ignore GTK_THEME portal preferences; keep OLED scrollbars true-black. */
+    scrollbar-color: #666666 #000000;
 
     --background: oklch(0 0 0);
     --foreground: oklch(0.9269 0.019 83.1);
@@ -256,6 +258,21 @@
 
     --bookmark-single: oklch(0.7005 0.1144 165.9);
     --bookmark-multi: oklch(0.7184 0.1123 65.6);
+}
+
+:root[data-theme="oled"] ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+:root[data-theme="oled"] ::-webkit-scrollbar-track {
+    background: #000000;
+}
+
+:root[data-theme="oled"] ::-webkit-scrollbar-thumb {
+    background: #666666;
+    border: 2px solid #000000;
+    border-radius: 999px;
 }
 
 @layer base {

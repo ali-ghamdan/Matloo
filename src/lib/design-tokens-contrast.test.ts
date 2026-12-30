@@ -74,6 +74,31 @@ function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+function parseHexColor(value: string): [number, number, number] {
+  const match = /^#([0-9a-fA-F]{6})$/.exec(value.trim());
+  assert.ok(match, `Invalid hex color: ${value}`);
+  const hex = match[1];
+  return [0, 2, 4].map((offset) =>
+    Number.parseInt(hex.slice(offset, offset + 2), 16),
+  ) as [number, number, number];
+}
+
+function relativeLuminanceHex(value: string): number {
+  const [red, green, blue] = parseHexColor(value).map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatioHex(foreground: string, background: string): number {
+  const first = relativeLuminanceHex(foreground);
+  const second = relativeLuminanceHex(background);
+  const lighter = Math.max(first, second);
+  const darker = Math.min(first, second);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 function assertContrast(
   themes: Record<ThemeName, Record<string, string>>,
   theme: ThemeName,
@@ -161,5 +186,28 @@ describe("design token contrast", () => {
     for (const [theme, foreground, background, minimum] of checks) {
       assertContrast(themes, theme, foreground, background, minimum);
     }
+  });
+
+  it("keeps OLED input above the #666666 floor on the #141414 elevated card", () => {
+    const input = themes.oled.input;
+    const card = themes.oled.card;
+    assert.ok(input, "Missing --input in oled theme");
+    assert.ok(card, "Missing --card in oled theme");
+    const floorRatio = contrastRatioHex("#666666", "#141414");
+    assert.ok(
+      floorRatio >= 3,
+      `#666666 on #141414 is ${floorRatio.toFixed(2)}:1, expected >= 3:1`,
+    );
+    const inputRatio = contrastRatio(input, card);
+    assert.ok(
+      inputRatio >= 3,
+      `oled --input on --card is ${inputRatio.toFixed(2)}:1, expected >= 3:1`,
+    );
+    assert.ok(
+      inputRatio >= floorRatio,
+      `oled --input on --card (${inputRatio.toFixed(2)}:1) is below the #666666/#141414 floor (${floorRatio.toFixed(2)}:1)`,
+    );
+    assertContrast(themes, "oled", "input", "background", 3);
+    assertContrast(themes, "oled", "input", "popover", 3);
   });
 });

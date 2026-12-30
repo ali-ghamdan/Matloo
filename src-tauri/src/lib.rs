@@ -15,6 +15,7 @@ mod media_controls;
 mod media_controls;
 mod storage_paths;
 mod tajweed;
+mod window_chrome;
 
 use std::sync::{Arc, Mutex};
 
@@ -134,6 +135,8 @@ pub fn run() {
                     let window = WebviewWindowBuilder::from_config(app.handle(), window_config)?
                         .data_directory(webview_data_dir.clone())
                         .build()?;
+
+                    window_chrome::apply_oled_chrome(&window);
 
                     #[cfg(target_os = "linux")]
                     {
