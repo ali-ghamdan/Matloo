@@ -29,21 +29,30 @@ import { getAyahRange } from "@/lib/quran-search";
 import {
   buildImageFilename,
   copyCanvasPngToClipboard,
+  DEFAULT_QURAN_IMAGE_FORMAT,
   DEFAULT_QURAN_IMAGE_OPTIONS,
   downloadCanvasImage,
   formatAyahRangeTitle,
+  resolveExportThemePolarity,
+  resolveTajweedFamilyColor,
   saveCanvasImageToGallery,
   shareCanvasImage,
   QURAN_IMAGE_THEME_PRESETS,
   renderAyahRangeToCanvas,
   type PageNumberMode,
   type QuranImageExportOptions,
+  type QuranImageExportTheme,
   type QuranImageFormat,
 } from "@/lib/quran-image-export";
 import {
+  getHafsTajweedFamilies,
   getTajweedFamiliesForMushaf,
-  getTajweedFamilyMapForMushaf,
 } from "@/lib/quran-tajweed";
+import {
+  parseTajweedSettings,
+  TAJWEED_SETTINGS_STORAGE_KEY,
+  type TajweedSchemeId,
+} from "@/lib/tajweed-settings";
 import { cn } from "@/lib/utils";
 
 export interface CopyAsImageDialogProps {
@@ -51,6 +60,11 @@ export interface CopyAsImageDialogProps {
   activeMushafId: string;
   mushafDisabledTajweedFamilies: ReadonlySet<string>;
   onClose: () => void;
+  /** Defaults to the stored scheme, then "dar-al-maarifa". */
+  tajweedScheme?: TajweedSchemeId;
+  onTajweedSchemeChange?: (scheme: TajweedSchemeId) => void;
+  /** 4-theme polarity; defaults to the document theme, then background luminance. */
+  theme?: QuranImageExportTheme;
 }
 
 interface PreviewRenderState {
@@ -121,21 +135,44 @@ async function resolveEditableRangeAyahs(
   return out;
 }
 
+function readStoredTajweedScheme(): TajweedSchemeId {
+  try {
+    return parseTajweedSettings(
+      window.localStorage.getItem(TAJWEED_SETTINGS_STORAGE_KEY),
+    ).scheme;
+  } catch {
+    return "dar-al-maarifa";
+  }
+}
+
+function readDocumentExportTheme(): QuranImageExportTheme | undefined {
+  const theme = document.documentElement.dataset.theme;
+  return theme === "light" || theme === "sepia" || theme === "dark" || theme === "oled"
+    ? theme
+    : undefined;
+}
+
 export function CopyAsImageDialog({
   ayahs,
   activeMushafId,
   mushafDisabledTajweedFamilies,
   onClose,
+  tajweedScheme,
+  onTajweedSchemeChange,
+  theme,
 }: CopyAsImageDialogProps) {
   const open = ayahs !== null && ayahs.length > 0;
   const isAndroid = isAndroidRuntime();
   const isTajweedSupported =
     activeMushafId === "hafs" ||
     getQiraatRiwayahForMushaf(activeMushafId) !== null;
-  const [options, setOptions] = useState<QuranImageExportOptions>(
-    DEFAULT_QURAN_IMAGE_OPTIONS,
-  );
-  const [saveFormat, setSaveFormat] = useState<QuranImageFormat>("image/png");
+  const [options, setOptions] = useState<QuranImageExportOptions>(() => ({
+    ...DEFAULT_QURAN_IMAGE_OPTIONS,
+    tajweedScheme: tajweedScheme ?? readStoredTajweedScheme(),
+    theme: theme ?? readDocumentExportTheme(),
+  }));
+  const [saveFormat, setSaveFormat] =
+    useState<QuranImageFormat>(DEFAULT_QURAN_IMAGE_FORMAT);
   const [rangeOverride, setRangeOverride] = useState<{
     sourceKey: string;
     range: EditableRange;
@@ -184,13 +221,23 @@ export function CopyAsImageDialog({
     );
   }, [activeMushafId]);
 
+  const activeTajweedScheme: TajweedSchemeId =
+    options.tajweedScheme ?? "dar-al-maarifa";
+  const exportTheme = resolveExportThemePolarity(
+    options.theme,
+    options.backgroundColor,
+  );
+
   const availableTajweedFamilies = useMemo(
-    () => getTajweedFamiliesForMushaf(activeMushafId),
-    [activeMushafId],
+    () =>
+      activeMushafId === "hafs"
+        ? getHafsTajweedFamilies(activeTajweedScheme)
+        : getTajweedFamiliesForMushaf(activeMushafId),
+    [activeMushafId, activeTajweedScheme],
   );
   const tajweedFamilyById = useMemo(
-    () => getTajweedFamilyMapForMushaf(activeMushafId),
-    [activeMushafId],
+    () => new Map(availableTajweedFamilies.map((fam) => [fam.id, fam])),
+    [availableTajweedFamilies],
   );
 
   const selectedRuleSet = useMemo(
@@ -335,6 +382,40 @@ export function CopyAsImageDialog({
     setActionError(null);
     setActionFeedback(null);
     setOptions(updater);
+  };
+
+  const legendFamilies = useMemo(() => {
+    if (options.tajweedHideAll) {
+      return [];
+    }
+    if (options.tajweedCustomRules.length > 0) {
+      return availableTajweedFamilies.filter((family) =>
+        selectedRuleSet.has(family.id),
+      );
+    }
+    return availableTajweedFamilies.filter(
+      (family) => !mushafDisabledTajweedFamilies.has(family.id),
+    );
+  }, [
+    availableTajweedFamilies,
+    mushafDisabledTajweedFamilies,
+    options.tajweedCustomRules.length,
+    options.tajweedHideAll,
+    selectedRuleSet,
+  ]);
+
+  const handleTajweedSchemeChange = (scheme: TajweedSchemeId) => {
+    onTajweedSchemeChange?.(scheme);
+    updateOptions((prev) =>
+      prev.tajweedScheme === scheme
+        ? prev
+        : {
+            ...prev,
+            tajweedScheme: scheme,
+            tajweedCustomRules: [],
+            tajweedHideAll: false,
+          },
+    );
   };
 
   const updateRange = (nextRange: EditableRange) => {
@@ -747,6 +828,43 @@ export function CopyAsImageDialog({
 
               {isTajweedSupported && options.tajweedColors && (
                 <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-secondary/15 p-2.5">
+                  {activeMushafId === "hafs" && (
+                    <div
+                      role="group"
+                      aria-label="نمط ألوان التجويد"
+                      className="flex items-center gap-1 rounded-md border border-border bg-muted/30 p-1"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={activeTajweedScheme === "classic"}
+                        onClick={() => handleTajweedSchemeChange("classic")}
+                        className={cn(
+                          "flex-1 cursor-pointer rounded px-2 py-1 text-[0.7rem] transition-colors",
+                          activeTajweedScheme === "classic"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        كلاسيكي (١٥ حكماً)
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={activeTajweedScheme === "dar-al-maarifa"}
+                        onClick={() =>
+                          handleTajweedSchemeChange("dar-al-maarifa")
+                        }
+                        className={cn(
+                          "flex-1 cursor-pointer rounded px-2 py-1 text-[0.7rem] transition-colors",
+                          activeTajweedScheme === "dar-al-maarifa"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-secondary-foreground hover:bg-accent",
+                        )}
+                      >
+                        دار المعرفة (مطبوع)
+                      </button>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between gap-2">
                     <Label className="text-[0.75rem]">أحكام التجويد</Label>
                     <div className="flex items-center gap-1">
@@ -822,7 +940,12 @@ export function CopyAsImageDialog({
                             <span
                               aria-hidden="true"
                               className="size-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: fam.darkColor }}
+                              style={{
+                                backgroundColor: resolveTajweedFamilyColor(
+                                  fam,
+                                  exportTheme,
+                                ),
+                              }}
                             />
                             <span>{fam.labelAr}</span>
                             <button
@@ -900,7 +1023,12 @@ export function CopyAsImageDialog({
                             <span
                               aria-hidden="true"
                               className="size-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: family.darkColor }}
+                              style={{
+                                backgroundColor: resolveTajweedFamilyColor(
+                                  family,
+                                  exportTheme,
+                                ),
+                              }}
                             />
                             <span>{family.labelAr}</span>
                           </button>
@@ -923,6 +1051,32 @@ export function CopyAsImageDialog({
                       className="size-4 accent-primary"
                     />
                   </label>
+
+                  {options.showTajweedLegend && legendFamilies.length > 0 && (
+                    <ul
+                      aria-label="دليل أحكام التجويد"
+                      className="flex flex-wrap gap-x-2 gap-y-1 border-t border-border/60 pt-2 text-[0.7rem] text-muted-foreground"
+                    >
+                      {legendFamilies.map((family) => (
+                        <li
+                          key={family.id}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="size-2 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: resolveTajweedFamilyColor(
+                                family,
+                                exportTheme,
+                              ),
+                            }}
+                          />
+                          <span>{family.labelAr}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
 
