@@ -40,13 +40,13 @@ describe("display-settings", () => {
     assert.equal(getMushafInkHexForTheme("dark"), "#EDE6D9");
     assert.equal(getMushafInkHexForTheme("oled"), "#EDE6D9");
     assert.equal(getMushafInkHexForTheme("light"), "#1A1917");
-    assert.equal(getMushafInkHexForTheme("sepia"), "#2A2218");
+    assert.equal(getMushafInkHexForTheme("sepia"), "#271B12");
   });
 
   it("returns exact desk theme-color hex values per resolved theme", () => {
     assert.equal(getThemeColorHexForTheme("dark"), "#121110");
     assert.equal(getThemeColorHexForTheme("oled"), "#000000");
     assert.equal(getThemeColorHexForTheme("light"), "#F7F7F5");
-    assert.equal(getThemeColorHexForTheme("sepia"), "#E9DEC7");
+    assert.equal(getThemeColorHexForTheme("sepia"), "#ECE1D2");
   });
 });

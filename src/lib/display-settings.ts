@@ -55,7 +55,7 @@ export function getThemeColorHexForTheme(theme: ResolvedTheme): string {
     case "light":
       return "#F7F7F5";
     case "sepia":
-      return "#E9DEC7";
+      return "#ECE1D2";
     case "dark":
     default:
       return "#121110";
@@ -69,7 +69,7 @@ export function getMushafInkHexForTheme(theme: ResolvedTheme): string {
     case "light":
       return "#1A1917";
     case "sepia":
-      return "#2A2218";
+      return "#271B12";
     case "dark":
     default:
       return "#EDE6D9";
@@ -83,7 +83,7 @@ export function getTasmeeMaskBlockColorForTheme(theme: ResolvedTheme): string {
     case "light":
       return "#E5E5E5";
     case "sepia":
-      return "#E4D7BD";
+      return "#E5DBCD";
     case "dark":
     default:
       return "#2A2622";
