@@ -56,7 +56,7 @@ jobs:
       - name: Setup Rust (Android targets)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -124,14 +124,98 @@ jobs:
         if: steps.signing.outputs.available == 'true'
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
-          pnpm tauri android build --target aarch64 armv7 --apk --aab --ci
+          pnpm tauri android build --target aarch64 armv7 x86_64 --apk --aab --split-per-abi --ci
+
+      - name: Stage release APKs/AABs and SHA256SUMS.txt
+        if: steps.signing.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "v${VERSION}" != "${GITHUB_REF_NAME}" ]]; then
+            echo "ERROR: Tag ${GITHUB_REF_NAME} does not match tauri.conf.json version v${VERSION}" >&2
+            exit 1
+          fi
+
+          rm -rf release-assets
+          mkdir -p release-assets
+
+          map_arch() {
+            case "$1" in
+              arm64)  echo "armv8" ;;
+              arm)    echo "armv7" ;;
+              x86_64) echo "x86_64" ;;
+              *)      echo "ERROR: unexpected flavor '$1'" >&2; exit 1 ;;
+            esac
+          }
+
+          for flavor in arm64 arm x86_64; do
+            arch="$(map_arch "$flavor")"
+            apk_dir="src-tauri/gen/android/app/build/outputs/apk/${flavor}/release"
+            signed_suffixed="${apk_dir}/app-${flavor}-release-signed.apk"
+            signed="${apk_dir}/app-${flavor}-release.apk"
+            unsigned="${apk_dir}/app-${flavor}-release-unsigned.apk"
+            double_signed="${apk_dir}/app-${flavor}-release-unsigned-signed.apk"
+
+            if [[ -s "$double_signed" ]]; then
+              echo "ERROR: Refusing unexpectedly named artifact: $double_signed" >&2
+              exit 1
+            elif [[ -s "$signed_suffixed" ]]; then
+              cp "$signed_suffixed" "release-assets/Matloo_${VERSION}_${arch}.apk"
+            elif [[ -s "$signed" ]]; then
+              cp "$signed" "release-assets/Matloo_${VERSION}_${arch}.apk"
+            elif [[ -s "$unsigned" ]]; then
+              echo "ERROR: Only unsigned APK found for ${flavor}: $unsigned" >&2
+              exit 1
+            else
+              echo "ERROR: Missing release APK for ${flavor} in ${apk_dir}" >&2
+              exit 1
+            fi
+
+            aab="src-tauri/gen/android/app/build/outputs/bundle/${flavor}Release/app-${flavor}-release.aab"
+            if [[ -s "$aab" ]]; then
+              cp "$aab" "release-assets/Matloo_${VERSION}_${arch}.aab"
+            else
+              echo "ERROR: Missing release AAB for ${flavor}: $aab" >&2
+              exit 1
+            fi
+          done
+
+          (cd release-assets && LC_ALL=C sha256sum *.apk *.aab > SHA256SUMS.txt)
+          ls -la release-assets
+
+      - name: Verify 16 KB ELF alignment
+        if: steps.signing.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in release-assets/*_armv8.apk release-assets/*_x86_64.apk; do
+            tmp="$(mktemp -d)"
+            unzip -q "$apk" 'lib/*/*.so' -d "$tmp"
+            found=0
+            while IFS= read -r -d '' so; do
+              found=1
+              while IFS= read -r align; do
+                if (( align < 0x4000 )); then
+                  echo "::error::${so} has PT_LOAD alignment ${align}; expected >= 0x4000 (16 KB)" >&2
+                  exit 1
+                fi
+              done < <(readelf -lW "$so" | awk '/LOAD/{print $NF}')
+            done < <(find "$tmp/lib" -type f -name '*.so' -print0)
+            rm -rf "$tmp"
+            if [[ "$found" -ne 1 ]]; then
+              echo "::error::No native libraries found in ${apk}" >&2
+              exit 1
+            fi
+            echo "16 KB alignment OK: ${apk}"
+          done
 
       - name: Upload release APK/AAB
         if: steps.signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: matloo-android-release
-          path: |
-            src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk
-            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
+          path: release-assets/*
           if-no-files-found: error

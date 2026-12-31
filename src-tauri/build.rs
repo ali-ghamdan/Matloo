@@ -68,6 +68,10 @@ fn main() {
 
     emit_quranlab_env_from_file(&target_os);
 
+    if target_os == "android" && matches!(target_arch.as_str(), "aarch64" | "x86_64") {
+        println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
+    }
+
     if target_os == "linux" && target_arch == "x86_64" {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
         let lib_dir = format!("{manifest_dir}/vendor/lib");

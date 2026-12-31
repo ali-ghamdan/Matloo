@@ -51,7 +51,7 @@ pnpm tauri build
 # Android dev/build (requires JDK 21, SDK 37.0, NDK 27.1, QURANLAB_KEY_MOBILE)
 export QURANLAB_APP_ID=com.matloo.quran
 pnpm tauri android build --debug --target aarch64 --apk
-pnpm tauri android build --target aarch64 armv7 --apk --aab
+pnpm tauri android build --target aarch64 armv7 x86_64 --apk --aab --split-per-abi
 ```
 
 <!-- quranlab-sdk:begin -->
