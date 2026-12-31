@@ -191,9 +191,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for apk in release-assets/*_armv8.apk release-assets/*_x86_64.apk; do
+          for pair in "release-assets/*_armv8.apk:arm64-v8a" "release-assets/*_x86_64.apk:x86_64"; do
+            apk="${pair%%:*}"
+            abi="${pair##*:}"
             tmp="$(mktemp -d)"
-            unzip -q "$apk" 'lib/*/*.so' -d "$tmp"
+            unzip -q "$apk" "lib/${abi}/*.so" -d "$tmp"
             found=0
             while IFS= read -r -d '' so; do
               found=1
@@ -203,13 +205,13 @@ jobs:
                   exit 1
                 fi
               done < <(readelf -lW "$so" | awk '/LOAD/{print $NF}')
-            done < <(find "$tmp/lib" -type f -name '*.so' -print0)
+            done < <(find "$tmp/lib/${abi}" -type f -name '*.so' -print0)
             rm -rf "$tmp"
             if [[ "$found" -ne 1 ]]; then
-              echo "::error::No native libraries found in ${apk}" >&2
+              echo "::error::No ${abi} native libraries found in ${apk}" >&2
               exit 1
             fi
-            echo "16 KB alignment OK: ${apk}"
+            echo "16 KB alignment OK: ${apk} (${abi})"
           done
 
       - name: Upload release APK/AAB
