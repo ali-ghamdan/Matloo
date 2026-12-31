@@ -178,8 +178,14 @@ describe("design token contrast", () => {
       ["light", "input", "background", 3],
       ["light", "bookmark-multi", "sidebar", 4.5],
       ["sepia", "input", "background", 3],
+      ["sepia", "input", "mushaf-page", 3],
+      ["sepia", "input", "sidebar", 3],
       ["sepia", "primary", "sidebar", 4.5],
+      ["sepia", "primary", "mushaf-page", 4.5],
       ["sepia", "destructive", "background", 4.5],
+      ["sepia", "destructive", "mushaf-page", 4.5],
+      ["sepia", "foreground", "mushaf-page", 4.5],
+      ["sepia", "muted-foreground", "mushaf-page", 4.5],
       ["sepia", "bookmark-single", "sidebar", 4.5],
       ["sepia", "bookmark-multi", "sidebar", 4.5],
     ];
@@ -209,5 +215,26 @@ describe("design token contrast", () => {
     );
     assertContrast(themes, "oled", "input", "background", 3);
     assertContrast(themes, "oled", "input", "popover", 3);
+  });
+
+  it("keeps every Tajweed sepiaColor at WCAG AA on the sepia Mushaf leaf (#FAF1E0)", () => {
+    const tajweedSource = readFileSync(
+      new URL("./quran-tajweed.ts", import.meta.url),
+      "utf8",
+    );
+    const sepiaColors = [
+      ...tajweedSource.matchAll(/sepiaColor:\s*"(#[0-9a-fA-F]{6})"/g),
+    ].map((match) => match[1].toUpperCase());
+    assert.ok(
+      sepiaColors.length >= 23,
+      `Expected sepiaColor entries in TAJWEED_FAMILIES and DAR_AL_MAARIFA_FAMILIES, found ${sepiaColors.length}`,
+    );
+    for (const color of sepiaColors) {
+      const ratio = contrastRatioHex(color, "#FAF1E0");
+      assert.ok(
+        ratio >= 4.5,
+        `Tajweed sepiaColor ${color} on #FAF1E0 is ${ratio.toFixed(2)}:1, expected >= 4.5:1`,
+      );
+    }
   });
 });
