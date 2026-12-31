@@ -85,9 +85,9 @@ describe("ResourcesDialog storage summary & Wi-Fi preference", () => {
       />,
     );
 
-    expect(await screen.findByText(/المساحة المستخدمة:/)).toHaveTextContent(
-      "٤.٠ ك.ب",
-    );
+    expect(
+      await screen.findByText(/المساحة المستخدمة: ٤\.٠ ك\.ب/),
+    ).toHaveTextContent("٤.٠ ك.ب");
     expect(screen.getByText(/المصاحف:/)).toHaveTextContent("٢.٠ ك.ب");
     expect(screen.getByText(/التفسير:/)).toHaveTextContent("١.٠ ك.ب");
     expect(screen.getByText(/التسميع:/)).toHaveTextContent("١.٠ ك.ب");

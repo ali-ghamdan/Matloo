@@ -36,7 +36,7 @@
 | **Linux** | `x86_64`, `ARM64` (`.deb`, `.rpm`, `.AppImage`) |
 | **Windows** | `x86_64`, `ARM64` (`.exe` NSIS) |
 | **macOS** | `aarch64`, `x86_64` (`.dmg`) |
-| **Android** | `arm64-v8a`, `armeabi-v7a` (`.apk`, `.aab`) |
+| **Android** | `arm64-v8a`, `armeabi-v7a`, `x86_64` (`.apk`, `.aab`) |
 
 ---
 
@@ -65,7 +65,7 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-**Android:** يتطلب `JDK 21` (Temurin) و`Android SDK platform 37.0` و`NDK 27.1.12297006` وأهداف Rust (`aarch64-linux-android`, `armv7-linux-androideabi`) ومفتاح `QURANLAB_KEY_MOBILE` مع `QURANLAB_APP_ID=com.matloo.quran`. للتوقيع أضف `keystore.properties` (انظر `./scripts/setup-android-signing.sh`).
+**Android:** يتطلب `JDK 21` (Temurin) و`Android SDK platform 37.0` و`NDK 27.1.12297006` وأهداف Rust (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`) ومفتاح `QURANLAB_KEY_MOBILE` مع `QURANLAB_APP_ID=com.matloo.quran`. للتوقيع أضف `keystore.properties` (انظر `./scripts/setup-android-signing.sh`).
 
 ```bash
 # ضبط بيئة Android
@@ -77,7 +77,7 @@ export QURANLAB_APP_ID=com.matloo.quran
 pnpm tauri android build --debug --target aarch64 --apk
 
 # بناء نسخة الإصدار (Release APK + AAB)
-pnpm tauri android build --target aarch64 armv7 --apk --aab
+pnpm tauri android build --target aarch64 armv7 x86_64 --apk --aab --split-per-abi
 ```
 
 ---

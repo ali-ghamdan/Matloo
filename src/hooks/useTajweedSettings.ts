@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   clearAllColorOverrides,
   clearColorOverride,
   DEFAULT_TAJWEED_SETTINGS,
+  loadTajweedSettings,
   parseTajweedSettings,
   setColorOverride,
   setTajweedScheme,
@@ -13,11 +14,13 @@ import {
 
 function readStoredSettings(): TajweedSettings {
   if (typeof window === "undefined") {
-    return DEFAULT_TAJWEED_SETTINGS;
+    return { ...DEFAULT_TAJWEED_SETTINGS, colorOverrides: {} };
   }
-  return parseTajweedSettings(
-    window.localStorage.getItem(TAJWEED_SETTINGS_STORAGE_KEY),
-  );
+  try {
+    return loadTajweedSettings(window.localStorage);
+  } catch {
+    return { ...DEFAULT_TAJWEED_SETTINGS, colorOverrides: {} };
+  }
 }
 
 function persistSettings(next: TajweedSettings): void {
@@ -37,6 +40,25 @@ function persistSettings(next: TajweedSettings): void {
 export function useTajweedSettings() {
   const [settings, setSettingsState] =
     useState<TajweedSettings>(readStoredSettings);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key !== TAJWEED_SETTINGS_STORAGE_KEY ||
+        event.newValue === null
+      ) {
+        return;
+      }
+      setSettingsState(parseTajweedSettings(event.newValue));
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
 
   const setSettings = useCallback((next: TajweedSettings) => {
     setSettingsState(next);

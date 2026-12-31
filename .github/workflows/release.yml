@@ -65,7 +65,7 @@ jobs:
             echo "| **macOS** | Intel (x86_64) | \`.dmg\` (\`x64\`) |"
             echo "| **Linux** | x86_64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
             echo "| **Linux** | ARM64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
-            echo "| **Android** | ARM64 / ARMv7 | \`.apk\`, \`.aab\` |"
+            echo "| **Android** | ARM64 / ARMv7 / x86_64 | \`.apk\`, \`.aab\` |"
             echo ""
             echo "For \`.rpm\` installations (Fedora/RHEL/openSUSE), import the public signing key once for in-app updates:"
             echo "\`\`\`bash"
@@ -269,10 +269,30 @@ jobs:
               --notes "${RELEASE_BODY}" \
               --draft
           fi
-          shopt -s nullglob globstar
-          ASSETS=(android-release/**/*.apk android-release/**/*.aab)
-          if [ "${#ASSETS[@]}" -eq 0 ]; then
-            echo "::error::No APK/AAB files found in matloo-android-release artifact"
+          VERSION="${TAG_NAME#v}"
+          EXPECTED=(
+            "android-release/Matloo_${VERSION}_armv8.apk"
+            "android-release/Matloo_${VERSION}_armv7.apk"
+            "android-release/Matloo_${VERSION}_x86_64.apk"
+            "android-release/Matloo_${VERSION}_armv8.aab"
+            "android-release/Matloo_${VERSION}_armv7.aab"
+            "android-release/Matloo_${VERSION}_x86_64.aab"
+            "android-release/SHA256SUMS.txt"
+          )
+          for asset in "${EXPECTED[@]}"; do
+            if [[ ! -s "${asset}" ]]; then
+              echo "::error::Missing or empty Android release asset: ${asset}" >&2
+              exit 1
+            fi
+          done
+
+          shopt -s nullglob
+          FOUND=(android-release/Matloo_*.apk android-release/Matloo_*.aab android-release/SHA256SUMS.txt)
+          if (( ${#FOUND[@]} != ${#EXPECTED[@]} )); then
+            echo "::error::Expected ${#EXPECTED[@]} Android release assets, found ${#FOUND[@]}" >&2
+            printf '  %s\n' "${FOUND[@]}" >&2
             exit 1
           fi
-          gh release upload "${TAG_NAME}" "${ASSETS[@]}" --repo "${REPO}" --clobber
+
+          (cd android-release && sha256sum -c SHA256SUMS.txt)
+          gh release upload "${TAG_NAME}" "${EXPECTED[@]}" --repo "${REPO}" --clobber

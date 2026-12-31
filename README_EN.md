@@ -34,7 +34,9 @@ Beta builds (`v0.5.0`) are published on [GitHub Releases](https://github.com/ali
 | **Linux** | `x86_64`, `ARM64` (`.deb`, `.rpm`, `.AppImage`) |
 | **Windows** | `x86_64`, `ARM64` (`.exe` NSIS) |
 | **macOS** | `aarch64`, `x86_64` (`.dmg`) |
-| **Android** | `arm64-v8a`, `armeabi-v7a` (`.apk`, `.aab`) |
+| **Android** | `arm64-v8a`, `armeabi-v7a`, `x86_64` (`.apk`, `.aab`) |
+
+**Obtainium (Android):** Set the APK filter regex to `_armv8\.apk$` for `arm64-v8a` phones, `_armv7\.apk$` for 32-bit `armeabi-v7a` devices, or `_x86_64\.apk$` for `x86_64`. The suffix stays stable across releases.
 
 ---
 
@@ -63,7 +65,7 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-**Android:** Requires `JDK 21` (Temurin), `Android SDK platform 37.0`, `NDK 27.1.12297006`, Rust targets (`aarch64-linux-android`, `armv7-linux-androideabi`), and `QURANLAB_KEY_MOBILE` with `QURANLAB_APP_ID=com.matloo.quran`. For signed builds, configure `keystore.properties` (see `./scripts/setup-android-signing.sh`).
+**Android:** Requires `JDK 21` (Temurin), `Android SDK platform 37.0`, `NDK 27.1.12297006`, Rust targets (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`), and `QURANLAB_KEY_MOBILE` with `QURANLAB_APP_ID=com.matloo.quran`. For signed builds, configure `keystore.properties` (see `./scripts/setup-android-signing.sh`).
 
 ```bash
 # Set Android environment
@@ -75,7 +77,7 @@ export QURANLAB_APP_ID=com.matloo.quran
 pnpm tauri android build --debug --target aarch64 --apk
 
 # Build release APK and AAB
-pnpm tauri android build --target aarch64 armv7 --apk --aab
+pnpm tauri android build --target aarch64 armv7 x86_64 --apk --aab --split-per-abi
 ```
 
 ---

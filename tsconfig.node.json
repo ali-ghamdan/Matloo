@@ -22,6 +22,11 @@
   // quran-tajweed.test.ts imports app modules (@/ alias, engine types) that the
   // nodenext node project cannot resolve; the app project typechecks that code.
   // tasmee-review-playback.test.ts likewise imports the hook type via the @/ alias.
-  "exclude": ["src/lib/quran-tajweed.test.ts", "src/lib/tasmee-review-playback.test.ts"],
+  // mushafCanvasDrawing.test.ts needs the app's bundler resolution and engine types.
+  "exclude": [
+    "src/lib/quran-tajweed.test.ts",
+    "src/lib/tasmee-review-playback.test.ts",
+    "src/components/mushaf/mushafCanvasDrawing.test.ts"
+  ],
   "include": ["vite.config.ts", "src/**/*.test.ts"]
 }

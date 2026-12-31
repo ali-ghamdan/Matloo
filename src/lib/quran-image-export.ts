@@ -26,18 +26,83 @@ import {
   MUSHAF_MAX_PAGE,
 } from "@/lib/quran-engine";
 import {
+  applyDarAlMaarifaTajweedToPage,
   applyQiraatTajweedToPage,
   applyTajweedToPage,
+  getHafsTajweedFamilies,
   getTajweedFamiliesForMushaf,
-  getTajweedFamilyMapForMushaf,
   resolveExportDisabledTajweedFamilies,
-  type MushafTajweedFamily,
 } from "@/lib/quran-tajweed";
+import type { TajweedSchemeId } from "@/lib/tajweed-settings";
 
 export { toArabicNumbers };
 
 export type QuranImageFormat = "image/png" | "image/jpeg" | "image/webp";
 export type PageNumberMode = "canvas_end" | "after_each_page" | "none";
+export type QuranImageExportTheme = "light" | "sepia" | "dark" | "oled";
+
+/** PNG default avoids 4:2:0 chroma smear on tajweed tashkeel marks. */
+export const DEFAULT_QURAN_IMAGE_FORMAT: QuranImageFormat = "image/png";
+
+export const EXPORT_MAX_CANVAS_WIDTH = 8192;
+export const EXPORT_MAX_CANVAS_HEIGHT = 8192;
+export const EXPORT_MAX_CANVAS_PIXELS = 16_777_216;
+
+/**
+ * Export scale: at least 2x devicePixelRatio, capped to the browser canvas
+ * width/height/area budget so very tall ranges stay encodable.
+ */
+export function resolveExportCanvasScale(
+  logicalWidth: number,
+  logicalHeight: number,
+  devicePixelRatio: number,
+): number {
+  const requested = Math.max(
+    2,
+    Number.isFinite(devicePixelRatio) && devicePixelRatio > 0
+      ? devicePixelRatio
+      : 2,
+  );
+  const safeWidth = Math.max(1, logicalWidth);
+  const safeHeight = Math.max(1, logicalHeight);
+  const byWidth = EXPORT_MAX_CANVAS_WIDTH / safeWidth;
+  const byHeight = EXPORT_MAX_CANVAS_HEIGHT / safeHeight;
+  const byArea = Math.sqrt(EXPORT_MAX_CANVAS_PIXELS / (safeWidth * safeHeight));
+  return Math.min(requested, byWidth, byHeight, byArea);
+}
+
+export interface TajweedFamilyColorSource {
+  readonly lightColor: string;
+  readonly darkColor: string;
+  readonly sepiaColor?: string;
+}
+
+/** 4-theme polarity: sepia → sepiaColor, dark/oled → darkColor, light → lightColor. */
+export function resolveTajweedFamilyColor(
+  family: TajweedFamilyColorSource,
+  theme: QuranImageExportTheme,
+): string {
+  switch (theme) {
+    case "sepia":
+      return family.sepiaColor ?? family.lightColor;
+    case "dark":
+    case "oled":
+      return family.darkColor;
+    case "light":
+    default:
+      return family.lightColor;
+  }
+}
+
+export function resolveExportThemePolarity(
+  theme: QuranImageExportTheme | undefined,
+  backgroundColor: string,
+): QuranImageExportTheme {
+  if (theme) {
+    return theme;
+  }
+  return isColorDark(backgroundColor) ? "dark" : "light";
+}
 
 const EXPORT_WIDTH = 1440;
 const QVP_NONE = 0xffffffff;
@@ -99,6 +164,10 @@ export interface QuranImageExportOptions {
   readonly tajweedCustomRules: readonly string[];
   readonly tajweedHideAll: boolean;
   readonly showTajweedLegend: boolean;
+  /** Defaults to "dar-al-maarifa" when omitted. */
+  readonly tajweedScheme?: TajweedSchemeId;
+  /** 4-theme polarity for Tajweed colors; falls back to background luminance. */
+  readonly theme?: QuranImageExportTheme;
 }
 
 export const DEFAULT_QURAN_IMAGE_OPTIONS: QuranImageExportOptions = {
@@ -112,6 +181,7 @@ export const DEFAULT_QURAN_IMAGE_OPTIONS: QuranImageExportOptions = {
   tajweedCustomRules: [],
   tajweedHideAll: false,
   showTajweedLegend: true,
+  tajweedScheme: "dar-al-maarifa",
 };
 
 /**
@@ -226,12 +296,18 @@ function groupIntoSurahSegments(
   return segments;
 }
 
+export interface LoadIsolatedQvpPageOptions {
+  readonly theme?: QuranImageExportTheme;
+  readonly tajweedScheme?: TajweedSchemeId;
+}
+
 export async function loadIsolatedQvpPage(
   engine: QvpEngine,
   pageNumber: number,
   inkColor: string,
   dark: boolean,
   tajweedColors: boolean,
+  options?: LoadIsolatedQvpPageOptions,
 ): Promise<QvpPage> {
   const safePage = clampMushafPage(pageNumber);
   const activeMushafId = getEngineActiveMushaf();
@@ -258,10 +334,24 @@ export async function loadIsolatedQvpPage(
   page.buildPaths();
 
   if (tajweedColors) {
+    const theme: QuranImageExportTheme =
+      options?.theme ?? (dark ? "dark" : "light");
+    const isDarkPolarity = theme === "dark" || theme === "oled";
+    const isSepiaTheme = theme === "sepia";
     if (activeMushafId === "hafs") {
-      await applyTajweedToPage(page, safePage, dark);
+      if ((options?.tajweedScheme ?? "dar-al-maarifa") === "dar-al-maarifa") {
+        await applyDarAlMaarifaTajweedToPage(page, safePage, isDarkPolarity, {
+          isSepiaTheme,
+        });
+      } else {
+        await applyTajweedToPage(page, safePage, isDarkPolarity, {
+          isSepiaTheme,
+        });
+      }
     } else if (getQiraatRiwayahForMushaf(activeMushafId) !== null) {
-      await applyQiraatTajweedToPage(page, safePage, activeMushafId, dark);
+      await applyQiraatTajweedToPage(page, safePage, activeMushafId, isDarkPolarity, {
+        isSepiaTheme,
+      });
     }
   }
 
@@ -401,13 +491,17 @@ interface MeasuredLegendRow {
   readonly totalWidth: number;
 }
 
+interface TajweedLegendFamily extends TajweedFamilyColorSource {
+  readonly labelAr: string;
+}
+
 function layoutTajweedLegendRows(
   ctx: CanvasRenderingContext2D,
   familyIds: readonly string[],
-  familyMap: ReadonlyMap<string, MushafTajweedFamily>,
+  familyMap: ReadonlyMap<string, TajweedLegendFamily>,
   maxWidth: number,
   fontSize: number,
-  dark: boolean,
+  theme: QuranImageExportTheme,
 ): MeasuredLegendRow[] {
   ctx.save();
   ctx.font = `500 ${fontSize}px "IBM Plex Sans Arabic", sans-serif`;
@@ -427,12 +521,13 @@ function layoutTajweedLegendRows(
     const chipW = textW + dotSize + dotGap + chipPadX * 2;
     const nextW = currentItems.length > 0 ? currentW + itemGap + chipW : chipW;
 
+    const legendColor = resolveTajweedFamilyColor(fam, theme);
     if (currentItems.length > 0 && nextW > maxWidth) {
       rows.push({ items: currentItems, totalWidth: currentW });
-      currentItems = [{ label: fam.labelAr, color: dark ? fam.darkColor : fam.lightColor, width: chipW }];
+      currentItems = [{ label: fam.labelAr, color: legendColor, width: chipW }];
       currentW = chipW;
     } else {
-      currentItems.push({ label: fam.labelAr, color: dark ? fam.darkColor : fam.lightColor, width: chipW });
+      currentItems.push({ label: fam.labelAr, color: legendColor, width: chipW });
       currentW = nextW;
     }
   }
@@ -709,15 +804,40 @@ export async function renderAyahRangeToCanvas(
   const segments = groupIntoSurahSegments(ordered);
   const engine = await getQuranEngine();
 
-  const dark = isColorDark(options.backgroundColor);
-  const inkColor = dark ? "#F5EFE6" : "#1C1917";
+  const backgroundDark = isColorDark(options.backgroundColor);
+  const inkColor = backgroundDark ? "#F5EFE6" : "#1C1917";
   const accentColor = options.accentColor;
-  const effectiveDisabledFamilies = resolveExportDisabledTajweedFamilies(
-    options.tajweedCustomRules,
-    options.tajweedHideAll,
-    mushafDisabledTajweedFamilies,
-    getEngineActiveMushaf(),
+  const theme = resolveExportThemePolarity(
+    options.theme,
+    options.backgroundColor,
   );
+  const dark = theme === "dark" || theme === "oled";
+  const isSepiaTheme = theme === "sepia";
+  const tajweedScheme: TajweedSchemeId =
+    options.tajweedScheme ?? "dar-al-maarifa";
+  const activeMushafForExport = getEngineActiveMushaf();
+  const schemeFamilies =
+    activeMushafForExport === "hafs"
+      ? getHafsTajweedFamilies(tajweedScheme)
+      : null;
+  const effectiveDisabledFamilies = schemeFamilies
+    ? new Set(
+        options.tajweedHideAll
+          ? schemeFamilies.map((f) => f.id)
+          : options.tajweedCustomRules.length > 0
+            ? schemeFamilies
+                .filter((f) => !options.tajweedCustomRules.includes(f.id))
+                .map((f) => f.id)
+            : schemeFamilies
+                .filter((f) => mushafDisabledTajweedFamilies.has(f.id))
+                .map((f) => f.id),
+      )
+    : resolveExportDisabledTajweedFamilies(
+        options.tajweedCustomRules,
+        options.tajweedHideAll,
+        mushafDisabledTajweedFamilies,
+        activeMushafForExport,
+      );
 
   const width = EXPORT_WIDTH;
   const outerPadX = Math.round(width * 0.08);
@@ -758,8 +878,9 @@ export async function renderAyahRangeToCanvas(
       engine,
       safe,
       inkColor,
-      dark,
+      backgroundDark,
       false,
+      { theme, tajweedScheme },
     );
     if (forSelectedContent && options.tajweedColors && canApplyTajweed) {
       const selectedWordsOnPage = new Set<number>();
@@ -770,13 +891,20 @@ export async function renderAyahRangeToCanvas(
       }
       const res =
         activeMushaf === "hafs"
-          ? await applyTajweedToPage(loaded, safe, dark, {
-              disabledFamilies: effectiveDisabledFamilies,
-              selectedWordIndices: selectedWordsOnPage,
-            })
+          ? tajweedScheme === "dar-al-maarifa"
+            ? await applyDarAlMaarifaTajweedToPage(loaded, safe, dark, {
+                disabledFamilies: effectiveDisabledFamilies,
+                isSepiaTheme,
+              })
+            : await applyTajweedToPage(loaded, safe, dark, {
+                disabledFamilies: effectiveDisabledFamilies,
+                selectedWordIndices: selectedWordsOnPage,
+                isSepiaTheme,
+              })
           : await applyQiraatTajweedToPage(loaded, safe, activeMushaf, dark, {
               disabledFamilies: effectiveDisabledFamilies,
               selectedWordIndices: selectedWordsOnPage,
+              isSepiaTheme,
             });
       for (const id of res.usedFamilyIds) {
         allUsedFamilySet.add(id);
@@ -965,7 +1093,11 @@ export async function renderAyahRangeToCanvas(
 
     // Measure optional used-rules Tajweed legend below the verses
     const activeMushafId = getEngineActiveMushaf();
-    const usedFamilyIds = getTajweedFamiliesForMushaf(activeMushafId)
+    const legendFamilies =
+      activeMushafId === "hafs"
+        ? getHafsTajweedFamilies(tajweedScheme)
+        : getTajweedFamiliesForMushaf(activeMushafId);
+    const usedFamilyIds = legendFamilies
       .filter((f) => allUsedFamilySet.has(f.id))
       .map((f) => f.id);
     const legendFontSize = Math.round(width * 0.017);
@@ -982,10 +1114,10 @@ export async function renderAyahRangeToCanvas(
         legendRows = layoutTajweedLegendRows(
           measureCtx,
           usedFamilyIds,
-          getTajweedFamilyMapForMushaf(activeMushafId),
+          new Map(legendFamilies.map((f) => [f.id, f])),
           contentWidth,
           legendFontSize,
-          dark,
+          theme,
         );
         if (legendRows.length > 0) {
           legendBlockHeight =
@@ -1022,16 +1154,23 @@ export async function renderAyahRangeToCanvas(
     );
 
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = totalHeight;
+    const exportScale = resolveExportCanvasScale(
+      width,
+      totalHeight,
+      typeof window !== "undefined" ? window.devicePixelRatio : 2,
+    );
+    canvas.width = Math.round(width * exportScale);
+    canvas.height = Math.round(totalHeight * exportScale);
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       throw new Error("تعذّر تهيئة لوحة الرسم.");
     }
 
-    // Background fill
+    // Explicit opaque matte before any drawing: JPEG has no alpha channel,
+    // so an unpainted canvas would encode transparent corners as black.
     ctx.fillStyle = options.backgroundColor;
-    ctx.fillRect(0, 0, width, totalHeight);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.scale(exportScale, exportScale);
 
     // Optional outer card frame
     if (options.showFrame) {
@@ -1219,7 +1358,7 @@ export async function renderAyahRangeToCanvas(
 
 export function canvasToBlob(
   canvas: HTMLCanvasElement,
-  mimeType: QuranImageFormat,
+  mimeType: QuranImageFormat = DEFAULT_QURAN_IMAGE_FORMAT,
   quality = 0.94,
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {

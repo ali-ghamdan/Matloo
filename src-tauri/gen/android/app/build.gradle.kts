@@ -61,9 +61,9 @@ android {
             }
         }
         getByName("release") {
-            // Phones only (docs/MOBILE.md): drop emulator ABIs from release.
+            // Phones plus the x86_64 emulator ABI supported by TajweedFormer.
             ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
             }
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")

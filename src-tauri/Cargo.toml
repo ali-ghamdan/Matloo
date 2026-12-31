@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.5.0"
+version = "0.5.1"
 description = "Matloo (متلو) — Offline-first desktop Hafs Quran reader"
 authors = ["Ali Ghamdan"]
 license-file = "../LICENSE"
@@ -50,4 +50,13 @@ souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] 
 webkit2gtk = { version = "3.0", features = ["v2_30"] }
 
 [profile.dev.package.nnnoiseless]
+opt-level = 3
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+opt-level = "s"
+
+[profile.release.package.nnnoiseless]
 opt-level = 3

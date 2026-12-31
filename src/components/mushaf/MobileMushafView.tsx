@@ -85,7 +85,7 @@ export function MobileMushafView({
   tasmeeOverlay = null,
   silentPeek = null,
   tajweedColorOverrides,
-  tajweedScheme = "classic",
+  tajweedScheme = "dar-al-maarifa",
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,

@@ -184,7 +184,7 @@ export function MushafPageCanvas({
   disabledTajweedFamilies,
   onToggleTajweedFamily,
   tajweedColorOverrides,
-  tajweedScheme = "classic",
+  tajweedScheme = "dar-al-maarifa",
   isSegmentsEnabled = false,
   disabledSegmentCategories,
   resolvedTheme = "dark",

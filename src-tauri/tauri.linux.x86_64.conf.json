@@ -1,8 +1,24 @@
 {
   "bundle": {
-    "resources": [
-      "vendor/lib/libtajweedformer.so",
-      "vendor/lib/qlcore.so"
-    ]
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/lib/libtajweedformer.so": "vendor/lib/libtajweedformer.so",
+          "/usr/lib/qlcore.so": "vendor/lib/qlcore.so"
+        }
+      },
+      "deb": {
+        "files": {
+          "/usr/lib/Matloo/vendor/lib/libtajweedformer.so": "vendor/lib/libtajweedformer.so",
+          "/usr/lib/Matloo/vendor/lib/qlcore.so": "vendor/lib/qlcore.so"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/Matloo/vendor/lib/libtajweedformer.so": "vendor/lib/libtajweedformer.so",
+          "/usr/lib/Matloo/vendor/lib/qlcore.so": "vendor/lib/qlcore.so"
+        }
+      }
+    }
   }
 }

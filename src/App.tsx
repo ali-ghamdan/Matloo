@@ -1211,7 +1211,7 @@ function App() {
     onHighlightComplete: handleHighlightComplete,
     isTajweedEnabled: effectiveTajweedEnabled,
     tajweedColorOverrides: tajweedSettings.settings.colorOverrides,
-    tajweedScheme: tajweedSettings.settings.scheme ?? "classic",
+    tajweedScheme: tajweedSettings.settings.scheme,
     disabledTajweedFamilies,
     onToggleTajweedFamily: handleToggleTajweedFamily,
     isSegmentsEnabled,
@@ -1458,6 +1458,7 @@ function App() {
               pageWidth={spreadPageWidth}
               pageHeight={spreadPageHeight}
               onPageChange={handlePageJump}
+              isFocusMode={isFocusMode}
             />
           ) : isAndroid ? (
             <MobileMushafView
@@ -1478,6 +1479,7 @@ function App() {
               jumpToken={jumpToken}
               onVisiblePageChange={handleVisiblePageChange}
               onPageJump={handlePageJump}
+              isFocusMode={isFocusMode}
             />
           )}
 
@@ -2018,7 +2020,7 @@ function App() {
           onChangeFamilyColor={tajweedSettings.setFamilyColor}
           onResetFamilyColor={tajweedSettings.resetFamilyColor}
           onResetAllColors={tajweedSettings.resetAllColors}
-          tajweedScheme={tajweedSettings.settings.scheme ?? "classic"}
+          tajweedScheme={tajweedSettings.settings.scheme}
           onChangeTajweedScheme={tajweedSettings.setScheme}
         />
 

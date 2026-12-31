@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { DesktopPageHeader } from "@/components/mushaf/DesktopPageHeader";
 import {
   MushafPageCanvas,
   type SilentPeekCanvasOverlay,
@@ -42,6 +43,7 @@ export interface MushafSpreadViewProps {
   selectedAyahs: readonly SelectedAyah[];
   selectedAyahKeySet: ReadonlySet<string>;
   onPageChange: (targetPage: number) => void;
+  isFocusMode?: boolean;
   onSelectSingleAyah: (ayah: SelectedAyah) => void;
   onSelectRangeToAyah: (ayah: SelectedAyah) => void;
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
@@ -87,7 +89,7 @@ export function MushafSpreadView({
   tasmeeOverlay = null,
   silentPeek = null,
   tajweedColorOverrides,
-  tajweedScheme = "classic",
+  tajweedScheme = "dar-al-maarifa",
   onInspectTasmeeFlag,
   audioOverlay = null,
   onPlaySingleAyah,
@@ -99,6 +101,7 @@ export function MushafSpreadView({
   selectedAyahs,
   selectedAyahKeySet,
   onPageChange,
+  isFocusMode = false,
   onSelectSingleAyah,
   onSelectRangeToAyah,
   onEnsureContextSelection,
@@ -159,6 +162,12 @@ export function MushafSpreadView({
           aria-label={`الصفحة ${rightPage}`}
           className="flex flex-col items-center"
         >
+          <DesktopPageHeader
+            pageNumber={rightPage}
+            width={pageWidth}
+            activeMushafId={activeMushafId}
+            hidden={isFocusMode}
+          />
           <div className="relative">
             <MushafPageCanvas
               pageNumber={rightPage}
@@ -223,7 +232,7 @@ export function MushafSpreadView({
         {/* Subtle central spine seam */}
         <div
           aria-hidden="true"
-          className="w-px shrink-0 bg-gradient-to-b from-border/30 via-border to-border/30"
+          className="mt-8 w-px shrink-0 bg-gradient-to-b from-border/30 via-border to-border/30"
           style={{ height: pageHeight }}
         />
 
@@ -232,6 +241,12 @@ export function MushafSpreadView({
           aria-label={`الصفحة ${leftPage}`}
           className="flex flex-col items-center"
         >
+          <DesktopPageHeader
+            pageNumber={leftPage}
+            width={pageWidth}
+            activeMushafId={activeMushafId}
+            hidden={isFocusMode}
+          />
           <div className="relative">
             <MushafPageCanvas
               pageNumber={leftPage}
