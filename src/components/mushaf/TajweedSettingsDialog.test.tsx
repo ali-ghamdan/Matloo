@@ -103,7 +103,7 @@ describe("TajweedSettingsDialog", () => {
       />,
     );
 
-    expect(screen.getByLabelText("تغيير لون غنّة")).toHaveValue("#0e6e47");
+    expect(screen.getByLabelText("تغيير لون غنّة")).toHaveValue("#09611a");
   });
 
   it("switches to Dar Al-Ma'rifah preset and renders its legend rows", async () => {
