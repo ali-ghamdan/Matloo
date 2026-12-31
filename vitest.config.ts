@@ -12,7 +12,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/components/**/*.test.tsx", "src/hooks/**/*.test.tsx"],
+    include: ["src/components/**/*.test.{ts,tsx}", "src/hooks/**/*.test.tsx"],
     exclude: ["src/lib/*.test.ts", "node_modules/**", "dist/**", "src-tauri/**"],
     restoreMocks: true,
     clearMocks: true,
