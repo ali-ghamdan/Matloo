@@ -1458,6 +1458,7 @@ function App() {
               pageWidth={spreadPageWidth}
               pageHeight={spreadPageHeight}
               onPageChange={handlePageJump}
+              isFocusMode={isFocusMode}
             />
           ) : isAndroid ? (
             <MobileMushafView
@@ -1478,6 +1479,7 @@ function App() {
               jumpToken={jumpToken}
               onVisiblePageChange={handleVisiblePageChange}
               onPageJump={handlePageJump}
+              isFocusMode={isFocusMode}
             />
           )}
 

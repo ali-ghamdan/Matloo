@@ -6,11 +6,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { DesktopPageHeader } from "@/components/mushaf/DesktopPageHeader";
 import {
   MushafPageCanvas,
   type SilentPeekCanvasOverlay,
 } from "@/components/mushaf/MushafPageCanvas";
 import { QuranicPageNumber } from "@/components/mushaf/QuranicPageNumber";
+import { HEADER_BLOCK_HEIGHT } from "@/lib/page-header-meta";
 import type { SelectedAyah } from "@/hooks/useAyahSelection";
 import type { TasmeeCanvasOverlay } from "@/hooks/useTasmeeSession";
 import type { AudioMushafHighlight } from "@/hooks/useAudioPlayer";
@@ -61,6 +63,7 @@ export interface MushafSinglePageViewProps {
   selectedAyahKeySet: ReadonlySet<string>;
   onVisiblePageChange: (page: number) => void;
   onPageJump: (targetPage: number) => void;
+  isFocusMode?: boolean;
   onSelectSingleAyah: (ayah: SelectedAyah) => void;
   onSelectRangeToAyah: (ayah: SelectedAyah) => void;
   onEnsureContextSelection: (ayah: SelectedAyah) => SelectedAyah[];
@@ -112,6 +115,7 @@ export function MushafSinglePageView({
   selectedAyahKeySet,
   onVisiblePageChange,
   onPageJump,
+  isFocusMode = false,
   onSelectSingleAyah,
   onSelectRangeToAyah,
   onEnsureContextSelection,
@@ -136,7 +140,8 @@ export function MushafSinglePageView({
   );
 
   const { slotHeight, pageStride, totalStackHeight } = useMemo(() => {
-    const computedSlotHeight = pageHeight + MEDALLION_BLOCK_HEIGHT;
+    const computedSlotHeight =
+      pageHeight + HEADER_BLOCK_HEIGHT + MEDALLION_BLOCK_HEIGHT;
     const computedPageStride = computedSlotHeight + PAGE_GAP;
     return {
       slotHeight: computedSlotHeight,
@@ -217,7 +222,10 @@ export function MushafSinglePageView({
         return;
       }
       const targetCenterY =
-        DESK_PADDING_Y + (clampMushafPage(page) - 1) * pageStride + (top + bottom) / 2;
+        DESK_PADDING_Y +
+        (clampMushafPage(page) - 1) * pageStride +
+        HEADER_BLOCK_HEIGHT +
+        (top + bottom) / 2;
       const desiredScrollTop = Math.max(
         0,
         targetCenterY - container.clientHeight / 2,
@@ -241,7 +249,10 @@ export function MushafSinglePageView({
       if (!container) {
         return;
       }
-      const pageTop = DESK_PADDING_Y + (clampMushafPage(page) - 1) * pageStride;
+      const pageTop =
+        DESK_PADDING_Y +
+        (clampMushafPage(page) - 1) * pageStride +
+        HEADER_BLOCK_HEIGHT;
       const absTop = pageTop + top;
       const absBottom = pageTop + bottom;
       const viewTop = container.scrollTop + 72;
@@ -372,6 +383,12 @@ export function MushafSinglePageView({
               height: slotHeight,
             }}
           >
+            <DesktopPageHeader
+              pageNumber={page}
+              width={pageWidth}
+              activeMushafId={activeMushafId}
+              hidden={isFocusMode}
+            />
             <MushafPageCanvas
               pageNumber={page}
               width={pageWidth}
