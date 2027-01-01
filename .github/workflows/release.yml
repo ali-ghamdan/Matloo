@@ -65,6 +65,7 @@ jobs:
             echo "| **macOS** | Intel (x86_64) | \`.dmg\` (\`x64\`) |"
             echo "| **Linux** | x86_64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
             echo "| **Linux** | ARM64 | \`.deb\`, \`.rpm\`, \`.AppImage\` |"
+            echo "| **Arch Linux** | x86_64 | \`.pkg.tar.zst\` |"
             echo "| **Android** | ARM64 / ARMv7 / x86_64 | \`.apk\`, \`.aab\` |"
             echo ""
             echo "For \`.rpm\` installations (Fedora/RHEL/openSUSE), import the public signing key once for in-app updates:"
@@ -230,6 +231,96 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+  build-arch:
+    name: Build Arch Linux (x86_64)
+    needs: prepare-release
+    runs-on: ubuntu-22.04
+    container: archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git nodejs npm pnpm rust webkit2gtk-4.1 libappindicator-gtk3 \
+            librsvg gtk3 libxdo cmake ninja pkgconf clang curl openssl \
+            alsa-lib zstd libarchive
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Native tajweedformer-c 4.1.1 is the latest published tag; web/Android use 4.1.2.
+      - name: Build native tajweedformer-c 4.1.1
+        run: ./scripts/setup-native-tajweedformer.sh
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build application
+        env:
+          QURANLAB_KEY_WEB: ${{ secrets.QURANLAB_KEY_WEB }}
+          QURANLAB_KEY: ${{ secrets.QURANLAB_KEY }}
+          QURANLAB_APP_ID: ${{ secrets.QURANLAB_APP_ID }}
+          QURANLAB_DESKTOP_KEY: ${{ secrets.QURANLAB_DESKTOP_KEY }}
+        run: pnpm tauri build --no-bundle
+
+      - name: Package (pacman)
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          mkdir -p pkg dist
+          install -Dm755 src-tauri/target/release/matloo pkg/usr/bin/matloo
+          install -d pkg/usr/share/applications
+          sed -e 's|{{categories}}|Education;|g' \
+            -e 's|{{exec}}|matloo|g' \
+            -e 's|{{icon}}|com.matloo.quran|g' \
+            src-tauri/linux/matloo.desktop.hbs > pkg/usr/share/applications/com.matloo.quran.desktop
+          chmod 644 pkg/usr/share/applications/com.matloo.quran.desktop
+          install -Dm644 src-tauri/linux/com.matloo.quran.metainfo.xml pkg/usr/share/metainfo/com.matloo.quran.metainfo.xml
+          install -Dm644 src-tauri/linux/matloo.1 pkg/usr/share/man/man1/matloo.1
+          install -Dm644 LICENSE pkg/usr/share/licenses/matloo/LICENSE
+          install -Dm644 src-tauri/icons/32x32.png pkg/usr/share/icons/hicolor/32x32/apps/com.matloo.quran.png
+          install -Dm644 src-tauri/icons/64x64.png pkg/usr/share/icons/hicolor/64x64/apps/com.matloo.quran.png
+          install -Dm644 src-tauri/icons/128x128.png pkg/usr/share/icons/hicolor/128x128/apps/com.matloo.quran.png
+          install -Dm644 src-tauri/icons/128x128@2x.png pkg/usr/share/icons/hicolor/256x256/apps/com.matloo.quran.png
+          install -Dm644 src-tauri/icons/icon.png pkg/usr/share/icons/hicolor/512x512/apps/com.matloo.quran.png
+          install -Dm755 src-tauri/vendor/lib/libtajweedformer.so pkg/usr/lib/Matloo/vendor/lib/libtajweedformer.so
+          install -Dm755 src-tauri/vendor/lib/qlcore.so pkg/usr/lib/Matloo/vendor/lib/qlcore.so
+          SIZE=$(du -sb pkg/usr | cut -f1)
+          cat > pkg/.PKGINFO <<EOF
+          pkgname = matloo
+          pkgbase = matloo
+          pkgver = ${VERSION}-1
+          pkgdesc = Offline-first desktop Arabic Hafs Quran reader
+          url = https://github.com/${GITHUB_REPOSITORY}
+          builddate = $(date +%s)
+          packager = GitHub Actions
+          size = ${SIZE}
+          arch = x86_64
+          depend = glibc
+          depend = gcc-libs
+          depend = gtk3
+          depend = webkit2gtk-4.1
+          depend = libappindicator-gtk3
+          depend = librsvg
+          depend = libx11
+          depend = libxcb
+          depend = alsa-lib
+          depend = hicolor-icon-theme
+          depend = shared-mime-info
+          license = Waqf-2.0
+          EOF
+          (cd pkg && bsdtar -czf .MTREE --format=mtree \
+            --options='!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link' \
+            .PKGINFO usr)
+          (cd pkg && tar --zstd -cf "../dist/matloo-${VERSION}-1-x86_64.pkg.tar.zst" \
+            .PKGINFO .MTREE usr)
+          ls -l dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: matloo-archlinux
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
   build-android:
     name: Build Android (Signed Release)
     needs: prepare-release
@@ -237,6 +328,45 @@ jobs:
     with:
       build_debug: false
     secrets: inherit
+
+  attach-arch:
+    name: Attach Arch Linux Package to Draft Release
+    needs: [prepare-release, publish-tauri, build-arch]
+    if: always() && needs.prepare-release.result == 'success' && needs.publish-tauri.result == 'success' && needs.build-arch.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download Arch Linux package
+        uses: actions/download-artifact@v4
+        with:
+          name: matloo-archlinux
+          path: arch-release
+
+      - name: Upload pkg.tar.zst to GitHub Release draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
+          RELEASE_NAME: "Matloo ${{ needs.prepare-release.outputs.tag_name }}"
+          RELEASE_BODY: ${{ needs.prepare-release.outputs.release_body }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "${TAG_NAME}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release create "${TAG_NAME}" \
+              --repo "${REPO}" \
+              --title "${RELEASE_NAME}" \
+              --notes "${RELEASE_BODY}" \
+              --draft
+          fi
+          shopt -s nullglob
+          FOUND=(arch-release/*.pkg.tar.zst)
+          if (( ${#FOUND[@]} == 0 )); then
+            echo "::error::No Arch Linux package found" >&2
+            exit 1
+          fi
+          gh release upload "${TAG_NAME}" "${FOUND[@]}" --repo "${REPO}" --clobber
 
   attach-android:
     name: Attach Android Assets to Draft Release
