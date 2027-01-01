@@ -388,6 +388,29 @@ async function loadDarAlMaarifaScheme(): Promise<QvpTajweed> {
   return darAlMaarifaSchemePromise;
 }
 
+function isTajweedClassUsedInWords(
+  page: QvpPage,
+  scheme: QvpTajweed,
+  classIndex: number,
+  wordIndices: ReadonlySet<number>,
+): boolean {
+  for (const w of page.words) {
+    if (!wordIndices.has(w.index)) {
+      continue;
+    }
+    const qpc = page.wordForm(w.index, "qpc");
+    if (!qpc) {
+      continue;
+    }
+    for (let at = 0; at < qpc.length; at += 1) {
+      if (page.tajweedClassAt(scheme, w.index, at) === classIndex) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export async function applyDarAlMaarifaTajweedToPage(
   page: QvpPage,
   pageNumber: number,
@@ -400,6 +423,7 @@ export async function applyDarAlMaarifaTajweedToPage(
   }
 
   const disabledFamilies = options?.disabledFamilies;
+  const selectedWordIndices = options?.selectedWordIndices;
   const handles: number[] = [];
   const usedFamilyIds: string[] = [];
 
@@ -415,6 +439,7 @@ export async function applyDarAlMaarifaTajweedToPage(
           ? fam.sepiaColor
           : fam.lightColor);
     let appliedAny = false;
+    let usedInSelection = selectedWordIndices === undefined;
     for (const classIndex of fam.classIndices) {
       const handle = page.styleTajweed(scheme, {
         classIndex,
@@ -425,9 +450,16 @@ export async function applyDarAlMaarifaTajweedToPage(
       if (handle > 0) {
         handles.push(handle);
         appliedAny = true;
+        if (
+          !usedInSelection &&
+          selectedWordIndices &&
+          isTajweedClassUsedInWords(page, scheme, classIndex, selectedWordIndices)
+        ) {
+          usedInSelection = true;
+        }
       }
     }
-    if (appliedAny) {
+    if (appliedAny && usedInSelection) {
       usedFamilyIds.push(fam.id);
     }
   }

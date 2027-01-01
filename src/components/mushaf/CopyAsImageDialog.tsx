@@ -33,7 +33,9 @@ import {
   DEFAULT_QURAN_IMAGE_OPTIONS,
   downloadCanvasImage,
   formatAyahRangeTitle,
+  getDefaultQuranImageThemePreset,
   resolveExportThemePolarity,
+  resolveUsedTajweedFamilyIdsForAyahs,
   resolveTajweedFamilyColor,
   saveCanvasImageToGallery,
   shareCanvasImage,
@@ -78,6 +80,8 @@ interface EditableRange {
   from: number;
   to: number;
 }
+
+type TajweedRuleMode = "default" | "all" | "none" | "custom";
 
 function getInitialRange(ayahs: readonly SelectedAyah[] | null): EditableRange {
   if (!ayahs || ayahs.length === 0) {
@@ -166,11 +170,17 @@ export function CopyAsImageDialog({
   const isTajweedSupported =
     activeMushafId === "hafs" ||
     getQiraatRiwayahForMushaf(activeMushafId) !== null;
-  const [options, setOptions] = useState<QuranImageExportOptions>(() => ({
-    ...DEFAULT_QURAN_IMAGE_OPTIONS,
-    tajweedScheme: tajweedScheme ?? readStoredTajweedScheme(),
-    theme: theme ?? readDocumentExportTheme(),
-  }));
+  const [options, setOptions] = useState<QuranImageExportOptions>(() => {
+    const resolvedTheme = theme ?? readDocumentExportTheme();
+    const preset = getDefaultQuranImageThemePreset(resolvedTheme);
+    return {
+      ...DEFAULT_QURAN_IMAGE_OPTIONS,
+      backgroundColor: preset.backgroundColor,
+      accentColor: preset.accentColor,
+      tajweedScheme: tajweedScheme ?? readStoredTajweedScheme(),
+      theme: resolvedTheme,
+    };
+  });
   const [saveFormat, setSaveFormat] =
     useState<QuranImageFormat>(DEFAULT_QURAN_IMAGE_FORMAT);
   const [rangeOverride, setRangeOverride] = useState<{
@@ -186,6 +196,12 @@ export function CopyAsImageDialog({
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [isBusyAction, setIsBusyAction] = useState(false);
   const prevActiveMushafIdRef = useRef(activeMushafId);
+  const [tajweedRuleMode, setTajweedRuleMode] =
+    useState<TajweedRuleMode>("default");
+  const [resolvedAllRulesKey, setResolvedAllRulesKey] = useState<string | null>(
+    null,
+  );
+  const [allRulesRequestId, setAllRulesRequestId] = useState(0);
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
   const [ruleDropdownOpen, setRuleDropdownOpen] = useState(false);
   const rulePickerRef = useRef<HTMLDivElement | null>(null);
@@ -219,6 +235,7 @@ export function CopyAsImageDialog({
         ? { ...prev, tajweedCustomRules: [] }
         : prev,
     );
+    setTajweedRuleMode((prev) => (prev === "none" ? "none" : "default"));
   }, [activeMushafId]);
 
   const activeTajweedScheme: TajweedSchemeId =
@@ -244,11 +261,9 @@ export function CopyAsImageDialog({
     () => new Set(options.tajweedCustomRules),
     [options.tajweedCustomRules],
   );
-  const isDefaultMode =
-    !options.tajweedHideAll && options.tajweedCustomRules.length === 0;
-  const isAllMode =
-    !options.tajweedHideAll &&
-    options.tajweedCustomRules.length === availableTajweedFamilies.length;
+  const isDefaultMode = tajweedRuleMode === "default";
+  const isAllMode = tajweedRuleMode === "all";
+  const isNoneMode = tajweedRuleMode === "none";
   const filteredSuggestions = useMemo(() => {
     const q = ruleSearchQuery.trim();
     return availableTajweedFamilies.filter((family) => {
@@ -276,6 +291,13 @@ export function CopyAsImageDialog({
       : initialRange;
   const isCustomRange =
     rangeOverride !== null && rangeOverride.sourceKey === sourceKey;
+  const allRulesKey = `${activeMushafId}|${activeTajweedScheme}|${
+    isCustomRange
+      ? `custom:${activeRange.surah}:${activeRange.from}-${activeRange.to}`
+      : `sel:${sourceKey}`
+  }|${options.theme ?? ""}|${allRulesRequestId}`;
+  const isResolvingAllRules =
+    isAllMode && resolvedAllRulesKey !== allRulesKey;
 
   const selectedSurahMeta = SURAHS[activeRange.surah - 1] ?? SURAHS[0];
 
@@ -369,6 +391,70 @@ export function CopyAsImageDialog({
     isTajweedSupported,
   ]);
 
+  useEffect(() => {
+    if (
+      !open ||
+      !ayahs ||
+      tajweedRuleMode !== "all" ||
+      !isTajweedSupported
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const requestKey = allRulesKey;
+    const targetPromise = isCustomRange
+      ? resolveEditableRangeAyahs(activeRange)
+      : Promise.resolve([...ayahs]);
+
+    targetPromise
+      .then((targetAyahs) =>
+        resolveUsedTajweedFamilyIdsForAyahs(targetAyahs, {
+          theme: options.theme,
+          tajweedScheme: activeTajweedScheme,
+        }),
+      )
+      .then((usedRuleIds) => {
+        if (cancelled) return;
+        setResolvedAllRulesKey(requestKey);
+        setOptions((prev) => ({
+          ...prev,
+          tajweedCustomRules: usedRuleIds,
+          tajweedHideAll: false,
+        }));
+        setActionFeedback(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setResolvedAllRulesKey(requestKey);
+        setOptions((prev) => ({
+          ...prev,
+          tajweedCustomRules: [],
+          tajweedHideAll: false,
+        }));
+        setTajweedRuleMode("default");
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "تعذّر تحديد أحكام التجويد المستخدمة في الآيات المحددة.",
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    open,
+    ayahs,
+    tajweedRuleMode,
+    isTajweedSupported,
+    isCustomRange,
+    activeRange,
+    activeTajweedScheme,
+    options.theme,
+    allRulesKey,
+  ]);
+
   const isRendering =
     open && activeRenderKey !== null && renderState.key !== activeRenderKey;
   const previewUrl = open ? renderState.url : null;
@@ -384,38 +470,25 @@ export function CopyAsImageDialog({
     setOptions(updater);
   };
 
-  const legendFamilies = useMemo(() => {
-    if (options.tajweedHideAll) {
-      return [];
-    }
-    if (options.tajweedCustomRules.length > 0) {
-      return availableTajweedFamilies.filter((family) =>
-        selectedRuleSet.has(family.id),
-      );
-    }
-    return availableTajweedFamilies.filter(
-      (family) => !mushafDisabledTajweedFamilies.has(family.id),
-    );
-  }, [
-    availableTajweedFamilies,
-    mushafDisabledTajweedFamilies,
-    options.tajweedCustomRules.length,
-    options.tajweedHideAll,
-    selectedRuleSet,
-  ]);
-
   const handleTajweedSchemeChange = (scheme: TajweedSchemeId) => {
     onTajweedSchemeChange?.(scheme);
-    updateOptions((prev) =>
-      prev.tajweedScheme === scheme
-        ? prev
-        : {
-            ...prev,
-            tajweedScheme: scheme,
-            tajweedCustomRules: [],
-            tajweedHideAll: false,
-          },
-    );
+    if (activeTajweedScheme === scheme) {
+      return;
+    }
+    setTajweedRuleMode("default");
+    updateOptions((prev) => ({
+      ...prev,
+      tajweedScheme: scheme,
+      tajweedCustomRules: [],
+      tajweedHideAll: false,
+    }));
+  };
+
+  const handleAllRulesClick = () => {
+    setActionError(null);
+    setActionFeedback(null);
+    setTajweedRuleMode("all");
+    setAllRulesRequestId((prev) => prev + 1);
   };
 
   const updateRange = (nextRange: EditableRange) => {
@@ -870,13 +943,14 @@ export function CopyAsImageDialog({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setTajweedRuleMode("default");
                           updateOptions((prev) => ({
                             ...prev,
                             tajweedCustomRules: [],
                             tajweedHideAll: false,
-                          }))
-                        }
+                          }));
+                        }}
                         className={cn(
                           "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
                           isDefaultMode
@@ -888,36 +962,36 @@ export function CopyAsImageDialog({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          updateOptions((prev) => ({
-                            ...prev,
-                            tajweedCustomRules: availableTajweedFamilies.map(
-                              (f) => f.id,
-                            ),
-                            tajweedHideAll: false,
-                          }))
-                        }
+                        disabled={isResolvingAllRules}
+                        onClick={handleAllRulesClick}
                         className={cn(
-                          "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
+                          "inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[0.7rem] transition-colors disabled:cursor-wait disabled:opacity-70",
                           isAllMode
                             ? "bg-primary text-primary-foreground"
                             : "bg-secondary text-secondary-foreground hover:bg-accent",
                         )}
                       >
+                        {isResolvingAllRules && (
+                          <Loader2Icon
+                            className="size-3 animate-spin"
+                            aria-hidden="true"
+                          />
+                        )}
                         الكل
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setTajweedRuleMode("none");
                           updateOptions((prev) => ({
                             ...prev,
                             tajweedCustomRules: [],
                             tajweedHideAll: true,
-                          }))
-                        }
+                          }));
+                        }}
                         className={cn(
                           "cursor-pointer rounded px-2 py-0.5 text-[0.7rem] transition-colors",
-                          options.tajweedHideAll
+                          isNoneMode
                             ? "bg-primary text-primary-foreground"
                             : "bg-secondary text-secondary-foreground hover:bg-accent",
                         )}
@@ -951,15 +1025,22 @@ export function CopyAsImageDialog({
                             <button
                               type="button"
                               aria-label={`إزالة ${fam.labelAr}`}
-                              onClick={() =>
+                              onClick={() => {
+                                const nextRules =
+                                  options.tajweedCustomRules.filter(
+                                    (id) => id !== familyId,
+                                  );
+                                setTajweedRuleMode(
+                                  nextRules.length === 0 ? "default" : "custom",
+                                );
                                 updateOptions((prev) => ({
                                   ...prev,
                                   tajweedCustomRules:
                                     prev.tajweedCustomRules.filter(
                                       (id) => id !== familyId,
                                     ),
-                                }))
-                              }
+                                }));
+                              }}
                               className="cursor-pointer text-muted-foreground hover:text-foreground"
                             >
                               <XIcon className="size-3" />
@@ -983,6 +1064,11 @@ export function CopyAsImageDialog({
                             ruleSearchQuery === "" &&
                             options.tajweedCustomRules.length > 0
                           ) {
+                            const nextRules =
+                              options.tajweedCustomRules.slice(0, -1);
+                            setTajweedRuleMode(
+                              nextRules.length === 0 ? "default" : "custom",
+                            );
                             updateOptions((prev) => ({
                               ...prev,
                               tajweedCustomRules:
@@ -991,11 +1077,16 @@ export function CopyAsImageDialog({
                           }
                         }}
                         placeholder={
-                          options.tajweedHideAll
-                            ? "تم إخفاء جميع الأحكام — ابحث لإضافة حكم..."
-                            : isDefaultMode
-                              ? "افتراضي (أحكام المصحف) — ابحث لتخصيص..."
-                              : "أضف حكماً..."
+                          isResolvingAllRules && isAllMode
+                            ? "جارٍ تحديد الأحكام المستخدمة..."
+                            : options.tajweedHideAll
+                              ? "تم إخفاء جميع الأحكام — ابحث لإضافة حكم..."
+                              : isDefaultMode
+                                ? "افتراضي (أحكام المصحف) — ابحث لتخصيص..."
+                                : isAllMode &&
+                                    options.tajweedCustomRules.length === 0
+                                  ? "لا توجد أحكام تجويد مستخدمة في الآيات المحددة"
+                                  : "أضف حكماً..."
                         }
                         className="min-w-[120px] flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
                       />
@@ -1008,6 +1099,7 @@ export function CopyAsImageDialog({
                             key={family.id}
                             type="button"
                             onClick={() => {
+                              setTajweedRuleMode("custom");
                               updateOptions((prev) => ({
                                 ...prev,
                                 tajweedHideAll: false,
@@ -1051,32 +1143,6 @@ export function CopyAsImageDialog({
                       className="size-4 accent-primary"
                     />
                   </label>
-
-                  {options.showTajweedLegend && legendFamilies.length > 0 && (
-                    <ul
-                      aria-label="دليل أحكام التجويد"
-                      className="flex flex-wrap gap-x-2 gap-y-1 border-t border-border/60 pt-2 text-[0.7rem] text-muted-foreground"
-                    >
-                      {legendFamilies.map((family) => (
-                        <li
-                          key={family.id}
-                          className="inline-flex items-center gap-1"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="size-2 shrink-0 rounded-full"
-                            style={{
-                              backgroundColor: resolveTajweedFamilyColor(
-                                family,
-                                exportTheme,
-                              ),
-                            }}
-                          />
-                          <span>{family.labelAr}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                 </div>
               )}
 

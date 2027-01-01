@@ -122,9 +122,9 @@ export const QURAN_IMAGE_THEME_PRESETS: readonly QuranImageThemePreset[] = [
     accentColor: "#4BB58E",
   },
   {
-    id: "emerald-night",
-    nameAr: "زمردي ليلي",
-    backgroundColor: "#0F1F1B",
+    id: "raw-black",
+    nameAr: "أسود خام",
+    backgroundColor: "#000000",
     accentColor: "#52B788",
   },
   {
@@ -152,6 +152,23 @@ export const QURAN_IMAGE_THEME_PRESETS: readonly QuranImageThemePreset[] = [
     accentColor: "#2D6A4F",
   },
 ];
+
+export function getDefaultQuranImageThemePreset(
+  theme: QuranImageExportTheme | undefined,
+): QuranImageThemePreset {
+  const id =
+    theme === "sepia"
+      ? "warm-parchment"
+      : theme === "light"
+        ? "pure-light"
+        : theme === "oled"
+          ? "raw-black"
+          : "matloo-dark";
+  return (
+    QURAN_IMAGE_THEME_PRESETS.find((preset) => preset.id === id) ??
+    QURAN_IMAGE_THEME_PRESETS[0]
+  );
+}
 
 export interface QuranImageExportOptions {
   readonly backgroundColor: string;
@@ -358,6 +375,137 @@ export async function loadIsolatedQvpPage(
   return page;
 }
 
+export interface ResolveUsedTajweedFamiliesOptions {
+  readonly theme?: QuranImageExportTheme;
+  readonly tajweedScheme?: TajweedSchemeId;
+}
+
+export async function resolveUsedTajweedFamilyIdsForAyahs(
+  ayahs: readonly SelectedAyah[],
+  options: ResolveUsedTajweedFamiliesOptions = {},
+): Promise<string[]> {
+  if (ayahs.length === 0) {
+    return [];
+  }
+  const activeMushaf = getEngineActiveMushaf();
+  const canApplyTajweed =
+    activeMushaf === "hafs" ||
+    getQiraatRiwayahForMushaf(activeMushaf) !== null;
+  if (!canApplyTajweed) {
+    return [];
+  }
+
+  const scheme = options.tajweedScheme ?? "dar-al-maarifa";
+  const theme = options.theme;
+  const dark = theme === "dark" || theme === "oled";
+  const isSepiaTheme = theme === "sepia";
+  const ordered = [...ayahs].sort(compareAyahs);
+  const selectedAyahKeySet = new Set(
+    ordered.map((a) => `${a.surah}:${a.ayah}`),
+  );
+  const engine = await getQuranEngine();
+  const pageMap = new Map<number, QvpPage>();
+  const usedFamilySet = new Set<string>();
+
+  const loadPage = async (pageNumber: number): Promise<QvpPage> => {
+    const safe = clampMushafPage(pageNumber);
+    let page = pageMap.get(safe);
+    if (!page) {
+      page = await loadIsolatedQvpPage(
+        engine,
+        safe,
+        "#1C1917",
+        false,
+        false,
+      );
+      pageMap.set(safe, page);
+    }
+    return page;
+  };
+
+  try {
+    const isNonHafs = activeMushaf !== "hafs";
+    for (const spec of groupIntoSurahSegments(ordered)) {
+      const minPage = isNonHafs
+        ? await findAyahPageInActiveMushaf(
+            spec.surah,
+            spec.from,
+            spec.pageNumbers[0],
+          )
+        : spec.pageNumbers[0];
+      let maxPage = isNonHafs
+        ? await findAyahPageInActiveMushaf(
+            spec.surah,
+            spec.to,
+            spec.pageNumbers[spec.pageNumbers.length - 1],
+          )
+        : spec.pageNumbers[spec.pageNumbers.length - 1];
+      if (maxPage < minPage) {
+        maxPage = minPage;
+      }
+      let lastPage: QvpPage | null = null;
+      for (let p = minPage; p <= maxPage; p += 1) {
+        lastPage = await loadPage(p);
+      }
+      if (
+        lastPage &&
+        !lastPage.ayahWordCount(spec.surah, spec.to).isComplete &&
+        maxPage < MUSHAF_MAX_PAGE
+      ) {
+        await loadPage(maxPage + 1);
+      }
+    }
+
+    for (const [pageNumber, page] of pageMap) {
+      const selectedWordsOnPage = new Set<number>();
+      for (const w of page.words) {
+        if (selectedAyahKeySet.has(`${w.surah}:${w.ayah}`)) {
+          selectedWordsOnPage.add(w.index);
+        }
+      }
+      if (selectedWordsOnPage.size === 0) {
+        continue;
+      }
+      const res =
+        activeMushaf === "hafs"
+          ? scheme === "dar-al-maarifa"
+            ? await applyDarAlMaarifaTajweedToPage(page, pageNumber, dark, {
+                selectedWordIndices: selectedWordsOnPage,
+                isSepiaTheme,
+              })
+            : await applyTajweedToPage(page, pageNumber, dark, {
+                selectedWordIndices: selectedWordsOnPage,
+                isSepiaTheme,
+              })
+          : await applyQiraatTajweedToPage(
+              page,
+              pageNumber,
+              activeMushaf,
+              dark,
+              {
+                selectedWordIndices: selectedWordsOnPage,
+                isSepiaTheme,
+              },
+            );
+      for (const id of res.usedFamilyIds) {
+        usedFamilySet.add(id);
+      }
+    }
+  } finally {
+    for (const page of pageMap.values()) {
+      page.free();
+    }
+  }
+
+  const families =
+    activeMushaf === "hafs"
+      ? getHafsTajweedFamilies(scheme)
+      : getTajweedFamiliesForMushaf(activeMushaf);
+  return families
+    .filter((family) => usedFamilySet.has(family.id))
+    .map((family) => family.id);
+}
+
 function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -410,14 +558,9 @@ function drawOriginalSurahName(
   const paths = headerPage.buildPaths();
   ctx.save();
   ctx.fillStyle = color;
-  ctx.setTransform(
-    scale,
-    0,
-    0,
-    scale,
-    destX - header.titleX0 * scale,
-    topY - header.titleY0 * scale,
-  );
+  ctx.translate(destX, topY);
+  ctx.scale(scale, scale);
+  ctx.translate(-header.titleX0, -header.titleY0);
 
   const endPath = deco.firstPath + deco.nPaths;
   for (let p = deco.firstPath; p < endPath; p += 1) {
@@ -750,14 +893,9 @@ function drawPageVectorSlice(
   const paths = slice.page.buildPaths();
   const colors = slice.page.colors();
   ctx.save();
-  ctx.setTransform(
-    slice.scale,
-    0,
-    0,
-    slice.scale,
-    slice.destX - slice.cropX0 * slice.scale,
-    topY - slice.cropY0 * slice.scale,
-  );
+  ctx.translate(slice.destX, topY);
+  ctx.scale(slice.scale, slice.scale);
+  ctx.translate(-slice.cropX0, -slice.cropY0);
 
   let lastColor = -1;
   for (const p of slice.pathIndices) {
@@ -894,6 +1032,7 @@ export async function renderAyahRangeToCanvas(
           ? tajweedScheme === "dar-al-maarifa"
             ? await applyDarAlMaarifaTajweedToPage(loaded, safe, dark, {
                 disabledFamilies: effectiveDisabledFamilies,
+                selectedWordIndices: selectedWordsOnPage,
                 isSepiaTheme,
               })
             : await applyTajweedToPage(loaded, safe, dark, {
@@ -1231,7 +1370,7 @@ export async function renderAyahRangeToCanvas(
         CanvasRenderer.drawPassage(ctx, seg.basmalahLayout, pageMap, {
           x: outerPadX,
           y: cursorY,
-          dpr: 1,
+          dpr: exportScale,
           ink: inkColor,
         });
         ctx.restore();
@@ -1244,7 +1383,7 @@ export async function renderAyahRangeToCanvas(
         CanvasRenderer.drawPassage(ctx, seg.layout, pageMap, {
           x: outerPadX,
           y: cursorY,
-          dpr: 1,
+          dpr: exportScale,
           ink: "page",
           draws: seg.passage.styledDrawList(pageMap),
         });
@@ -1387,9 +1526,11 @@ export async function copyCanvasPngToClipboard(
       "نسخ الصور إلى الحافظة غير مدعوم في هذه البيئة؛ استخدم زر حفظ الصورة.",
     );
   }
-  const pngBlob = await canvasToBlob(canvas, "image/png");
+  // Construct the item with a promise and call write() synchronously so the
+  // user gesture is preserved in WebKit/WKWebView.
+  const pngBlobPromise = canvasToBlob(canvas, "image/png");
   await navigator.clipboard.write([
-    new ClipboardItem({ "image/png": pngBlob }),
+    new ClipboardItem({ "image/png": pngBlobPromise }),
   ]);
 }
 
