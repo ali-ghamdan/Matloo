@@ -134,6 +134,7 @@ pub fn run() {
                     #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
                     let window = WebviewWindowBuilder::from_config(app.handle(), window_config)?
                         .data_directory(webview_data_dir.clone())
+                        .enable_clipboard_access()
                         .build()?;
 
                     window_chrome::apply_oled_chrome(&window);
